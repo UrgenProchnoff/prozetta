@@ -9,6 +9,19 @@ predates the practice and carries none.
 
 ## 1.1.0 — 2026-08-28
 
+**2026-11-29**
+
+- `2556338` — Batch translation for a strong model in a console chat:
+  `node src_v4/tools/batch.js next <project>` builds a turn of fifteen chunks
+  to paste, `import` checks the answer and writes the accepted chunks, `status`
+  shows how far the book and the chat are. The chat carries the book translated
+  so far, so the translator sees its own earlier decisions. A chunk missing,
+  cut off, without its last line or holding another chunk's text is refused and
+  asked for again; stray markdown is removed. When the chat grows past 600k
+  tokens a new one is opened, seeded with the book so far. With `--file` the
+  model writes its answer to a file, and the import takes it from the downloads
+  folder.
+
 **2026-11-27**
 
 - `ecf33d4` — Glossary and passport findings of the translation review carry
