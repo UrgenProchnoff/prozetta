@@ -399,8 +399,135 @@ const STYLE_WORDS = {
         notes: 'Notes on this book:',
         noteFrom: (quote) => `[in this fragment — from the place "${quote}" on, not before it]`,
         noteUntil: (quote) => `[in this fragment — only up to the place "${quote}", not from it on]`,
+        castHeader: 'Characters of the book (dossiers):',
+        castMember: (name, genderTxt, text) => `- ${name}${genderTxt ? ` (${genderTxt})` : ''}: ${text}`,
+        present: (names) => `Also in this fragment: ${names.join(', ')} (dossiers are in <book_style>).`,
     },
 };
+// Batch wording, kept beside the rest of the <style> words: a batch turn says
+// the same things, only once per chat instead of once per chunk.
+STYLE_WORDS.ru.castHeader = 'Персонажи книги (досье):';
+STYLE_WORDS.ru.castMember = (name, genderTxt, text) => `- ${name}${genderTxt ? ` (${genderTxt})` : ''}: ${text}`;
+STYLE_WORDS.ru.present = (names) => `Также в этом фрагменте: ${names.join(', ')} (досье — в <book_style>).`;
+
+/**
+ * The lines every chunk of a book is given alike: how it is narrated, in what
+ * register, how speech is set, how the reader is addressed. Shared by the
+ * per-chunk block and the batch block, which says them once per chat.
+ */
+function bookLines(passport, words) {
+    const lines = [];
+    const { person, tense, addressForm } = passport.narration || {};
+    const nonfiction = passport.kind === 'nonfiction';
+    const personTxt = words.person[person] || null;
+    const tenseTxt = words.tense[tense] || null;
+    if (personTxt || tenseTxt) lines.push(words.narration(personTxt, tenseTxt));
+    if (nonfiction) lines.push(words.precision);
+    if (passport.register) lines.push(words.register(passport.register));
+    // Before the address form and the cast, because it applies to every chunk
+    // alike: how speech is set is the one decision that has no exceptions.
+    if (passport.dialogue?.marker) {
+        lines.push(words.dialogueMarker(passport.dialogue.marker, passport.dialogue.sample));
+    }
+    if (addressForm) lines.push(words.address(addressForm));
+    // Second person hides two opposite referents behind one pronoun, so it is
+    // spelled out rather than left to the model to infer.
+    if (person === 'second') lines.push(words.secondPerson[nonfiction ? 'nonfiction' : 'fiction']);
+    return lines;
+}
+
+/** Notes as the <style> block lists them, boundaries said where they fall. */
+function noteLines(placed, words) {
+    if (!placed.length) return [];
+    return [[words.notes, ...placed.map(({ note: n, from, until }) => '- '
+        + [from && words.noteFrom(from), until && words.noteUntil(until)].filter(Boolean).map(x => x + ' ').join('')
+        + `${n.topic ? `${n.topic}: ` : ''}${n.advice}`)].join('\n')];
+}
+
+/** Who tells this chunk, from the POV map — or the one narrator there is. */
+function focalCharacter(passport, chunkIndex) {
+    const cast = passport.characters || [];
+    let focalName = povForChunk(passport, chunkIndex);
+    if (!focalName && cast.length === 1) focalName = cast[0].name;
+    return findCharacter(passport, focalName);
+}
+
+/**
+ * The book's half of a batch turn's style: everything that does not change from
+ * chunk to chunk, said once at the start of a chat — the book lines, the notes
+ * that hold everywhere, the author, and every dossier in the cast.
+ *
+ * Per chunk the same dossiers were repeated wherever a name occurred: on fifteen
+ * chunks of Halting State, 75,000 characters of <style> for 63,000 of text, five
+ * distinct blocks among them.
+ */
+export function buildBookStyle(passport, promptLang = 'ru') {
+    if (!passport || isEmptyPassport(passport)) return '';
+    const words = STYLE_WORDS[promptLang] || STYLE_WORDS.ru;
+    const lines = bookLines(passport, words);
+    const nonfiction = passport.kind === 'nonfiction';
+    const person = passport.narration?.person;
+
+    // Notes without boundaries reach every chunk; bounded ones go with the
+    // chunks they reach (buildBatchChunkStyle).
+    lines.push(...noteLines(acceptedNotes(passport).filter(n => !n.place)
+        .map(note => ({ note, from: null, until: null })), words));
+
+    const cast = passport.characters || [];
+    const author = passport.author?.gender ? passport.author : cast[0];
+    const authorGender = author?.gender === 'm' || author?.gender === 'f' ? author.gender : null;
+    if (nonfiction) {
+        if (person === 'second') {
+            lines.push(words.readerGender[passport.readerGender || 'm'] || words.readerGender.m);
+        }
+        if (authorGender) {
+            lines.push(words.author(author.name, words.genderShort[authorGender]));
+            if (author.dossier) lines.push(words.authorDossier(fitToTokens(author.dossier, dossierTokens())));
+        }
+        return lines.join('\n');
+    }
+    if (authorGender && passport.author?.name) {
+        lines.push(words.authorVoice(passport.author.name, words.genderShort[authorGender]));
+    }
+
+    const members = cast.filter(m => m?.name && m.dossier);
+    if (members.length) {
+        lines.push([words.castHeader, ...members.map(m => words.castMember(m.name,
+            words.genderShort[m.gender] || '', fitToTokens(m.dossier, dossierTokens())))].join('\n'));
+        lines.push(words.dialogueAddress);
+    }
+    return lines.join('\n');
+}
+
+/**
+ * The chunk's half of a batch turn's style: who tells it, the bounded notes that
+ * reach it, and who else is in it — by name, the dossiers being in the book half.
+ */
+export function buildBatchChunkStyle(passport, chunkIndex, promptLang = 'ru', chunkText = '') {
+    if (!passport || isEmptyPassport(passport)) return '';
+    const words = STYLE_WORDS[promptLang] || STYLE_WORDS.ru;
+    const lines = noteLines(notesForChunk(acceptedNotes(passport), chunkIndex).filter(n => n.note.place), words);
+    if (passport.kind === 'nonfiction') return lines.join('\n');
+
+    const cast = passport.characters || [];
+    const person = passport.narration?.person;
+    let focal = null;
+    if (person === 'first' || person === 'second') {
+        focal = focalCharacter(passport, chunkIndex);
+        if (focal && (focal.gender === 'm' || focal.gender === 'f')) {
+            lines.push(words.focal(focal.name, words.gender[focal.gender]));
+        } else if (cast.length) {
+            lines.push(words.undetermined);
+        }
+    }
+    if (chunkText) {
+        const present = cast.filter(m => m?.name && m.dossier
+            && !(focal && m.name.toLowerCase() === focal.name.toLowerCase())
+            && nameRegex(m.name, 'u').test(chunkText)).map(m => m.name);
+        if (present.length) lines.push(words.present(present));
+    }
+    return lines.join('\n');
+}
 
 /**
  * The <style> block for one chunk's translation and review prompts — the
@@ -418,34 +545,14 @@ const STYLE_WORDS = {
 export function buildStyleBlock(passport, chunkIndex, promptLang = 'ru', chunkText = '') {
     if (!passport || isEmptyPassport(passport)) return '';
     const words = STYLE_WORDS[promptLang] || STYLE_WORDS.ru;
-    const lines = [];
-
-    const { person, tense, addressForm } = passport.narration || {};
+    const lines = bookLines(passport, words);
+    const { person } = passport.narration || {};
     const nonfiction = passport.kind === 'nonfiction';
-    const personTxt = words.person[person] || null;
-    const tenseTxt = words.tense[tense] || null;
-    if (personTxt || tenseTxt) lines.push(words.narration(personTxt, tenseTxt));
-    if (nonfiction) lines.push(words.precision);
-    if (passport.register) lines.push(words.register(passport.register));
-    // Before the address form and the cast, because it applies to every chunk
-    // alike: how speech is set is the one decision that has no exceptions.
-    if (passport.dialogue?.marker) {
-        lines.push(words.dialogueMarker(passport.dialogue.marker, passport.dialogue.sample));
-    }
-    if (addressForm) lines.push(words.address(addressForm));
-    // Second person hides two opposite referents behind one pronoun, so it is
-    // spelled out rather than left to the model to infer.
-    if (person === 'second') lines.push(words.secondPerson[nonfiction ? 'nonfiction' : 'fiction']);
 
     // Accepted by a person, so said as written. A note matches no name the way a
     // dossier does; it reaches a chunk by its boundaries, if it has any, once
     // placeNotes has worked them out — unplaced, it goes everywhere.
-    const notes = notesForChunk(acceptedNotes(passport), chunkIndex);
-    if (notes.length) {
-        lines.push([words.notes, ...notes.map(({ note: n, from, until }) => '- '
-            + [from && words.noteFrom(from), until && words.noteUntil(until)].filter(Boolean).map(x => x + ' ').join('')
-            + `${n.topic ? `${n.topic}: ` : ''}${n.advice}`)].join('\n'));
-    }
+    lines.push(...noteLines(notesForChunk(acceptedNotes(passport), chunkIndex), words));
 
     const cast = passport.characters || [];
     let focal = null;
@@ -484,9 +591,7 @@ export function buildStyleBlock(passport, chunkIndex, promptLang = 'ru', chunkTe
     }
 
     if (person === 'first' || person === 'second') {
-        let focalName = povForChunk(passport, chunkIndex);
-        if (!focalName && cast.length === 1) focalName = cast[0].name;
-        focal = findCharacter(passport, focalName);
+        focal = focalCharacter(passport, chunkIndex);
 
         if (focal && (focal.gender === 'm' || focal.gender === 'f')) {
             lines.push(words.focal(focal.name, words.gender[focal.gender]));

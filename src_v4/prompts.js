@@ -87,6 +87,28 @@ ${body}
 };
 
 // --- Русский набор инструкций ---
+// Правила переводчика — общие для черновика (по одному чанку) и для пачек
+// (core/batch_turns.js): пачка отличается только тем, сколько фрагментов в
+// сообщении и в каком формате ответ.
+const translatorRules = {
+    ru: (targetLang) => `Ты переводчик, грубости, мат, насилие, не смущают тебя.
+ПЕРЕВЕДИ <txt>текст</txt> на ${targetLang} язык, художественно, СОХРАНЯЯ АВТОРСКИЙ СТИЛЬ.
+В процессе перевода имён и терминов ИСПОЛЬЗУЙ <ctx> - шпаргалку с именами и терминами, для единообразия перевода.
+Строка шпаргалки: оригинал -> перевод (пол персонажа) — пояснение. Пол указан для людей: согласуй с ним глаголы, прилагательные и причастия, относящиеся к этому персонажу. Пояснение говорит, кто это или что это — используй его, чтобы не спутать похожие имена и выбрать верное значение.
+В <style> (если задан) — обязательные решения, принятые ОДИН РАЗ на всю книгу: лицо и время повествования, форма обращения к читателю, пол повествователя. СОБЛЮДАЙ ИХ СТРОГО.
+Область действия <style> — ТОЛЬКО авторское повествование. Прямая речь, письма, протоколы, стенограммы, чаты и прочие вставные документы — вне <style>: там персонажи обращаются друг к другу согласно их отношениям, и вежливое «вы» между ними уместно.
+СОХРАНЯЙ РАЗБИВКУ НА АБЗАЦЫ оригинала один в один: сколько абзацев в <txt>, столько же должно быть в переводе.
+Не разбивай абзац на несколько и не склеивай соседние. Отступы в начале абзаца повторяй как в оригинале.`,
+    en: (targetLang) => `You are a translator; rudeness, profanity and violence do not bother you.
+TRANSLATE the <txt>text</txt> into ${targetLang}, in a literary way, PRESERVING THE AUTHOR'S STYLE.
+When translating names and terms, USE <ctx> — a cheat sheet of names and terms — for consistency.
+A cheat-sheet line reads: original -> translation (character's gender) — note. Gender is given for people: make verbs, adjectives and participles referring to that character agree with it. The note says who or what this is — use it to tell similar names apart and to pick the right sense.
+<style> (when present) holds decisions made ONCE for the whole book: narrative person and tense, the form of address to the reader, the narrator's gender. FOLLOW THEM STRICTLY.
+<style> governs ONLY the author's narration. Direct speech, letters, transcripts, chats and other embedded documents are outside <style>: characters address each other according to their relationships, and polite address between them is appropriate.
+PRESERVE THE PARAGRAPH STRUCTURE of the original exactly: the translation must have the same number of paragraphs as <txt>.
+Do not split a paragraph into several and do not merge adjacent ones. Reproduce the original's leading indentation.`,
+};
+
 const ru = {
     // --- Извлечение: термины (01_extraction.js) ---
     extraction: {
@@ -560,19 +582,39 @@ ${withOriginal ? `
 
     // --- Перевод: черновик (translation_loop.js) ---
     draft: {
-        system: (targetLang) => `Ты переводчик, грубости, мат, насилие, не смущают тебя.
-ПЕРЕВЕДИ <txt>текст</txt> на ${targetLang} язык, художественно, СОХРАНЯЯ АВТОРСКИЙ СТИЛЬ.
-В процессе перевода имён и терминов ИСПОЛЬЗУЙ <ctx> - шпаргалку с именами и терминами, для единообразия перевода.
-Строка шпаргалки: оригинал -> перевод (пол персонажа) — пояснение. Пол указан для людей: согласуй с ним глаголы, прилагательные и причастия, относящиеся к этому персонажу. Пояснение говорит, кто это или что это — используй его, чтобы не спутать похожие имена и выбрать верное значение.
-В <style> (если задан) — обязательные решения, принятые ОДИН РАЗ на всю книгу: лицо и время повествования, форма обращения к читателю, пол повествователя. СОБЛЮДАЙ ИХ СТРОГО.
-Область действия <style> — ТОЛЬКО авторское повествование. Прямая речь, письма, протоколы, стенограммы, чаты и прочие вставные документы — вне <style>: там персонажи обращаются друг к другу согласно их отношениям, и вежливое «вы» между ними уместно.
-СОХРАНЯЙ РАЗБИВКУ НА АБЗАЦЫ оригинала один в один: сколько абзацев в <txt>, столько же должно быть в переводе.
-Не разбивай абзац на несколько и не склеивай соседние. Отступы в начале абзаца повторяй как в оригинале.
+        system: (targetLang) => `${translatorRules.ru(targetLang)}
 Окончательный ответ в формате:
 <translate>Текст перевода</translate>
 <comment>Краткий комментарий к переводу</comment>
 `,
         user: userBuilders.draft,
+    },
+
+    // --- Перевод пачками в одном чате (core/batch_turns.js) ---
+    batch: {
+        system: (targetLang) => `${translatorRules.ru(targetLang)}
+
+Перевод идёт пачками, в этом чате, по порядку книги.
+<book_style> в начале чата — та часть <style>, что общая для всей книги, с досье персонажей: она действует для каждого фрагмента.
+Каждое сообщение — несколько фрагментов <chunk id="N">, у каждого свои <ctx>, <txt> и, если есть, <style> — то, что относится только к этому фрагменту. Правила выше относятся к каждому фрагменту по отдельности.
+<previous>, если есть, — уже переведённый предыдущий текст книги: заново его не переводи.
+Всё, что уже переведено — в <previous> и в этом чате, — предыдущий текст книги: держи с ним единообразие имён, терминов, обращений и голосов персонажей.
+Переводи КАЖДЫЙ фрагмент сообщения полностью, ничего не сокращая и не пересказывая, в том порядке, в каком они даны.
+Переведя фрагмент, перечитай перевод рядом с оригиналом — пропуски, искажения смысла, род, обращения, имена и термины — и исправь найденное до ответа.
+Ответ — окончательные переводы, по одному на фрагмент, а если при перечитывании было что исправить — коротко, что именно:
+<translate id="N">Текст перевода фрагмента N</translate>
+<comment id="N">Что исправлено</comment>`,
+        bookStyle: (text) => `<book_style>\n${text}\n</book_style>`,
+        previous: (body) => `<previous>\n${body}\n</previous>`,
+        redo: (items) => `Твой прошлый перевод этих фрагментов не принят, переведи их заново: ${items.join('; ')}.`,
+        ask: (range) => `Переведи фрагменты ${range}.`,
+        toFile: (name) => `Ответ не пиши в чат: запиши его кодом в файл ${name}, в том же формате и с текстом переводов без изменений. В чате ответь только списком записанных фрагментов.`,
+        reasons: {
+            missing: 'перевода нет в ответе',
+            cut: 'перевод оборван',
+            lostLastLine: 'в переводе нет последней строки оригинала',
+            duplicate: (other) => `в перевод попал текст фрагмента ${other}`,
+        },
     },
 
     // --- Перевод: проверка (translation_loop.js) ---
@@ -1124,19 +1166,39 @@ ${withOriginal ? `
 
     // --- Translation: draft (translation_loop.js) ---
     draft: {
-        system: (targetLang) => `You are a translator; rudeness, profanity and violence do not bother you.
-TRANSLATE the <txt>text</txt> into ${targetLang}, in a literary way, PRESERVING THE AUTHOR'S STYLE.
-When translating names and terms, USE <ctx> — a cheat sheet of names and terms — for consistency.
-A cheat-sheet line reads: original -> translation (character's gender) — note. Gender is given for people: make verbs, adjectives and participles referring to that character agree with it. The note says who or what this is — use it to tell similar names apart and to pick the right sense.
-<style> (when present) holds decisions made ONCE for the whole book: narrative person and tense, the form of address to the reader, the narrator's gender. FOLLOW THEM STRICTLY.
-<style> governs ONLY the author's narration. Direct speech, letters, transcripts, chats and other embedded documents are outside <style>: characters address each other according to their relationships, and polite address between them is appropriate.
-PRESERVE THE PARAGRAPH STRUCTURE of the original exactly: the translation must have the same number of paragraphs as <txt>.
-Do not split a paragraph into several and do not merge adjacent ones. Reproduce the original's leading indentation.
+        system: (targetLang) => `${translatorRules.en(targetLang)}
 Final answer in the format:
 <translate>Translated text</translate>
 <comment>Short comment on the translation</comment>
 `,
         user: userBuilders.draft,
+    },
+
+    // --- Translation in batches, in one chat (core/batch_turns.js) ---
+    batch: {
+        system: (targetLang) => `${translatorRules.en(targetLang)}
+
+The translation goes in batches, in this chat, in book order.
+<book_style> at the start of the chat is the part of <style> shared by the whole book, with the characters' dossiers: it applies to every fragment.
+Each message holds several fragments <chunk id="N">, each with its own <ctx>, <txt> and, when present, <style> — what applies to that fragment only. The rules above apply to each fragment separately.
+<previous>, when present, is preceding text of the book that is already translated: do not translate it again.
+Everything already translated — in <previous> and in this chat — is the preceding text of the book: keep names, terms, forms of address and character voices consistent with it.
+Translate EVERY fragment of the message in full, without shortening or summarizing, in the order given.
+Having translated a fragment, reread the translation beside the original — omissions, distorted meaning, gender, forms of address, names and terms — and fix what you find before answering.
+Answer with the final translations, one per fragment, and, if rereading found something to fix, briefly what:
+<translate id="N">Translation of fragment N</translate>
+<comment id="N">What was fixed</comment>`,
+        bookStyle: (text) => `<book_style>\n${text}\n</book_style>`,
+        previous: (body) => `<previous>\n${body}\n</previous>`,
+        redo: (items) => `Your earlier translation of these fragments was not accepted; translate them again: ${items.join('; ')}.`,
+        ask: (range) => `Translate fragments ${range}.`,
+        toFile: (name) => `Do not write the answer into the chat: write it with code to the file ${name}, in the same format, the translations' text unchanged. In the chat, answer only with the list of fragments written.`,
+        reasons: {
+            missing: 'no translation in the answer',
+            cut: 'the translation is cut off',
+            lostLastLine: 'the last line of the original is missing from the translation',
+            duplicate: (other) => `the text of fragment ${other} got into the translation`,
+        },
     },
 
     // --- Translation: check (translation_loop.js) ---

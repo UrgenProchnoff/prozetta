@@ -191,6 +191,36 @@ const defaults = {
         // human proofread later proved wrong). Cap redrafts separately from the
         // overall retry budget.
         translationMaxRedrafts: 3,
+    },
+
+    // --- Batch translation (core/batch_turns.js) ---
+    // Many chunks per turn in one chat, the chat itself carrying what was
+    // translated before. Measured on Halting State: Gemini 4 Hydrogen and Neon
+    // translated fifteen chunks a turn with no shortening towards the end of a
+    // turn; gemma-4-31b broke down in the same mode, at 0.6 as at 1.0.
+    batch: {
+        // Chunks per turn.
+        size: 15,
+        // When the chat is estimated to pass this many tokens, the next turn
+        // opens a new one. For a model with a 1M window; set it lower for a
+        // smaller one, and keep it well under the window — answers count too.
+        epochTokens: 600000,
+        // A new chat opens with the book translated so far, chunk by chunk —
+        // original, then translation — as much of it as fits in this many
+        // tokens, latest first. Whatever the old chat had besides (reasoning,
+        // the per-chunk hints of past turns) is left behind. Half the threshold
+        // leaves the new chat room for turns of its own.
+        seedTokens: 300000,
+        // A thinking model's reasoning stays in the chat, and nothing here sees
+        // it: on Halting State with Neon at a high thinking level the console
+        // showed 353k tokens where turns and answers came to 157k — about 49k a
+        // turn. Counted per answered turn when deciding on a new chat; `import
+        // --chat-tokens N` replaces it with what the console actually shows.
+        thinkingPerTurn: 50000,
+        // Ask the model to write each answer to a file (a console with code
+        // execution) instead of into the chat; the import picks the file up
+        // from the downloads folder.
+        answerToFile: false,
     }
 };
 

@@ -1,0 +1,399 @@
+/**
+ * Translation in batches, one chat carrying the book.
+ *
+ * A turn is many chunks in one message; the chat keeps what was translated
+ * before, so a chunk is translated with the book behind it rather than alone.
+ * Measured on Halting State (chunks 1–20, a blind judge): the same model with
+ * the chat behind it lost half its consistency errors — address between
+ * characters, recurring terms, references back. Strong models (Gemini 4
+ * Hydrogen, Neon) translated fifteen chunks a turn with no shortening towards
+ * the end; gemma-4-31b broke down in the same mode, so this is for strong models.
+ *
+ * The turn is the unit, and who carries it is not this module's business: a
+ * person pasting into a web console, a CLI agent, an API. Building a turn and
+ * checking its answer are the same for all of them.
+ *
+ * A session lives in projects/<book>/batch.json:
+ *   epoch        the chat in use; a new one opens when the estimate passes
+ *                config.batch.epochTokens, seeded with the book translated so far
+ *   epochTokens  turns and answers imported in this chat, as counted here
+ *   cursor       the last chunk sent as new work
+ *   turns        every turn built, with what came of it
+ *   redo         chunks whose answer was refused, to be asked for again
+ */
+import { cheatSheet, contradictedNames } from './cheat_sheet.js';
+import { resolveLinks } from './glossary_links.js';
+import { buildBookStyle, buildBatchChunkStyle } from './passport.js';
+import { countTokens } from './tokenizer.js';
+import { fingerprint } from './book_call.js';
+
+export function emptySession() {
+    return { version: 1, epoch: 0, epochTokens: 0, cursor: 0, turns: [], redo: [] };
+}
+
+/** "3, 5–7, 9" for [3, 5, 6, 7, 9]. */
+export function compressRange(ids) {
+    const sorted = [...new Set(ids)].sort((a, b) => a - b);
+    const parts = [];
+    for (let i = 0; i < sorted.length; i++) {
+        let j = i;
+        while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+        parts.push(j > i ? `${sorted[i]}–${sorted[j]}` : String(sorted[i]));
+        i = j;
+    }
+    return parts.join(', ');
+}
+
+const originalsPrint = (chunks, ids) => fingerprint(...ids.map(id => chunks[id - 1].original));
+
+// Russian runs longer than the English it comes from; the estimate only decides
+// when to open a new chat, so it need not be exact.
+const ANSWER_PER_SOURCE_TOKEN = 1.3;
+
+const answeredInChat = session => session.turns.filter(t => t.importedAt && t.epoch === session.epoch).length;
+
+/**
+ * The reasoning a turn leaves in the chat: measured for this chat once the
+ * console's count was reported, the configured figure until then.
+ */
+export function thinkingPerTurn(session, settings) {
+    return session.chatReport?.epoch === session.epoch ? session.chatReport.thinkingPerTurn : (settings.thinkingPerTurn ?? 0);
+}
+
+/**
+ * The console's own count of the current chat, as a person read it off:
+ * whatever it holds beyond the turns and answers counted here is reasoning,
+ * spread over the turns answered in this chat.
+ */
+export function reportChat(session, chatTokens) {
+    const answered = answeredInChat(session);
+    return {
+        ...session,
+        chatReport: {
+            epoch: session.epoch,
+            chatTokens,
+            thinkingPerTurn: Math.max(0, Math.round((chatTokens - session.epochTokens) / Math.max(answered, 1))),
+        },
+    };
+}
+
+/** How big the chat is now: turns and answers as counted here, plus their reasoning. */
+export function chatEstimate(session, settings) {
+    return session.epochTokens + answeredInChat(session) * thinkingPerTurn(session, settings);
+}
+
+function renderReason(reason, words) {
+    const r = words.reasons[reason.code];
+    return typeof r === 'function' ? r(reason.other) : r;
+}
+
+/**
+ * The next turn: chunks refused last time first, then new ones in book order,
+ * up to `size`. Returns null when there is nothing left to send.
+ *
+ * Pure: it reads the session and returns what to record, so a turn that is
+ * built and thrown away changes nothing.
+ *
+ * @param {object} p
+ * @param {Array} p.chunks       the project's chunks
+ * @param {Array} p.glossary
+ * @param {object} p.passport    with notes already placed (placeNotes)
+ * @param {object} p.prompts     getPrompts(promptLang)
+ * @param {string} p.promptLang
+ * @param {string} p.targetLang
+ * @param {object} p.session
+ * @param {{size: number, epochTokens: number, seedTokens: number}} p.settings
+ * @param {number} [p.from]      start new work at this chunk (1-based)
+ * @param {boolean} [p.newChat]  open a new chat whatever the estimate
+ * @param {(n: number) => string} [p.answerFile]  ask for the answer as this file
+ * @returns {{turn: object, text: string, session: object}|null}
+ */
+export function buildTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, from, newChat = false, answerFile }) {
+    const words = prompts.batch;
+    const redo = session.redo.filter(r => chunks[r.id - 1] && !chunks[r.id - 1].translation).slice(0, settings.size);
+    const cursor = from ? from - 1 : session.cursor;
+    const fresh = [];
+    for (let id = cursor + 1; id <= chunks.length && redo.length + fresh.length < settings.size; id++) {
+        if (!chunks[id - 1].translation) fresh.push(id);
+    }
+    const ids = [...redo.map(r => r.id), ...fresh];
+    if (!ids.length) return null;
+
+    const links = resolveLinks(glossary);
+    const contradicted = contradictedNames(glossary, links.prime);
+    const body = ids.map(id => {
+        const chunk = chunks[id - 1];
+        const style = buildBatchChunkStyle(passport, id - 1, promptLang, chunk.original);
+        const ctx = cheatSheet(chunk.original, glossary, contradicted, links.prime);
+        return `<chunk id="${id}">\n<ctx>${ctx}</ctx>` + (style ? `\n<style>${style}</style>` : '')
+            + `\n<txt>${chunk.original}</txt>\n</chunk>`;
+    }).join('\n\n');
+    const n = session.turns.length + 1;
+    const fileName = answerFile ? answerFile(n) : null;
+    const ask = (redo.length ? words.redo(redo.map(r => `${r.id} — ${renderReason(r.reason, words)}`)) + '\n\n' : '')
+        + words.ask(compressRange(ids))
+        + (fileName ? '\n' + words.toFile(fileName) : '');
+
+    const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
+    const bodyTokens = countTokens(body) + countTokens(ask);
+    const thinking = thinkingPerTurn(session, settings);
+    const opensChat = newChat || session.epoch === 0
+        || chatEstimate(session, settings) + bodyTokens + sourceTokens * ANSWER_PER_SOURCE_TOKEN + thinking > settings.epochTokens;
+
+    let head = '';
+    if (opensChat) {
+        const bookStyle = buildBookStyle(passport, promptLang);
+        // What a new chat opens with: the book translated so far, original then
+        // translation, chunk by chunk — the old chat's history without its
+        // reasoning and the per-chunk hints. As much as fits the budget, the
+        // latest first; a longer book loses its beginning here until a
+        // summary can stand in for it.
+        const first = Math.min(...ids);
+        const seed = [];
+        let budget = settings.seedTokens;
+        for (let id = first - 1; id >= 1; id--) {
+            const c = chunks[id - 1];
+            if (!c.translation) continue;
+            const cost = (c.tokens || countTokens(c.original)) + (c.translationTokens || countTokens(c.translation));
+            if (cost > budget) break;
+            budget -= cost;
+            seed.unshift(id);
+        }
+        const previous = seed.map(id => `<chunk id="${id}">\n<txt>${chunks[id - 1].original}</txt>\n`
+            + `<translate>${chunks[id - 1].translation}</translate>\n</chunk>`).join('\n\n');
+        head = [words.system(targetLang), bookStyle && words.bookStyle(bookStyle), previous && words.previous(previous)]
+            .filter(Boolean).join('\n\n') + '\n\n';
+    }
+
+    const text = head + body + '\n\n' + ask;
+    const epoch = opensChat ? session.epoch + 1 : session.epoch;
+    const turn = {
+        n,
+        epoch,
+        newChat: opensChat,
+        chunks: ids,
+        redo: redo.map(r => r.id),
+        ...(fileName ? { answerFile: fileName } : {}),
+        tokens: countTokens(text),
+        fingerprint: originalsPrint(chunks, ids),
+        createdAt: new Date().toISOString(),
+        // What the session was before this turn, so a turn rebuilt before its
+        // answer came back can be taken back without a trace.
+        before: { epoch: session.epoch, epochTokens: session.epochTokens, cursor: session.cursor },
+    };
+    const next = {
+        ...session,
+        epoch,
+        epochTokens: opensChat ? 0 : session.epochTokens,
+        cursor: Math.max(cursor, ...fresh, 0),
+        turns: [...session.turns, turn],
+    };
+    return { turn, text, session: next };
+}
+
+/** Undo the last turn if no answer was imported for it. */
+export function dropUnansweredTurn(session) {
+    const last = session.turns.at(-1);
+    if (!last || last.importedAt) return session;
+    return { ...session, ...last.before, turns: session.turns.slice(0, -1) };
+}
+
+/**
+ * Pull `<translate id="N">` blocks out of an answer, which may be several
+ * pieces glued together: a console that pauses cuts a turn anywhere, and the
+ * continuation may repeat the chunk it was cut in. The later copy wins — it is
+ * the finished one.
+ */
+export function parseAnswer(text) {
+    const found = new Map();
+    const duplicates = [];
+    // The body may not run over another opening tag: a cut-off chunk leaves an
+    // unclosed tag, and its body would otherwise swallow the continuation.
+    for (const m of String(text).matchAll(/<translate\s+id="(\d+)"\s*>((?:(?!<translate\b)[\s\S])*?)<\/translate>/g)) {
+        const id = Number(m[1]);
+        const body = m[2].replace(/^\n+|\s+$/g, '');
+        if (found.has(id)) duplicates.push({ id, before: found.get(id).length, after: body.length });
+        found.set(id, body);
+    }
+    const opened = [...String(text).matchAll(/<translate\s+id="(\d+)"\s*>/g)].map(m => Number(m[1]));
+    const unclosed = [...new Set(opened.filter(id => !found.has(id)))];
+    // What the model says it fixed on rereading; the later one wins, as above.
+    const comments = new Map();
+    for (const m of String(text).matchAll(/<comment\s+id="(\d+)"\s*>((?:(?!<comment\b)[\s\S])*?)<\/comment>/g)) {
+        const said = m[2].trim();
+        if (said) comments.set(Number(m[1]), said);
+    }
+    return { found, duplicates, unclosed, comments };
+}
+
+const paragraphs = text => String(text).split('\n').filter(line => line.trim());
+
+/**
+ * Markdown emphasis the model added: `*Scotsman*`. A book has no place for it,
+ * so it goes — unless the original itself has asterisks, which may be meant.
+ */
+export function stripMarkdown(original, translation) {
+    if (String(original).includes('*')) return { text: translation, stripped: 0 };
+    let stripped = 0;
+    const text = translation.replace(/(\*{1,2})([^*\n]+?)\1/g, (_, __, inner) => { stripped++; return inner; });
+    return { text, stripped };
+}
+
+/**
+ * The original ends with a short unpunctuated line — a chapter heading, as a
+ * rule, since the cut falls just before the next chapter's text — and the
+ * translation's last line is long: the heading was dropped or swallowed.
+ */
+export function lostLastLine(original, translation) {
+    const last = paragraphs(original).at(-1)?.trim() || '';
+    if (!last || last.length > 100 || /[.!?…»"”)\]]$/.test(last)) return false;
+    const tail = paragraphs(translation).at(-1)?.trim() || '';
+    return tail.length > Math.max(3 * last.length, last.length + 150);
+}
+
+/** Lowercase Latin words between Russian ones, and words mixing both scripts. */
+export function scriptAnomalies(translation) {
+    const latin = [];
+    for (const m of String(translation).matchAll(/[а-яё]+[,;:]?\s+([a-z][a-z'’-]*[a-z])\s+[а-яё]+/gi)) {
+        if (m[1] === m[1].toLowerCase()) latin.push(m[1]);
+    }
+    const mixed = [...String(translation).matchAll(/[\p{L}]*(?:[а-яё][a-z]|[a-z][а-яё])[\p{L}]*/giu)].map(m => m[0]);
+    return { latin: [...new Set(latin)], mixed: [...new Set(mixed)] };
+}
+
+function shingles(text, n = 6) {
+    const words = String(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    const set = new Set();
+    for (let i = 0; i + n <= words.length; i++) set.add(words.slice(i, i + n).join(' '));
+    return set;
+}
+
+function overlapOf(a, b) {
+    if (!a.size || !b.size) return 0;
+    let shared = 0;
+    for (const s of a) if (b.has(s)) shared++;
+    return shared / Math.min(a.size, b.size);
+}
+
+/**
+ * Pairs of chunks whose translations share a run of text — one chunk's
+ * translation carried into another's. Of each pair the one further from its
+ * original's length is the one holding text that is not its own.
+ *
+ * Text the originals share is not a duplicate: a book repeats itself — mail
+ * headers, a refrain — and the translation rightly repeats it too.
+ */
+export function crossDuplicates(translations, originals, threshold = 0.3) {
+    const sets = new Map([...translations].map(([id, t]) => [id, shingles(t)]));
+    const sources = new Map([...originals].map(([id, t]) => [id, shingles(t)]));
+    const ids = [...translations.keys()];
+    const pairs = [];
+    for (let i = 0; i < ids.length; i++) {
+        for (let j = i + 1; j < ids.length; j++) {
+            const overlap = overlapOf(sets.get(ids[i]), sets.get(ids[j]));
+            if (overlap < threshold) continue;
+            if (overlapOf(sources.get(ids[i]), sources.get(ids[j])) >= threshold / 2) continue;
+            const off = id => Math.abs(translations.get(id).length / (originals.get(id).length || 1) - 1);
+            const [culprit, other] = off(ids[i]) >= off(ids[j]) ? [ids[i], ids[j]] : [ids[j], ids[i]];
+            pairs.push({ culprit, other, overlap });
+        }
+    }
+    return pairs;
+}
+
+/**
+ * Check an answer against its turn and work out what to write.
+ *
+ * Refused (asked for again in the next turn): missing, cut off, last line lost,
+ * carrying another chunk's text. Accepted with a warning: paragraph count,
+ * length, Latin in the Russian text. Markdown is removed.
+ *
+ * @returns {{updates: Map<number, object>, report: object, session: object}}
+ *   updates — chunk index (0-based) → fields to merge into the chunk
+ */
+export function importAnswer({ chunks, session, answer, turnNumber, chatTokens }) {
+    const turn = turnNumber ? session.turns.find(t => t.n === turnNumber) : session.turns.at(-1);
+    if (!turn) throw new Error(turnNumber ? `No turn ${turnNumber}.` : 'No turn has been built yet.');
+    if (originalsPrint(chunks, turn.chunks) !== turn.fingerprint) {
+        throw new Error(`The chunks of turn ${turn.n} changed after it was built — the answer no longer belongs to them.`);
+    }
+
+    const { found, duplicates, unclosed, comments } = parseAnswer(answer);
+    const inTurn = new Set(turn.chunks);
+    const outside = [...found.keys()].filter(id => !inTurn.has(id));
+
+    const cleaned = new Map();
+    const stripped = new Map();
+    for (const id of turn.chunks) {
+        if (!found.has(id)) continue;
+        const { text, stripped: n } = stripMarkdown(chunks[id - 1].original, found.get(id));
+        cleaned.set(id, text);
+        if (n) stripped.set(id, n);
+    }
+
+    const blocked = new Map(); // id → reason
+    for (const id of turn.chunks) {
+        if (!found.has(id)) blocked.set(id, { code: unclosed.includes(id) ? 'cut' : 'missing' });
+        else if (lostLastLine(chunks[id - 1].original, cleaned.get(id))) blocked.set(id, { code: 'lostLastLine' });
+    }
+    const originals = new Map([...cleaned.keys()].map(id => [id, chunks[id - 1].original]));
+    const dupes = crossDuplicates(cleaned, originals);
+    for (const d of dupes) if (!blocked.has(d.culprit)) blocked.set(d.culprit, { code: 'duplicate', other: d.other });
+
+    const updates = new Map();
+    const accepted = [];
+    const stamp = new Date().toISOString();
+    for (const id of turn.chunks) {
+        if (blocked.has(id)) continue;
+        const original = chunks[id - 1].original;
+        const text = cleaned.get(id);
+        const p = [paragraphs(original).length, paragraphs(text).length];
+        const ratio = text.length / (original.length || 1);
+        const { latin, mixed } = scriptAnomalies(text);
+        const warnings = [
+            p[0] !== p[1] && { code: 'paragraphs', original: p[0], translation: p[1] },
+            (ratio < 0.8 || ratio > 1.5) && { code: 'length', ratio: Number(ratio.toFixed(2)) },
+            latin.length && { code: 'latin', words: latin },
+            mixed.length && { code: 'mixedScript', words: mixed },
+            stripped.has(id) && { code: 'markdownRemoved', count: stripped.get(id) },
+        ].filter(Boolean);
+        accepted.push({ id, warnings, ratio });
+        updates.set(id - 1, {
+            translation: text,
+            translationTokens: countTokens(text),
+            translation_status: 'success',
+            // An answer imported again replaces this turn's own entry.
+            history: [...(chunks[id - 1].history || []).filter(h => !(h.step === 'batch' && h.turn === turn.n)),
+                {
+                    step: 'batch', turn: turn.n, text,
+                    ...(comments.has(id) ? { translator_comment: comments.get(id) } : {}),
+                    ...(warnings.length ? { warnings } : {}),
+                    timestamp: stamp,
+                }],
+        });
+    }
+
+    // A turn imported again (a continuation arrived after the first import)
+    // replaces its own count, not adds to it.
+    const answerTokens = countTokens(answer);
+    const counted = turn.importedAt ? turn.tokens + (turn.answerTokens || 0) : 0;
+    const sameEpoch = turn.epoch === session.epoch;
+    const refused = [...blocked].map(([id, reason]) => ({ id, reason }));
+    const resultTurn = {
+        ...turn,
+        importedAt: stamp,
+        answerTokens,
+        result: { accepted: accepted.map(a => a.id), refused },
+    };
+    const next = {
+        ...session,
+        epochTokens: sameEpoch ? session.epochTokens - counted + turn.tokens + answerTokens : session.epochTokens,
+        turns: session.turns.map(t => (t.n === turn.n ? resultTurn : t)),
+        redo: [...session.redo.filter(r => !inTurn.has(r.id)), ...refused],
+    };
+    return {
+        updates,
+        session: chatTokens && sameEpoch ? reportChat(next, chatTokens) : next,
+        report: { turn: turn.n, accepted, refused, duplicates, outside, crossDuplicates: dupes },
+    };
+}

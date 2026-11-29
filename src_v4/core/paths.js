@@ -44,6 +44,10 @@ export function projectPaths(workDir, prefix) {
         review: path.join(dir, 'glossary_review.json'),
         translationReview: path.join(dir, 'translation_review.json'),
         structure: path.join(dir, 'structure.json'),
+        // Translation in batches (core/batch_turns.js): the session, and the
+        // turns and answers a person carries to and from a chat.
+        batch: path.join(dir, 'batch.json'),
+        batchDir: path.join(dir, 'batch'),
         log: path.join(dir, 'run.log'),
         cover: (ext) => path.join(dir, `cover.${ext}`),
     };
