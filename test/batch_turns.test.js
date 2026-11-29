@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     compressRange, parseAnswer, stripMarkdown, lostLastLine, scriptAnomalies, crossDuplicates,
-    buildTurn, dropUnansweredTurn, importAnswer, emptySession, reportChat, chatEstimate,
+    buildTurn, buildFixTurn, dropUnansweredTurn, importAnswer, emptySession, reportChat, chatEstimate,
 } from '../src_v4/core/batch_turns.js';
 import { emptyPassport } from '../src_v4/core/passport.js';
 import { getPrompts } from '../src_v4/prompts.js';
@@ -18,7 +18,10 @@ const turnOf = (chunks, session, extra = {}) => buildTurn({
     chunks, glossary: [], passport: emptyPassport(), prompts, promptLang: 'ru', targetLang: 'русский',
     session, settings, ...extra,
 });
-const answerFor = (ids, text = id => `   Перевод фрагмента ${id}, достаточно длинный, чтобы быть похожим на текст ${id}.`) =>
+const fixInput = (chunks, session) => ({
+    chunks, glossary: [], passport: emptyPassport(), prompts, promptLang: 'ru', targetLang: 'русский', session, settings,
+});
+const answerFor =(ids, text = id => `   Перевод фрагмента ${id}, достаточно длинный, чтобы быть похожим на текст ${id}.`) =>
     ids.map(id => `<translate id="${id}">${text(id)}</translate>`).join('\n');
 
 test('compressRange folds runs', () => {
@@ -172,6 +175,68 @@ test('importAnswer: refuses a lost last line and a carried chunk, warns on Latin
 
     const again = importAnswer({ chunks, session: r.session, answer });
     assert.equal(again.session.epochTokens, r.session.epochTokens);
+});
+
+test('a fix turn sends the queued chunks with their translation and advice, and closes the advice the way the pipeline does', () => {
+    const translated = id => `   Перевод фрагмента ${id}, достаточно длинный, чтобы быть похожим на текст ${id}, и ещё немного слов сверху.`;
+    const chunks = book(4).map((c, i) => ({ ...c, translation: translated(i + 1), translation_status: 'success' }));
+    chunks[1].advice = [{ key: 'chunk|calque|не повезло быть тобой', advice: 'Sucks to be you — «не позавидуешь».', quote: 'не повезло быть тобой' }];
+    chunks[3].advice = [{ key: 'k4', advice: 'Верни Китай в название.' }];
+    const session = { ...emptySession(), epoch: 1, epochTokens: 1000 };
+    assert.equal(buildFixTurn({ ...fixInput(book(2), session) }), null);
+
+    const built = buildFixTurn(fixInput(chunks, session));
+    assert.equal(built.turn.kind, 'fix');
+    assert.deepEqual(built.turn.chunks, [2, 4]);
+    assert.equal(built.turn.newChat, false);
+    assert.equal(built.session.cursor, 0);
+    assert.match(built.text, /<translate>   Перевод фрагмента 2,[^<]*<\/translate>\n<advice>\n«не повезло быть тобой» — Sucks to be you/);
+    assert.match(built.text, /Исправь перевод фрагментов 2, 4 по замечаниям/);
+
+    // Advice queued after the turn was built stays for the next one.
+    chunks[1].advice.push({ key: 'later', advice: 'Ещё одно замечание.' });
+    const answer = answerFor([2, 4], id => translated(id).replace('немного слов', 'немного других слов'))
+        + '\n<comment id="2">Заменил кальку.</comment>';
+    const r = importAnswer({ chunks, session: built.session, answer });
+    assert.deepEqual(r.report.refused, []);
+    const two = r.updates.get(1);
+    assert.deepEqual(two.advice.map(a => a.key), ['later']);
+    assert.equal(r.updates.get(3).advice, null);
+    const step = two.history.at(-1);
+    assert.equal(step.step, 'advice_fix');
+    assert.deepEqual(step.keys, ['chunk|calque|не повезло быть тобой']);
+    assert.equal(step.translator_comment, 'Заменил кальку.');
+    assert.deepEqual(r.session.redo, []);
+});
+
+test('a fix is refused on a chunk edited by hand since, and warned about when it changes nothing or rewrites the chunk', () => {
+    const long = id => `   Длинный перевод фрагмента ${id}: Сью смотрит на экран и думает о том, что этот день никогда не кончится, потому что всё идёт не так.`;
+    const chunks = book(3).map((c, i) => ({ ...c, translation: long(i + 1), advice: [{ key: `k${i + 1}`, advice: 'Поправь.' }] }));
+    const built = buildFixTurn(fixInput(chunks, { ...emptySession(), epoch: 1 }));
+    chunks[2] = { ...chunks[2], translation: chunks[2].translation + ' Правка руками.' };
+    const answer = answerFor([1, 2, 3], id => ({
+        1: long(1),
+        2: '   Совсем другой текст: Элейн входит в зал, берёт меч и готовится к схватке с Майком у стены.',
+        3: long(3),
+    }[id]));
+    const r = importAnswer({ chunks, session: built.session, answer });
+    assert.deepEqual(r.report.refused, [{ id: 1, reason: { code: 'unchanged' } }, { id: 3, reason: { code: 'edited' } }]);
+    assert.ok(r.report.accepted.find(a => a.id === 2).warnings.some(w => w.code === 'rewritten'));
+    assert.equal(r.updates.has(0), false);
+    assert.equal(r.updates.has(2), false);
+
+    // Unchanged with a word of why is a disagreement: taken, with a warning.
+    const disagreed = importAnswer({ chunks, session: built.session, answer: answer + '\n<comment id="1">Замечание неверно: так в оригинале.</comment>' });
+    assert.ok(disagreed.report.accepted.find(a => a.id === 1).warnings.some(w => w.code === 'unchanged'));
+
+    // The next fix turn asks again: the unchanged one with its reason, the
+    // hand-edited one as it now is, with no reproach.
+    for (const [i, f] of r.updates) chunks[i] = { ...chunks[i], ...f };
+    const next = buildFixTurn(fixInput(chunks, r.session));
+    assert.deepEqual(next.turn.chunks, [1, 3]);
+    assert.match(next.text, /правка этих фрагментов не принята, сделай её заново: 1 — перевод вернулся без изменений/);
+    assert.doesNotMatch(next.text, /3 — /);
+    assert.match(next.text, /Правка руками/);
 });
 
 test('importAnswer refuses an answer whose chunks changed after the turn was built', () => {

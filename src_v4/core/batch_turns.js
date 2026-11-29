@@ -9,6 +9,9 @@
  * Hydrogen, Neon) translated fifteen chunks a turn with no shortening towards
  * the end; gemma-4-31b broke down in the same mode, so this is for strong models.
  *
+ * A turn of fixes (buildFixTurn) sends chunks with advice queued on them — the
+ * whole-book review's accepted findings — back to the chat to be corrected.
+ *
  * The turn is the unit, and who carries it is not this module's business: a
  * person pasting into a web console, a CLI agent, an API. Building a turn and
  * checking its answer are the same for all of them.
@@ -26,6 +29,7 @@ import { resolveLinks } from './glossary_links.js';
 import { buildBookStyle, buildBatchChunkStyle } from './passport.js';
 import { countTokens } from './tokenizer.js';
 import { fingerprint } from './book_call.js';
+import { adviceForChunk } from './translation_review.js';
 
 export function emptySession() {
     return { version: 1, epoch: 0, epochTokens: 0, cursor: 0, turns: [], redo: [] };
@@ -50,7 +54,10 @@ const originalsPrint = (chunks, ids) => fingerprint(...ids.map(id => chunks[id -
 // when to open a new chat, so it need not be exact.
 const ANSWER_PER_SOURCE_TOKEN = 1.3;
 
-const answeredInChat = session => session.turns.filter(t => t.importedAt && t.epoch === session.epoch).length;
+// A fix keeping less of the old text than this has rewritten the chunk.
+const REWRITTEN = 0.6;
+
+const answeredInChat =session => session.turns.filter(t => t.importedAt && t.epoch === session.epoch).length;
 
 /**
  * The reasoning a turn leaves in the chat: measured for this chat once the
@@ -128,52 +135,56 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
         return `<chunk id="${id}">\n<ctx>${ctx}</ctx>` + (style ? `\n<style>${style}</style>` : '')
             + `\n<txt>${chunk.original}</txt>\n</chunk>`;
     }).join('\n\n');
-    const n = session.turns.length + 1;
-    const fileName = answerFile ? answerFile(n) : null;
+    const fileName = answerFile ? answerFile(session.turns.length + 1) : null;
     const ask = (redo.length ? words.redo(redo.map(r => `${r.id} — ${renderReason(r.reason, words)}`)) + '\n\n' : '')
         + words.ask(compressRange(ids))
         + (fileName ? '\n' + words.toFile(fileName) : '');
 
     const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
-    const bodyTokens = countTokens(body) + countTokens(ask);
-    const thinking = thinkingPerTurn(session, settings);
-    const opensChat = newChat || session.epoch === 0
-        || chatEstimate(session, settings) + bodyTokens + sourceTokens * ANSWER_PER_SOURCE_TOKEN + thinking > settings.epochTokens;
+    const opensChat = opensNewChat({ session, settings, newChat, text: body + ask, sourceTokens });
+    const head = opensChat
+        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, upTo: Math.min(...ids) - 1 }) : '';
+    return recordTurn({
+        session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
+        turn: { redo: redo.map(r => r.id), ...(fileName ? { answerFile: fileName } : {}) },
+        cursor: Math.max(cursor, ...fresh, 0),
+    });
+}
 
-    let head = '';
-    if (opensChat) {
-        const bookStyle = buildBookStyle(passport, promptLang);
-        // What a new chat opens with: the book translated so far, original then
-        // translation, chunk by chunk — the old chat's history without its
-        // reasoning and the per-chunk hints. As much as fits the budget, the
-        // latest first; a longer book loses its beginning here until a
-        // summary can stand in for it.
-        const first = Math.min(...ids);
-        const seed = [];
-        let budget = settings.seedTokens;
-        for (let id = first - 1; id >= 1; id--) {
-            const c = chunks[id - 1];
-            if (!c.translation) continue;
-            const cost = (c.tokens || countTokens(c.original)) + (c.translationTokens || countTokens(c.translation));
-            if (cost > budget) break;
-            budget -= cost;
-            seed.unshift(id);
-        }
-        const previous = seed.map(id => `<chunk id="${id}">\n<txt>${chunks[id - 1].original}</txt>\n`
-            + `<translate>${chunks[id - 1].translation}</translate>\n</chunk>`).join('\n\n');
-        head = [words.system(targetLang), bookStyle && words.bookStyle(bookStyle), previous && words.previous(previous)]
-            .filter(Boolean).join('\n\n') + '\n\n';
+/**
+ * What a new chat opens with: the instructions, the book's style, and the book
+ * translated so far, original then translation, chunk by chunk — the old
+ * chat's history without its reasoning and the per-chunk hints. As much as fits
+ * the budget, the latest first, ending at `upTo`; a longer book loses its
+ * beginning here until a summary can stand in for it. Chunks in `skip` are the
+ * turn's own and come in its body instead.
+ */
+function chatHead({ chunks, passport, promptLang, words, targetLang, settings, upTo, skip = new Set() }) {
+    const bookStyle = buildBookStyle(passport, promptLang);
+    const seed = [];
+    let budget = settings.seedTokens;
+    for (let id = upTo; id >= 1; id--) {
+        const c = chunks[id - 1];
+        if (!c.translation || skip.has(id)) continue;
+        const cost = (c.tokens || countTokens(c.original)) + (c.translationTokens || countTokens(c.translation));
+        if (cost > budget) break;
+        budget -= cost;
+        seed.unshift(id);
     }
+    const previous = seed.map(id => `<chunk id="${id}">\n<txt>${chunks[id - 1].original}</txt>\n`
+        + `<translate>${chunks[id - 1].translation}</translate>\n</chunk>`).join('\n\n');
+    return [words.system(targetLang), bookStyle && words.bookStyle(bookStyle), previous && words.previous(previous)]
+        .filter(Boolean).join('\n\n') + '\n\n';
+}
 
-    const text = head + body + '\n\n' + ask;
+function recordTurn({ session, chunks, ids, opensChat, text, turn: extra, cursor = session.cursor }) {
     const epoch = opensChat ? session.epoch + 1 : session.epoch;
     const turn = {
-        n,
+        n: session.turns.length + 1,
         epoch,
         newChat: opensChat,
         chunks: ids,
-        redo: redo.map(r => r.id),
-        ...(fileName ? { answerFile: fileName } : {}),
+        ...extra,
         tokens: countTokens(text),
         fingerprint: originalsPrint(chunks, ids),
         createdAt: new Date().toISOString(),
@@ -185,10 +196,72 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
         ...session,
         epoch,
         epochTokens: opensChat ? 0 : session.epochTokens,
-        cursor: Math.max(cursor, ...fresh, 0),
+        cursor,
         turns: [...session.turns, turn],
     };
     return { turn, text, session: next };
+}
+
+const opensNewChat = ({ session, settings, newChat, text, sourceTokens }) => newChat || session.epoch === 0
+    || chatEstimate(session, settings) + countTokens(text) + sourceTokens * ANSWER_PER_SOURCE_TOKEN
+        + thinkingPerTurn(session, settings) > settings.epochTokens;
+
+const queued = chunk => (chunk?.advice || []).filter(a => String(a?.advice || '').trim());
+
+/**
+ * A turn of fixes: chunks with advice queued on them — accepted findings of the
+ * whole-book review, or advice a person wrote — sent with their translation as
+ * it is and the advice, to be given back corrected. Chunks whose fix was refused
+ * last time come first, then the rest in book order, up to `size`.
+ *
+ * In the chat that translated them the fix is made with the book around it;
+ * a new chat, when one is due, is seeded with the book up to the last chunk
+ * being fixed.
+ *
+ * Returns null when no chunk has advice queued.
+ */
+export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, newChat = false, answerFile }) {
+    const words = prompts.batch;
+    const waiting = chunks.map((_, i) => i + 1).filter(id => chunks[id - 1].translation && queued(chunks[id - 1]).length);
+    if (!waiting.length) return null;
+    const lastFix = session.turns.findLast(t => t.kind === 'fix' && t.result);
+    // A chunk edited by hand since is sent again as it now is, with no reproach.
+    const again = (lastFix?.result.refused || []).filter(r => waiting.includes(r.id) && r.reason.code !== 'edited');
+    const ids = [...again.map(r => r.id), ...waiting.filter(id => !again.some(r => r.id === id))].slice(0, settings.size);
+    const redo = again.filter(r => ids.includes(r.id));
+
+    const links = resolveLinks(glossary);
+    const contradicted = contradictedNames(glossary, links.prime);
+    const fixes = {};
+    const body = ids.map(id => {
+        const chunk = chunks[id - 1];
+        const items = queued(chunk);
+        fixes[id] = {
+            keys: items.map(a => a.key).filter(Boolean),
+            advice: adviceForChunk(items),
+            basis: fingerprint(chunk.translation),
+        };
+        // The quote says where: advice alone may not find its place in a long chunk.
+        const advice = items.map(a => (a.quote ? `«${a.quote}» — ` : '') + String(a.advice).trim());
+        const style = buildBatchChunkStyle(passport, id - 1, promptLang, chunk.original);
+        const ctx = cheatSheet(chunk.original, glossary, contradicted, links.prime);
+        return `<chunk id="${id}">\n<ctx>${ctx}</ctx>` + (style ? `\n<style>${style}</style>` : '')
+            + `\n<txt>${chunk.original}</txt>\n<translate>${chunk.translation}</translate>`
+            + `\n<advice>\n${advice.length > 1 ? advice.map((a, i) => `${i + 1}. ${a}`).join('\n') : advice[0]}\n</advice>\n</chunk>`;
+    }).join('\n\n');
+    const fileName = answerFile ? answerFile(session.turns.length + 1) : null;
+    const ask = (redo.length ? words.fixRedo(redo.map(r => `${r.id} — ${renderReason(r.reason, words)}`)) + '\n\n' : '')
+        + words.fix(compressRange(ids))
+        + (fileName ? '\n' + words.toFile(fileName) : '');
+
+    const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
+    const opensChat = opensNewChat({ session, settings, newChat, text: body + ask, sourceTokens });
+    const head = opensChat
+        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, upTo: Math.max(...ids), skip: new Set(ids) }) : '';
+    return recordTurn({
+        session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
+        turn: { kind: 'fix', redo: redo.map(r => r.id), fixes, ...(fileName ? { answerFile: fileName } : {}) },
+    });
 }
 
 /** Undo the last turn if no answer was imported for it. */
@@ -275,6 +348,14 @@ function overlapOf(a, b) {
     return shared / Math.min(a.size, b.size);
 }
 
+/** The share of the old text's runs the new one still has. */
+function keptOf(old, now) {
+    if (!old.size) return 1;
+    let kept = 0;
+    for (const s of old) if (now.has(s)) kept++;
+    return kept / old.size;
+}
+
 /**
  * Pairs of chunks whose translations share a run of text — one chunk's
  * translation carried into another's. Of each pair the one further from its
@@ -308,6 +389,11 @@ export function crossDuplicates(translations, originals, threshold = 0.3) {
  * carrying another chunk's text. Accepted with a warning: paragraph count,
  * length, Latin in the Russian text. Markdown is removed.
  *
+ * A fix turn passes the same checks, and is refused as well for a chunk edited
+ * by hand since the turn was built; it is warned about when it changed nothing
+ * or rewrote the chunk. Its advice leaves the queue, and the step is recorded
+ * as the pipeline records its own fix, so the review sees the finding done.
+ *
  * @returns {{updates: Map<number, object>, report: object, session: object}}
  *   updates — chunk index (0-based) → fields to merge into the chunk
  */
@@ -331,10 +417,23 @@ export function importAnswer({ chunks, session, answer, turnNumber, chatTokens }
         if (n) stripped.set(id, n);
     }
 
+    const isFix = turn.kind === 'fix';
+    const stepOf = isFix ? 'advice_fix' : 'batch';
+    const ownStep = h => h.step === stepOf && h.turn === turn.n;
+    // The translation a fix was made on, while the chunk still has it: once
+    // this turn's fix is in, an answer imported again has nothing to compare to.
+    const prior = id => (isFix && !(chunks[id - 1].history || []).some(ownStep) ? chunks[id - 1].translation : null);
+
     const blocked = new Map(); // id → reason
     for (const id of turn.chunks) {
         if (!found.has(id)) blocked.set(id, { code: unclosed.includes(id) ? 'cut' : 'missing' });
         else if (lostLastLine(chunks[id - 1].original, cleaned.get(id))) blocked.set(id, { code: 'lostLastLine' });
+        // Edited by hand after the turn was built: the fix was made on a text
+        // that is gone, and taking it would throw the edit away.
+        else if (prior(id) != null && fingerprint(prior(id)) !== turn.fixes[id].basis) blocked.set(id, { code: 'edited' });
+        // Taken as it is, a fix that changed nothing would close the findings
+        // it was for. Unchanged with a word of why is a disagreement and stands.
+        else if (prior(id) != null && cleaned.get(id) === prior(id) && !comments.has(id)) blocked.set(id, { code: 'unchanged' });
     }
     const originals = new Map([...cleaned.keys()].map(id => [id, chunks[id - 1].original]));
     const dupes = crossDuplicates(cleaned, originals);
@@ -350,26 +449,39 @@ export function importAnswer({ chunks, session, answer, turnNumber, chatTokens }
         const p = [paragraphs(original).length, paragraphs(text).length];
         const ratio = text.length / (original.length || 1);
         const { latin, mixed } = scriptAnomalies(text);
+        const before = prior(id);
+        // A fix is asked to change what the advice is about and leave the rest:
+        // the share of the old text's runs still in place says whether it did.
+        const kept = before != null ? keptOf(shingles(before), shingles(text)) : null;
         const warnings = [
             p[0] !== p[1] && { code: 'paragraphs', original: p[0], translation: p[1] },
             (ratio < 0.8 || ratio > 1.5) && { code: 'length', ratio: Number(ratio.toFixed(2)) },
             latin.length && { code: 'latin', words: latin },
             mixed.length && { code: 'mixedScript', words: mixed },
             stripped.has(id) && { code: 'markdownRemoved', count: stripped.get(id) },
+            before != null && text === before && { code: 'unchanged' },
+            kept != null && kept < REWRITTEN && { code: 'rewritten', kept: Number(kept.toFixed(2)) },
         ].filter(Boolean);
         accepted.push({ id, warnings, ratio });
+        const fix = isFix ? turn.fixes[id] : null;
+        const still = fix ? queued(chunks[id - 1]).filter(a => !(a.key ? fix.keys.includes(a.key) : fix.advice.includes(String(a.advice).trim()))) : [];
         updates.set(id - 1, {
             translation: text,
             translationTokens: countTokens(text),
             translation_status: 'success',
             // An answer imported again replaces this turn's own entry.
-            history: [...(chunks[id - 1].history || []).filter(h => !(h.step === 'batch' && h.turn === turn.n)),
+            history: [...(chunks[id - 1].history || []).filter(h => !ownStep(h)),
                 {
-                    step: 'batch', turn: turn.n, text,
+                    step: stepOf, turn: turn.n, text,
+                    // As the pipeline's own fix records it: the review takes a
+                    // finding whose key is here, fixed after it, as dealt with.
+                    ...(fix ? { advice: fix.advice, keys: fix.keys } : {}),
                     ...(comments.has(id) ? { translator_comment: comments.get(id) } : {}),
                     ...(warnings.length ? { warnings } : {}),
                     timestamp: stamp,
                 }],
+            // Advice queued after the turn was built waits for the next one.
+            ...(fix ? { advice: still.length ? still : null } : {}),
         });
     }
 
@@ -389,7 +501,8 @@ export function importAnswer({ chunks, session, answer, turnNumber, chatTokens }
         ...session,
         epochTokens: sameEpoch ? session.epochTokens - counted + turn.tokens + answerTokens : session.epochTokens,
         turns: session.turns.map(t => (t.n === turn.n ? resultTurn : t)),
-        redo: [...session.redo.filter(r => !inTurn.has(r.id)), ...refused],
+        // A refused fix keeps its advice queued, and the next fix turn asks again.
+        redo: isFix ? session.redo : [...session.redo.filter(r => !inTurn.has(r.id)), ...refused],
     };
     return {
         updates,

@@ -7,6 +7,12 @@
  *       config.batch.answerToFile) the model is asked to write its answer to
  *       <project>_answer_NNN.txt with code execution instead of into the chat.
  *
+ *   node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat] [--file] [--force]
+ *       Build a turn of fixes: the chunks with advice queued on them — findings
+ *       of the whole-book review accepted on its page, advice written by hand —
+ *       each with its translation as it is now, to be given back corrected.
+ *       Answered and imported like any turn.
+ *
  *   node src_v4/tools/batch.js import <project> [answer files...] [--turn N]
  *       Read the model's answer — by default every batch/answer_NNN*.txt of the
  *       last turn, in name order, so a paused answer and its continuation can be
@@ -30,7 +36,7 @@ import { projectPaths } from '../core/paths.js';
 import { loadPassport, isEmptyPassport } from '../core/passport.js';
 import { placeNotes } from '../core/note_bounds.js';
 import {
-    buildTurn, dropUnansweredTurn, importAnswer, emptySession, compressRange,
+    buildTurn, buildFixTurn, dropUnansweredTurn, importAnswer, emptySession, compressRange,
     reportChat, chatEstimate, thinkingPerTurn,
 } from '../core/batch_turns.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
@@ -58,10 +64,11 @@ function die(message) {
     process.exit(1);
 }
 
-if (!['next', 'import', 'status'].includes(command) || !prefix) {
-    die('Usage: node src_v4/tools/batch.js next <project> [--size N] [--from N] [--new-chat] [--force]\n' +
-        '       node src_v4/tools/batch.js import <project> [answer files...] [--turn N]\n' +
-        '       node src_v4/tools/batch.js status <project>');
+if (!['next', 'fix', 'import', 'status'].includes(command) || !prefix) {
+    die('Usage: node src_v4/tools/batch.js next   <project> [--size N] [--from N] [--new-chat] [--file] [--force]\n' +
+        '       node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat] [--file] [--force]\n' +
+        '       node src_v4/tools/batch.js import <project> [answer files...] [--turn N] [--chat-tokens N]\n' +
+        '       node src_v4/tools/batch.js status <project> [--chat-tokens N]');
 }
 
 const paths = projectPaths(ROOT, prefix);
@@ -95,6 +102,8 @@ const settings = {
 // The chat's size as the console shows it, read off by a person.
 const chatTokensArg = option('chat-tokens');
 const chatTokens = chatTokensArg ? Number(chatTokensArg) : undefined;
+const queuedChunks = () => chunks.map((_, i) => i + 1)
+    .filter(id => chunks[id - 1].translation && (chunks[id - 1].advice || []).some(a => String(a?.advice || '').trim()));
 const chatLine = () => `chat ${session.epoch}: ~${Math.round(chatEstimate(session, settings) / 1000)}k of ${Math.round(settings.epochTokens / 1000)}k`
     + ` (turns and answers ${Math.round(session.epochTokens / 1000)}k + reasoning ~${Math.round(thinkingPerTurn(session, settings) / 1000)}k a turn`
     + `${session.chatReport?.epoch === session.epoch ? ', measured' : ', assumed'})`;
@@ -110,9 +119,11 @@ if (command === 'status') {
     console.log(`Turns: ${session.turns.length}; ${chatLine()}.`);
     if (last) console.log(`Last turn ${last.n}: chunks ${compressRange(last.chunks)}, ${last.importedAt ? 'imported' : 'waiting for its answer'}.`);
     if (session.redo.length) console.log(`To ask for again: ${compressRange(session.redo.map(r => r.id))}.`);
+    const waiting = queuedChunks();
+    if (waiting.length) console.log(`Advice queued on ${waiting.length} chunk(s), for \`fix\`: ${compressRange(waiting)}.`);
 }
 
-if (command === 'next') {
+if (command === 'next' || command === 'fix') {
     const last = session.turns.at(-1);
     if (last && !last.importedAt) {
         if (!flag('force')) {
@@ -129,17 +140,21 @@ if (command === 'next') {
     const passport = loadPassport(paths.passport);
     if (!isEmptyPassport(passport)) passport.notes = placeNotes(passport.notes, chunks);
 
-    const built = buildTurn({
+    const input = {
         chunks, glossary, passport, promptLang,
         prompts: getPrompts(promptLang),
         targetLang: state.data.metadata?.targetLanguage || config.translation.targetLanguage,
         session, settings,
-        from: from ? Number(from) : undefined,
         newChat: flag('new-chat'),
         answerFile: toFile ? answerFileName : undefined,
-    });
+    };
+    const built = command === 'fix'
+        ? buildFixTurn(input)
+        : buildTurn({ ...input, from: from ? Number(from) : undefined });
     if (!built) {
-        console.log('Nothing left to send: every chunk has a translation.');
+        console.log(command === 'fix'
+            ? 'Nothing to fix: no chunk has advice queued. Accept findings on the review page first.'
+            : 'Nothing left to send: every chunk has a translation.');
         process.exit(0);
     }
     const { turn, text } = built;
@@ -148,7 +163,11 @@ if (command === 'next') {
     fs.writeFileSync(file, text);
     writeSession(built.session);
 
-    console.log(`Turn ${turn.n}: chunks ${compressRange(turn.chunks)}${turn.redo.length ? ` (again: ${compressRange(turn.redo)})` : ''}, ~${turn.tokens} tokens.`);
+    console.log(`Turn ${turn.n}${turn.kind === 'fix' ? ' (fixes)' : ''}: chunks ${compressRange(turn.chunks)}${turn.redo.length ? ` (again: ${compressRange(turn.redo)})` : ''}, ~${turn.tokens} tokens.`);
+    if (turn.kind === 'fix') {
+        const left = queuedChunks().filter(id => !turn.chunks.includes(id));
+        if (left.length) console.log(`Advice waits on ${left.length} more chunk(s) for the next fix turn: ${compressRange(left)}.`);
+    }
     session = built.session;
     console.log(turn.newChat
         ? `>>> Open a NEW chat (chat ${turn.epoch}) and paste ${file}`
@@ -207,6 +226,8 @@ if (command === 'import') {
             latin: () => `Latin among Russian: ${w.words.join(', ')}`,
             mixedScript: () => `mixed scripts: ${w.words.join(', ')}`,
             markdownRemoved: () => `markdown removed (${w.count})`,
+            unchanged: () => 'nothing changed',
+            rewritten: () => `rewritten, ${Math.round(w.kept * 100)}% of the old text kept`,
         }[w.code]())).join('; ');
         console.log(`  ${String(a.id).padStart(4)}  ${said}`);
     }
@@ -217,7 +238,11 @@ if (command === 'import') {
         console.log(`  Given twice, the later copy kept: ${report.duplicates.map(d => `${d.id} (${d.before} → ${d.after} chars)`).join(', ')}`);
     }
     if (report.outside.length) console.log(`  Not asked for in this turn, ignored: ${report.outside.join(', ')}`);
-    if (report.refused.length) console.log('The refused chunks go first into the next turn.');
+    if (report.refused.length) {
+        console.log(turn.kind === 'fix'
+            ? 'The refused chunks keep their advice and go first into the next fix turn.'
+            : 'The refused chunks go first into the next turn.');
+    }
     session = result.session;
     console.log(`Now ${chatLine()}.`);
 }

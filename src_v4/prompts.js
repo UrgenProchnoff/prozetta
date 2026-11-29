@@ -608,12 +608,18 @@ ${withOriginal ? `
         previous: (body) => `<previous>\n${body}\n</previous>`,
         redo: (items) => `Твой прошлый перевод этих фрагментов не принят, переведи их заново: ${items.join('; ')}.`,
         ask: (range) => `Переведи фрагменты ${range}.`,
+        fix: (range) => `Теперь не новый текст, а правка уже переведённого. В каждом <chunk> — оригинал <txt>, перевод <translate>, как он есть сейчас, и замечания редактора к нему <advice>.
+Исправь перевод фрагментов ${range} по замечаниям: меняй то, о чём замечание, и то, что от этой правки зависит; остальной текст оставь как есть. Если замечание кажется тебе неверным, оставь это место и объясни почему.
+Ответ — в том же формате: каждый фрагмент целиком в <translate id="N">, что изменено — в <comment id="N">.`,
+        fixRedo: (items) => `Твоя прошлая правка этих фрагментов не принята, сделай её заново: ${items.join('; ')}.`,
         toFile: (name) => `Ответ не пиши в чат: запиши его кодом в файл ${name}, в том же формате и с текстом переводов без изменений. В чате ответь только списком записанных фрагментов.`,
         reasons: {
             missing: 'перевода нет в ответе',
             cut: 'перевод оборван',
             lostLastLine: 'в переводе нет последней строки оригинала',
             duplicate: (other) => `в перевод попал текст фрагмента ${other}`,
+            edited: 'перевод изменён вручную после того, как ход был собран',
+            unchanged: 'перевод вернулся без изменений и без объяснения',
         },
     },
 
@@ -1192,12 +1198,18 @@ Answer with the final translations, one per fragment, and, if rereading found so
         previous: (body) => `<previous>\n${body}\n</previous>`,
         redo: (items) => `Your earlier translation of these fragments was not accepted; translate them again: ${items.join('; ')}.`,
         ask: (range) => `Translate fragments ${range}.`,
+        fix: (range) => `This time it is not new text but a correction of what is translated. Each <chunk> holds the original <txt>, the translation <translate> as it is now, and an editor's remarks on it <advice>.
+Correct the translation of fragments ${range} by the remarks: change what a remark is about and what depends on that change; leave the rest of the text as it is. If a remark seems wrong to you, leave that place and say why.
+Answer in the same format: each fragment in full in <translate id="N">, what was changed in <comment id="N">.`,
+        fixRedo: (items) => `Your earlier correction of these fragments was not accepted; make it again: ${items.join('; ')}.`,
         toFile: (name) => `Do not write the answer into the chat: write it with code to the file ${name}, in the same format, the translations' text unchanged. In the chat, answer only with the list of fragments written.`,
         reasons: {
             missing: 'no translation in the answer',
             cut: 'the translation is cut off',
             lostLastLine: 'the last line of the original is missing from the translation',
             duplicate: (other) => `the text of fragment ${other} got into the translation`,
+            edited: 'the translation was edited by hand after the turn was built',
+            unchanged: 'the translation came back unchanged, with no word of why',
         },
     },
 
