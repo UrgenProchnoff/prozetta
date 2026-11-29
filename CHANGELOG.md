@@ -11,6 +11,13 @@ predates the practice and carries none.
 
 **2026-11-29**
 
+- `f25a9cc` — `node src_v4/tools/batch.js fix <project>` sends the chunks with
+  advice queued on them — findings accepted on the review page — back to the
+  batch chat to be corrected, each with its translation and the advice. A fix
+  that would overwrite a hand edit, or that comes back unchanged with no word
+  of why, is refused and asked for again; a fixed finding leaves the review
+  list, as after the pipeline's own fix.
+
 - `2556338` — Batch translation for a strong model in a console chat:
   `node src_v4/tools/batch.js next <project>` builds a turn of fifteen chunks
   to paste, `import` checks the answer and writes the accepted chunks, `status`
