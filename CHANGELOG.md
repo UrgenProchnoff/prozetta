@@ -11,6 +11,20 @@ predates the practice and carries none.
 
 **2026-12-01**
 
+- `b0b08e5` — Two requests to paste into a chat with a 1M window, for a
+  glossary that needs more than one call can give it.
+  `node src_v4/tools/reference.js build <project> <earlier-book.txt>` brings
+  the glossary of a series' second book in line with the published translation
+  of the first: an edit counts only if its quote is found in that book.
+  `node src_v4/tools/glossary_prune.js build <project>` asks which entries a
+  translator does not need — ordinary words, one-off details, scraps — so a
+  glossary grown past use comes under 800; the forms of one word go together
+  or not at all. Each has an `apply` that records the answer as the glossary
+  review, to accept in the glossary editor.
+
+- `b67ae89` — The batch chat goes on to 950k tokens before a new one is
+  opened, up from 600k.
+
 - `25acadc` — A book's invisible watermark is taken out as the source is read:
   ebookpoint hides one, 438 zero-width characters at a time, in the middle of
   words, and it made the chunks around it small and broke the words it sat in.
