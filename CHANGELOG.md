@@ -11,6 +11,15 @@ predates the practice and carries none.
 
 **2026-12-01**
 
+- `2d2ccc6` — A glossary entry can be marked checked: it is marked by itself
+  when a finding on it is accepted or rejected in the glossary editor, and by
+  the box in its row. The next review is shown it but may not change, remove
+  or merge it away, and pruning leaves it; the editor's filter counts the
+  checked and unchecked entries. The comparison with the series' earlier book
+  ignores the mark, and now takes only translation and gender from that book
+  — its notes describe the characters as that book left them — and no longer
+  counts quotation marks around a ship's name as a difference.
+
 - `b0b08e5` — Two requests to paste into a chat with a 1M window, for a
   glossary that needs more than one call can give it.
   `node src_v4/tools/reference.js build <project> <earlier-book.txt>` brings
