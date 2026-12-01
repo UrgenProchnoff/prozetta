@@ -203,8 +203,11 @@ const defaults = {
         size: 15,
         // When the chat is estimated to pass this many tokens, the next turn
         // opens a new one. For a model with a 1M window; set it lower for a
-        // smaller one, and keep it well under the window — answers count too.
-        epochTokens: 600000,
+        // smaller one. The estimate already counts the next turn, its answer
+        // and its reasoning, so the margin left is only for the estimate's
+        // error — smallest when the console's count is reported on import
+        // (--chat-tokens).
+        epochTokens: 950000,
         // A new chat opens with the book translated so far, chunk by chunk —
         // original, then translation — as much of it as fits in this many
         // tokens, latest first. Whatever the old chat had besides (reasoning,
