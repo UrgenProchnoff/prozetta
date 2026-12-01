@@ -9,6 +9,16 @@ predates the practice and carries none.
 
 ## 1.1.0 — 2026-08-28
 
+**2026-12-01**
+
+- `25acadc` — A book's invisible watermark is taken out as the source is read:
+  ebookpoint hides one, 438 zero-width characters at a time, in the middle of
+  words, and it made the chunks around it small and broke the words it sat in.
+  `node src_v4/tools/rechunk.js <project>` cuts a project's chunks again at the
+  size the settings now hold — a project keeps the size it was created with
+  otherwise. Only before anything is translated; extracted terms and the
+  point-of-view map are carried across, and the old files are kept.
+
 **2026-11-29**
 
 - `f25a9cc` — `node src_v4/tools/batch.js fix <project>` sends the chunks with
