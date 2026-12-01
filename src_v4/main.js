@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { ProjectState } from './core/state_manager.js';
-import { splitTextIntoChunks } from './core/tokenizer.js';
+import { splitTextIntoChunks, stripInvisibleRuns } from './core/tokenizer.js';
 import { runExtractionStage } from './stages/01_extraction.js';
 import { runConsolidationStage } from './stages/02_consolidation.js';
 import { runPassportStage, runPovMapStage } from './stages/03_passport.js';
@@ -120,7 +120,7 @@ async function main() {
         state.data.metadata.langSuffix = state.data.metadata.langSuffix || config.translation.langSuffix;
         console.log(`[Init] Target language: "${state.data.metadata.targetLanguage}" → suffix "_${state.data.metadata.langSuffix}.txt" (prompts: ${config.translation.promptLang}).`);
 
-        const text = fs.readFileSync(filePath, 'utf-8');
+        const text = stripInvisibleRuns(fs.readFileSync(filePath, 'utf-8'));
         const chunks = splitTextIntoChunks(text);
         state.setChunks(chunks);
         state.save();

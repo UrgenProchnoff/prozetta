@@ -116,6 +116,20 @@ function linesForOffsets(lines, offsets) {
 }
 
 /**
+ * Take out runs of invisible characters — zero-width spaces and joiners, word
+ * joiners, invisible operators — and a byte-order mark.
+ *
+ * A shop's watermark: an ebookpoint book carries 70 runs of 438 of them, each
+ * in the middle of a word, presumably the buyer's identity. The tokenizer counts
+ * them, so the chunks around a run were cut a third of their size or less, and
+ * every prompt carried the mark and the broken word to the model. A lone joiner
+ * is left alone: Persian, the Indic scripts and emoji use one between letters.
+ */
+export function stripInvisibleRuns(text) {
+    return String(text).replace(/^﻿/, '').replace(/[​-‍⁠-⁤﻿]{2,}/g, '');
+}
+
+/**
  * @param {string} text
  * @param {number[]} [extraBreakOffsets] character offsets that must open a new
  *   chunk — used to re-split a book once a model has reported where its point of

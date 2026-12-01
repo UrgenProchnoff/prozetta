@@ -11,6 +11,7 @@ import { adviceForChunk, adviceQueue } from '../src_v4/core/translation_review.j
 import { parseChunkList, chunksContaining } from '../src_v4/core/manual_advice.js';
 import { locateQuote } from '../src_v4/core/quoted_spans.js';
 import { exportFileName, projectPaths } from '../src_v4/core/paths.js';
+import { stripInvisibleRuns } from '../src_v4/core/tokenizer.js';
 import { tempWorkDir, silenceConsole } from './helpers.js';
 
 before(() => { silenceConsole(); });
@@ -209,4 +210,10 @@ test('locateQuote refuses a quote too short to be unique and flags a repeated on
 test('exportFileName carries the language suffix', () => {
     assert.equal(exportFileName('Book', { suffix: 'rus' }), 'Book_rus.txt');
     assert.equal(exportFileName('Book', { suffix: 'rus' }, 'fb2'), 'Book_rus.fb2');
+});
+
+test('stripInvisibleRuns takes out a watermark inside a word and a byte-order mark, and leaves a lone joiner', () => {
+    const mark = '\u2063\u2063\u200C\u200B\u200D\u200D\u200B'.repeat(60);
+    assert.equal(stripInvisibleRuns(`\uFEFFZwyciężają ci, którzy z wyprz${mark}edzeniem`), 'Zwyciężają ci, którzy z wyprzedzeniem');
+    assert.equal(stripInvisibleRuns('می\u200Cخواهم 👨\u200D👩'), 'می\u200Cخواهم 👨\u200D👩');
 });
