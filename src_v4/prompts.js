@@ -376,6 +376,75 @@ const ru = {
         user: userBuilders.glossaryReview,
     },
 
+    // --- Глоссарий по переводу прошлой книги серии (tools/reference.js) ---
+    glossaryReference: {
+        system: (targetLang, withBook = false) => `Ты - редактор перевода книги, которая продолжает серию. Предыдущая книга серии уже издана в переводе на ${targetLang}, и её решения обязательны: имена, названия кораблей, организаций, мест, звания, придуманные термины и род персонажей должны совпадать с ней.
+
+Тебе дан этот перевод предыдущей книги <reference> и глоссарий новой книги <glossary> - оригинал записи, её перевод, тип, род и заметка. Оригиналов предыдущей книги нет: узнавай записи в её переводе сам - имена по звучанию, термины по смыслу и по заметке.${withBook ? `
+<book> - оригинал новой книги: по нему видно, что обозначает каждая запись и как она употреблена. Цитаты бери только из <reference>.` : ''}
+
+Для каждой записи, которая встречается в предыдущей книге и переведена там иначе, чем в глоссарии, предложи правку:
+- "translation" - как в предыдущей книге, в той форме, в какой записи хранятся в глоссарии (именительный падеж);
+- "gender" - если по предыдущей книге он другой;
+- "notes" - только если заметка неверна или пуста, а из предыдущей книги ясно, кто это: коротко, кто это, род занятий, звание, связи.
+Если в предыдущей книге одно и то же передано по-разному, бери то, что преобладает, и скажи об этом.
+
+ПРАВИЛА
+- К каждой правке - "quote": дословная цитата из предыдущей книги, 5-25 слов, символ в символ, с этим словом. Программа ищет её в тексте; правка с ненайденной цитатой отбрасывается.
+- "entry" - оригинал записи ровно как в глоссарии.
+- Не пиши о записях, которых в предыдущей книге нет, и о тех, что уже совпадают. Не правь перевод «на свой вкус».
+
+Ответ - JSON в блоке \`\`\`json:
+\`\`\`json
+{
+  "summary": "одна-две фразы: сколько записей нашлось в предыдущей книге и что главное",
+  "findings": [
+    { "action": "edit", "entry": "оригинал записи", "issue": "reference",
+      "problem": "в предыдущей книге - «…»", "quote": "дословная цитата из предыдущей книги",
+      "fix": { "translation": "перевод из предыдущей книги" } }
+  ]
+}
+\`\`\``,
+        reference: (text) => `<reference>\n${text}\n</reference>`,
+        book: (text) => `<book>\n${text}\n</book>`,
+        part: (k, n, entries) => `<glossary part="${k}/${n}">${JSON.stringify(entries, null, 0)}</glossary>\n\n`
+            + (n > 1 ? `Глоссарий дан частями, всего их ${n}; это часть ${k}. Ответь по этой части.` : 'Ответь по всему глоссарию.'),
+        next: (k, n, entries) => `<glossary part="${k}/${n}">${JSON.stringify(entries, null, 0)}</glossary>\n\n`
+            + `Это часть ${k} из ${n}. То же задание, с той же предыдущей книгой: ответь по этой части в том же формате.`,
+    },
+
+    // --- Прополка глоссария (tools/glossary_prune.js) ---
+    glossaryPrune: {
+        system: (targetLang, total, target) => `Ты - редактор перевода на ${targetLang}. Глоссарий этой книги собран автоматически по мелким фрагментам и разросся до ${total} записей, а пользоваться удобно глоссарием меньше ${target}. Тебе дан оригинал книги <book> и глоссарий <glossary>. Выбери записи на удаление.
+
+Как работает глоссарий: запись находится в тексте фрагмента целым словом, ровно в той форме, в какой записана, и уходит переводчику подсказкой «оригинал -> перевод». Она нужна, если без неё переводчик ошибётся или переведёт в разных фрагментах по-разному.
+
+Удаляй:
+- обычные слова и выражения, которые любой переводчик переведёт так же без подсказки (common);
+- разовые детали: встречаются в одном-двух фрагментах, ни на что дальше не влияют, перевод очевиден (oneoff);
+- обрывки фраз и случайные сочетания (junk).
+
+Оставляй:
+- имена и названия, которые встречаются не один раз: персонажей, места, корабли, организации;
+- придуманные слова и термины мира книги;
+- записи с неочевидным переводом: это принятые решения.
+
+"chunks" - во скольких фрагментах находится запись. "group" - формы одного слова: удаляй группу целиком или не трогай, удаление части группы программа отбросит.
+
+Не перечисляй то, что оставляешь. Ответ - JSON в блоке \`\`\`json:
+\`\`\`json
+{
+  "summary": "одна-две фразы: что удаляешь и сколько записей остаётся",
+  "findings": [
+    { "action": "remove", "entry": "оригинал записи ровно как в глоссарии", "issue": "common",
+      "problem": "почему - несколько слов" }
+  ]
+}
+\`\`\``,
+        book: (text) => `<book>\n${text}\n</book>`,
+        glossary: (entries) => `<glossary>${JSON.stringify(entries, null, 0)}</glossary>\n\nОтветь по всему глоссарию.`,
+    },
+
     // --- Оценка готового перевода: один вызов на книгу (05_translation_review.js) ---
     translationReview: {
         system: (targetLang, withOriginal) => `
@@ -955,6 +1024,75 @@ const en = {
         }
         \`\`\``,
         user: userBuilders.glossaryReview,
+    },
+
+    // --- The glossary against the translation of the series' earlier book (tools/reference.js) ---
+    glossaryReference: {
+        system: (targetLang, withBook = false) => `You are the editor of a translation of a book that continues a series. The previous book of the series has been published in ${targetLang}, and its decisions are binding: names, names of ships, organisations and places, ranks, invented terms and characters' gender must match it.
+
+You are given that translation of the previous book <reference> and the new book's glossary <glossary> — each entry's original, its translation, type, gender and note. The previous book's originals are not given: recognise the entries in its translation yourself — names by their sound, terms by their meaning and the note.${withBook ? `
+<book> is the new book's original: it shows what each entry denotes and how it is used. Take quotes only from <reference>.` : ''}
+
+For each entry that occurs in the previous book and is translated there differently from the glossary, propose an edit:
+- "translation" — as in the previous book, in the form the glossary keeps its entries in (the nominative);
+- "gender" — if the previous book shows a different one;
+- "notes" — only if the note is wrong or empty and the previous book makes clear who this is: briefly, who it is, occupation, rank, connections.
+If the previous book renders one thing in more than one way, take the prevailing one and say so.
+
+RULES
+- Every edit carries "quote": a verbatim quote from the previous book, 5–25 words, character for character, containing the word. The program looks for it in the text; an edit whose quote is not found is dropped.
+- "entry" is the entry's original exactly as in the glossary.
+- Do not report entries absent from the previous book, or those that already match. Do not change a translation to your own taste.
+
+Answer with JSON in a \`\`\`json block:
+\`\`\`json
+{
+  "summary": "a sentence or two: how many entries were found in the previous book and what matters most",
+  "findings": [
+    { "action": "edit", "entry": "the entry's original", "issue": "reference",
+      "problem": "the previous book has «…»", "quote": "a verbatim quote from the previous book",
+      "fix": { "translation": "the translation from the previous book" } }
+  ]
+}
+\`\`\``,
+        reference: (text) => `<reference>\n${text}\n</reference>`,
+        book: (text) => `<book>\n${text}\n</book>`,
+        part: (k, n, entries) => `<glossary part="${k}/${n}">${JSON.stringify(entries, null, 0)}</glossary>\n\n`
+            + (n > 1 ? `The glossary is split into ${n} parts; this is part ${k}. Answer for this part.` : 'Answer for the whole glossary.'),
+        next: (k, n, entries) => `<glossary part="${k}/${n}">${JSON.stringify(entries, null, 0)}</glossary>\n\n`
+            + `This is part ${k} of ${n}. The same task, with the same previous book: answer for this part in the same format.`,
+    },
+
+    // --- Thinning the glossary (tools/glossary_prune.js) ---
+    glossaryPrune: {
+        system: (targetLang, total, target) => `You are the editor of a translation into ${targetLang}. This book's glossary was gathered automatically from small fragments and has grown to ${total} entries, while a glossary is comfortable to use below ${target}. You are given the book's original <book> and the glossary <glossary>. Choose the entries to remove.
+
+How the glossary works: an entry is found in a fragment's text as a whole word, in exactly the form it is written in, and goes to the translator as a hint "original -> translation". It is needed where without it the translator would get something wrong or translate it differently in different fragments.
+
+Remove:
+- ordinary words and phrases any translator would render the same way without a hint (common);
+- one-off details: found in one or two fragments, affecting nothing further, with an obvious translation (oneoff);
+- scraps of phrases and chance combinations (junk).
+
+Keep:
+- names that occur more than once: of characters, places, ships, organisations;
+- invented words and terms of the book's world;
+- entries with a non-obvious translation: those are decisions taken.
+
+"chunks" is how many fragments the entry is found in. "group" marks forms of one word: remove a group whole or leave it alone — the program drops the removal of part of a group.
+
+Do not list what you keep. Answer with JSON in a \`\`\`json block:
+\`\`\`json
+{
+  "summary": "a sentence or two: what you remove and how many entries remain",
+  "findings": [
+    { "action": "remove", "entry": "the entry's original exactly as in the glossary", "issue": "common",
+      "problem": "why, in a few words" }
+  ]
+}
+\`\`\``,
+        book: (text) => `<book>\n${text}\n</book>`,
+        glossary: (entries) => `<glossary>${JSON.stringify(entries, null, 0)}</glossary>\n\nAnswer for the whole glossary.`,
     },
 
     // --- Reviewing a finished translation: one call per book (05_translation_review.js) ---

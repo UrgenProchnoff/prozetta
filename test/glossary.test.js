@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs';
 import { cheatSheet, contradictedNames } from '../src_v4/core/cheat_sheet.js';
 import { linkTarget, resolveLinks, fullerForm, MAX_NOTE_CHARS } from '../src_v4/core/glossary_links.js';
 import { wholeWordRegex, nameRegex, entryRegex, countOccurrences } from '../src_v4/core/text_stats.js';
@@ -131,4 +132,72 @@ test('a link that resolved to nothing is not sent as a note', () => {
     const glossary = [name('Johnson', 'Джонсон', { gender: 'f', notes: '= Nobody' })];
     assert.equal(cheatSheet('Johnson came in.', glossary, new Set(), resolveLinks(glossary).prime),
         'Johnson -> Джонсон (жен)');
+});
+
+test('a review against the earlier book of a series checks its quotes there, and everything else against this book', async (t) => {
+    const { ProjectState } = await import('../src_v4/core/state_manager.js');
+    const { applyGlossaryReview } = await import('../src_v4/stages/04_glossary_review.js');
+    const { tempWorkDir, silenceConsole } = await import('./helpers.js');
+    silenceConsole();
+    const state = new ProjectState(tempWorkDir(t), 'book');
+    state.setChunks([{ original: 'Skokowiec wyszedł z nadprzestrzeni. Myrton Grunwald patrzył.', tokens: 20 }]);
+    state.save();
+    const glossary = [
+        { original: 'Skokowiec', translation: 'Скакун', type: 'term', gender: 'm', notes: 'тип корабля' },
+        { original: 'Myrton Grunwald', translation: 'Мыртон Грунвальд', type: 'name', gender: 'm', notes: 'капитан' },
+        { original: 'Elohim', translation: 'Элохим', type: 'term', gender: 'n', notes: '' },
+    ];
+    fs.writeFileSync(state.getGlossaryPath(), JSON.stringify(glossary));
+    const reference = 'Корабль был старый. Миртон Грюнвальд, уже успевший слегка набраться, осматривал Прыгуна со всех сторон.';
+    const findings = [
+        { action: 'edit', entry: 'Myrton Grunwald', issue: 'reference', quote: 'Миртон Грюнвальд, уже успевший слегка набраться', fix: { translation: 'Миртон Грюнвальд' } },
+        { action: 'edit', entry: 'Skokowiec', issue: 'reference', quote: 'осматривал Прыгуна со всех сторон', fix: { translation: 'Прыгун' } },
+        // From memory: the earlier book does not say this.
+        { action: 'edit', entry: 'Elohim', issue: 'reference', quote: 'Элохимы правят Галактикой с начала времён', fix: { translation: 'Элохимы' } },
+    ];
+    const { review, rejected } = applyGlossaryReview(state, { findings }, { source: 'reference', reference: 'txt/one.txt', quoteText: reference });
+    assert.deepEqual(review.findings.map(f => f.entry), ['Myrton Grunwald', 'Skokowiec']);
+    assert.equal(rejected.badQuote, 1);
+    assert.equal(review.rejectedFindings[0].entry, 'Elohim');
+    assert.equal(review.reference, 'txt/one.txt');
+});
+
+test('pruning removes forms of one word together, and records removals without quotes', async (t) => {
+    const { pruneGroups, screenRemovals } = await import('../src_v4/core/glossary_prune.js');
+    const { ProjectState } = await import('../src_v4/core/state_manager.js');
+    const { applyGlossaryReview } = await import('../src_v4/stages/04_glossary_review.js');
+    const { tempWorkDir, silenceConsole } = await import('./helpers.js');
+    silenceConsole();
+    const glossary = [
+        term('Stripsowie', 'Стрипсы'),
+        term('Stripsom', '«Стрипсы»'),
+        name('Madella Nox', 'Маделла Нокс', { gender: 'f' }),
+        name('Madello', 'Маделла', { notes: '= Madella Nox' }),
+        term('kubek', 'кружка'),
+        term('holo', 'голо'),
+    ];
+    // Same translation, quotes aside; a linked form; the rest alone.
+    assert.deepEqual(pruneGroups(glossary), [1, 1, 2, 2, null, null]);
+
+    const half = { action: 'remove', entry: 'Stripsom' };
+    const alone = { action: 'remove', entry: 'kubek' };
+    const edit = { action: 'edit', entry: 'holo', fix: { translation: 'голограмма' } };
+    const person = [{ action: 'remove', entry: 'Madello' }, { action: 'remove', entry: 'madella nox' }];
+    const reasons = screenRemovals([half, alone, edit, ...person], glossary);
+    assert.equal(reasons.get(half), 'partialForms');
+    assert.equal(reasons.get(edit), 'notRemove');
+    assert.equal(reasons.has(alone), false);
+    assert.equal(reasons.has(person[0]) || reasons.has(person[1]), false);
+
+    const state = new ProjectState(tempWorkDir(t), 'book');
+    state.setChunks([{ original: 'Stripsowie pili z kubka. Madello! Madella Nox, holo.', tokens: 20 }]);
+    state.save();
+    fs.writeFileSync(state.getGlossaryPath(), JSON.stringify(glossary));
+    const { review, rejected } = applyGlossaryReview(state, { findings: [half, alone, edit, ...person] }, {
+        source: 'prune', checkQuote: false, screen: (list) => screenRemovals(list, glossary),
+    });
+    assert.deepEqual(review.findings.map(f => f.entry), ['kubek', 'Madello', 'Madella Nox']);
+    assert.equal(rejected.partialForms, 1);
+    assert.equal(rejected.notRemove, 1);
+    assert.deepEqual(review.rejectedFindings.map(f => f.reason).sort(), ['notRemove', 'partialForms']);
 });

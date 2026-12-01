@@ -19,6 +19,7 @@ import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import { countTokens, chunkTokens } from '../core/tokenizer.js';
 import { glossaryEvidence, verifyFindings } from '../core/glossary_review.js';
+import { locateQuote, flatten } from '../core/quoted_spans.js';
 import { fingerprint, fingerprintMismatch, nextReviewRound, reviewScore } from '../core/book_call.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
@@ -114,7 +115,24 @@ export function applyGlossaryReview(state, raw, meta) {
 
     // Some models wrap the array in an object however firmly the format is stated.
     const list = Array.isArray(raw) ? raw : (raw?.findings || raw?.results || []);
-    const { findings, rejected, rejectedFindings } = verifyFindings(list, glossary, bookText);
+    // A review against another text — the translation of an earlier book of the
+    // series — quotes that text, and its quotes are checked there; everything
+    // else is checked against this book as usual. A caller with checks of its
+    // own (the pruning pass) passes them as `screen`: the whole list in, a map
+    // of item → reason out.
+    const prepared = meta.quoteText != null ? flatten(meta.quoteText) : null;
+    const screened = meta.screen ? meta.screen(list)
+        : new Map(prepared ? list.filter(item => !locateQuote(meta.quoteText, item?.quote, prepared).occurrences)
+            .map(item => [item, 'badQuote']) : []);
+    const passed = list.filter(item => !screened.has(item));
+    const verified = verifyFindings(passed, glossary, bookText, { checkQuote: meta.checkQuote ?? meta.quoteText == null });
+    const { findings, rejected } = verified;
+    const rejectedFindings = [...verified.rejectedFindings];
+    for (const [item, reason] of screened) {
+        rejected[reason] = (rejected[reason] || 0) + 1;
+        rejectedFindings.push({ reason, action: String(item?.action || '').slice(0, 20), entry: String(item?.entry || '').slice(0, 120),
+            quote: String(item?.quote || '').slice(0, 600), fix: item?.fix });
+    }
 
     if (list.length && !findings.length) {
         throw new Error(`All ${list.length} finding(s) in this answer failed verification ` +
@@ -125,6 +143,7 @@ export function applyGlossaryReview(state, raw, meta) {
         generatedAt: new Date().toISOString(),
         model: meta.model || null,
         source: meta.source || 'api',
+        ...(meta.reference ? { reference: meta.reference } : {}),
         // Which review of this glossary this is. The file is overwritten each
         // time, so without it a sixth pass looked exactly like the first.
         round,
