@@ -66,6 +66,9 @@ export function glossaryEvidence(glossary, bookText) {
         // Only worth the tokens when it says something: an entry that always
         // appears in its own case has nothing to report.
         if (term.type !== 'name' && all.length && exact !== all.length) row.exactCase = exact;
+        // Settled by a person: shown, as the pattern the rest should follow,
+        // and not to be changed — verifyFindings drops what would change it.
+        if (term.checked) row.checked = true;
         return row;
     });
 }
@@ -156,11 +159,13 @@ function linked(prime, a, b) {
  * @param {Array} raw            the model's findings, as parsed
  * @param {Array} glossary       the glossary they refer to
  * @param {string} bookText      the joined source text
- * @param {{checkQuote?: boolean}} [options]  `checkQuote: false` for proposals
- *   whose quote is from the translation, not the source
+ * @param {{checkQuote?: boolean, respectChecked?: boolean}} [options]
+ *   `checkQuote: false` for proposals whose quote is from the translation, not
+ *   the source; `respectChecked: false` for a source that outranks a person's
+ *   earlier decision — the published translation of the series' earlier book
  * @returns {{findings: Array, rejected: object, rejectedFindings: Array}}
  */
-export function verifyFindings(raw, glossary, bookText, { checkQuote = true } = {}) {
+export function verifyFindings(raw, glossary, bookText, { checkQuote = true, respectChecked = true } = {}) {
     const rejected = {
         malformed: 0,        // not an object, or an action we do not implement
         unknownEntry: 0,     // names a glossary entry that is not there
@@ -171,6 +176,7 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true } = 
         lossyMerge: 0,       // merging away an entry the survivor does not match
         linkedForms: 0,      // merging or linking forms already linked
         badLink: 0,          // a link that cannot be made: not names, or it would chain
+        checked: 0,          // would change an entry a person has settled
     };
     const rejectedFindings = [];
     // Kept verbatim except for length: what the model actually wrote is the
@@ -217,6 +223,14 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true } = 
         // quote is from the translation, and was checked against it there.
         if (checkQuote && locateQuote(bookText, item.quote).occurrences === 0) { drop('badQuote', item); continue; }
 
+        // An entry a person has settled — accepted a finding on it, rejected
+        // one, or ticked it — is not reopened by the next review: a reworded
+        // finding would slip past the dismissals, which match by text. What
+        // only points at it (the entry kept by a merge, the prime of a link)
+        // leaves it as it is and passes.
+        const settled = (index) => respectChecked && Boolean(glossary[index]?.checked);
+        if ((action === 'edit' || action === 'remove') && settled(target.index)) { drop('checked', item); continue; }
+
         const finding = {
             action,
             entry: target ? target.term.original : String(item.entry || '').trim(),
@@ -244,6 +258,8 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true } = 
             if (action === 'link' || isNameForm(glossary, target.index, into.index)) {
                 const link = linkBetween(glossary, prime, target.index, into.index);
                 if (link.reason) { drop(link.reason, item); continue; }
+                // The clone's note becomes "= prime": that changes it.
+                if (settled(link.clone)) { drop('checked', item); continue; }
                 finding.action = 'link';
                 finding.entry = glossary[link.clone].original;
                 finding.index = link.clone;
@@ -266,6 +282,7 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true } = 
             // checkable, so it is still checked. The article case passes the same test and survives it —
             // "exchange" does match inside "the exchange", so deleting the longer
             // entry costs nothing.
+            if (settled(target.index)) { drop('checked', item); continue; }
             if (losesCoverage(target.term, into.term, bookText)) {
                 drop('lossyMerge', item); continue;
             }

@@ -23,6 +23,8 @@
  * difference: an edit's quote is looked for in the earlier book, which is what
  * it quotes. An edit whose quote is not there is dropped — a model answering
  * from memory of a published book is exactly what the quote is there to catch.
+ * Only translation and gender are taken from it, and a translation that
+ * differs only in quotation marks is no difference (core/glossary_reference.js).
  */
 import fs from 'fs';
 import path from 'path';
@@ -32,6 +34,7 @@ import { countTokens, stripInvisibleRuns } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
 import { applyGlossaryReview } from '../stages/04_glossary_review.js';
 import { outstandingFindings } from '../core/glossary_review.js';
+import { bindingEdit } from '../core/glossary_reference.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import config from '../config.js';
@@ -158,13 +161,26 @@ if (command === 'apply') {
     }
     if (files.length < build.parts) console.log(`Only ${files.length} answer(s) for ${build.parts} part(s): the rest of the glossary goes unchecked.`);
 
+    const taken = {};
+    const binding = findings.map(item => {
+        const { item: kept, dropped } = bindingEdit(item, glossary);
+        for (const d of dropped) taken[d] = (taken[d] || 0) + 1;
+        return kept;
+    });
+    if (Object.keys(taken).length) {
+        const what = { notes: 'note', quotesOnly: 'translation differing only in quotation marks', other: 'other field' };
+        console.log(`Not taken from the earlier book: ${Object.entries(taken).map(([k, n]) => `${n} ${what[k]}`).join(', ')}.`);
+    }
+
     const state = new ProjectState(ROOT, prefix);
     state.load();
     let applied;
     try {
-        applied = applyGlossaryReview(state, { summary: summaries.join(' '), findings }, {
+        applied = applyGlossaryReview(state, { summary: summaries.join(' '), findings: binding }, {
             model: model || null, source: 'reference', reference: build.reference,
             fingerprint: build.glossaryFingerprint, quoteText: reference,
+            // The published translation outranks a person's earlier decision.
+            respectChecked: false,
             answerText: files.map(f => fs.readFileSync(path.join(dir, f), 'utf-8')).join('\n\n'),
         });
     } catch (e) {

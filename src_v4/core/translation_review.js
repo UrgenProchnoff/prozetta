@@ -193,7 +193,10 @@ export function verifyFindings(raw, chunks, glossary = [], sourceText = '') {
                 problem: String(item.problem || '').trim().slice(0, 300),
                 quote,
             };
-            const checked = verifyGlossaryFindings([proposal], glossary, sourceText, { checkQuote: false });
+            // Seen in the finished translation, which outranks an earlier
+            // review, and a person decides on it anyway: a checked entry is no
+            // reason to take away the button.
+            const checked = verifyGlossaryFindings([proposal], glossary, sourceText, { checkQuote: false, respectChecked: false });
             if (checked.findings.length) glossaryEdits = checked.findings.map(({ index, ...f }) => f);
             else rejected.glossaryEdit++;
         }

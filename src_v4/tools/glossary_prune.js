@@ -17,7 +17,8 @@
  *
  * Removals are checked by core/glossary_prune.js — a removal that would leave
  * another form of the same word behind is dropped — and by the glossary
- * review's own check for entries that do not exist. No quote is asked for:
+ * review's own checks: an entry that does not exist, or one a person has
+ * marked checked, stays. No quote is asked for:
  * every entry was extracted from the book, so a quote would prove nothing.
  */
 import fs from 'fs';
@@ -76,6 +77,7 @@ if (command === 'build') {
             notes: String(t.notes || '').slice(0, 120) || undefined,
             chunks: chunks.filter(c => re.test(c.original)).length,
             group: groups[i] ?? undefined,
+            checked: t.checked ? true : undefined,
         };
     };
     // Forms of one word side by side, where the first of them stands.

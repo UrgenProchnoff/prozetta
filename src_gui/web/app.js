@@ -1034,7 +1034,8 @@ async function renderGlossary(prefix) {
         const defects = countDefects(), policy = countPolicy(), model = countModel();
         const formCount = new Set(forms.filter(Boolean).map(f => f.group)).size;
         const imported = terms.filter(x => x.from).length;
-        box.hidden = !(defects || policy || model || formCount || people.length || imported);
+        const checked = terms.filter(x => x.checked).length;
+        box.hidden = !(defects || policy || model || formCount || people.length || imported || checked);
         const keep = box.value || rowFilter;
         box.innerHTML = `<option value="all">${esc(t('gloss.filterAll'))}</option>`
             + (model ? `<option value="model">${esc(t('gloss.filterModel', { n: model }))}</option>` : '')
@@ -1042,7 +1043,9 @@ async function renderGlossary(prefix) {
             + (formCount ? `<option value="forms">${esc(t('gloss.filterForms', { n: formCount }))}</option>` : '')
             + (people.length ? `<option value="people">${esc(t('gloss.filterPeople', { n: people.length }))}</option>` : '')
             + (policy ? `<option value="untranslated">${esc(t('gloss.filterUntranslated', { n: policy }))}</option>` : '')
-            + (imported ? `<option value="imported">${esc(t('gloss.filterImported', { n: imported }))}</option>` : '');
+            + (imported ? `<option value="imported">${esc(t('gloss.filterImported', { n: imported }))}</option>` : '')
+            + (checked ? `<option value="unchecked">${esc(t('gloss.filterUnchecked', { n: terms.length - checked }))}</option>`
+                + `<option value="checked">${esc(t('gloss.filterChecked', { n: checked }))}</option>` : '');
         // A filter whose category just emptied falls back to showing everything.
         box.value = [...box.options].some(o => o.value === keep) ? keep : 'all';
         rowFilter = box.value;
@@ -1063,6 +1066,8 @@ async function renderGlossary(prefix) {
                 if (rowFilter === 'defects') return f.some(isDefect);
                 if (rowFilter === 'forms') return !!forms[idx];
                 if (rowFilter === 'imported') return !!terms[idx].from;
+                if (rowFilter === 'checked') return !!terms[idx].checked;
+                if (rowFilter === 'unchecked') return !terms[idx].checked;
                 return f.some(isPolicy);
             })
             .filter(({ t }) => !q
@@ -1120,7 +1125,7 @@ async function renderGlossary(prefix) {
                 </select></td>
                 <td><div class="grow" data-val="${esc(term.notes)}"><textarea data-f="notes" rows="1">${esc(term.notes)}</textarea></div></td>
                 <td class="cnt ${cnt === 0 ? 'zero' : ''}">${cnt ?? ''}</td>
-                <td class="del"><button class="danger" data-del="${idx}" title="${esc(t('gloss.delTitle'))}">✕</button></td>
+                <td class="del"><input type="checkbox" class="chk" data-chk="${idx}" ${term.checked ? 'checked' : ''} title="${esc(t('gloss.checkedTitle'))}"><button class="danger" data-del="${idx}" title="${esc(t('gloss.delTitle'))}">✕</button></td>
             </tr>` + modelIssues.map((m, mi) => reviewRow(m, idx, mi)
                 // The card a "Duplicates" button opened, right under its finding.
                 + (openCard && openCard.row === idx && openCard.mi === mi && people[openCard.gi] ? personCard(people[openCard.gi], openCard.gi) : '')).join('');
@@ -1424,7 +1429,7 @@ async function renderGlossary(prefix) {
             edit: all.edits.length, link: all.links.length, remove: all.removes.length, add: all.adds.length, manual: all.manual,
         }))) return;
         for (const [idx, m] of all.edits) {
-            Object.assign(terms[idx], m.fix);
+            Object.assign(terms[idx], m.fix, { checked: true });
             findings[idx] = findings[idx].filter(x => x !== m);
         }
         for (const [idx, m] of all.links) {
@@ -1434,6 +1439,7 @@ async function renderGlossary(prefix) {
             if (head && note && !trimmed(head.notes)) head.notes = note;
             if (head && !head.gender && term.gender) head.gender = term.gender;
             term.notes = `= ${trimmed(m.linkTo)}`;
+            term.checked = true;
             findings[idx] = findings[idx].filter(x => x !== m && !isHint(x));
         }
         // From the bottom up, so the indices still to come stay right.
@@ -1585,6 +1591,18 @@ async function renderGlossary(prefix) {
         if (e.key === 'Enter' && (e.target.dataset.f === 'notes' || e.target.dataset.pnotebox !== undefined)) e.preventDefault();
     });
 
+    // Checked by a person: the next review may not change the entry
+    // (core/glossary_review.js verifyFindings). Off removes the field, so an
+    // unticked glossary stays byte for byte what it was.
+    tbody.addEventListener('change', (e) => {
+        const i = e.target.dataset.chk;
+        if (i === undefined) return;
+        if (e.target.checked) terms[+i].checked = true;
+        else delete terms[+i].checked;
+        markDirty();
+        renderFilter();
+    });
+
     tbody.addEventListener('click', (e) => {
         const { del, apply, dismiss, find, pjoin, pllm, papply, punlink, rvlink, rvcard } = e.target.dataset;
 
@@ -1603,6 +1621,7 @@ async function renderGlossary(prefix) {
             else if (note && !confirm(t('gloss.rvLinkConfirm', { note, prime: m.linkTo }))) return;
             if (head && !head.gender && term.gender) head.gender = term.gender;
             term.notes = `= ${trimmed(m.linkTo)}`;
+            term.checked = true;
             findings[idx] = findings[idx].filter(x => x !== m && !isHint(x));
             markDirty();
             renderFilter();
@@ -1678,7 +1697,8 @@ async function renderGlossary(prefix) {
             const [idx, mi] = apply.split(':').map(Number);
             const m = (findings[idx] || []).filter(isModel)[mi];
             if (!m || !m.fix) return;
-            Object.assign(terms[idx], m.fix);
+            // A person's decision on the entry: the next review leaves it be.
+            Object.assign(terms[idx], m.fix, { checked: true });
             // The proposal has been taken; leaving it on screen would invite
             // clicking it again on a row that already says exactly that.
             findings[idx] = findings[idx].filter(x => x !== m);
@@ -1695,6 +1715,13 @@ async function renderGlossary(prefix) {
             findings[idx] = findings[idx].filter(x => x !== m);
             if (review) review.hidden = (review.hidden || 0) + 1;
             dismissFinding(e.target.dataset.key || m.key);
+            // Rejecting is a decision on the entry too, and a reworded finding
+            // would slip past the dismissal, which matches by text. Not a
+            // rejected removal: that says "keep it", not "it is right".
+            if (m.action !== 'remove') {
+                terms[idx].checked = true;
+                markDirty();
+            }
             renderFilter();
             renderReview();
             renderRows();

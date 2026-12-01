@@ -125,7 +125,9 @@ export function applyGlossaryReview(state, raw, meta) {
         : new Map(prepared ? list.filter(item => !locateQuote(meta.quoteText, item?.quote, prepared).occurrences)
             .map(item => [item, 'badQuote']) : []);
     const passed = list.filter(item => !screened.has(item));
-    const verified = verifyFindings(passed, glossary, bookText, { checkQuote: meta.checkQuote ?? meta.quoteText == null });
+    const verified = verifyFindings(passed, glossary, bookText, {
+        checkQuote: meta.checkQuote ?? meta.quoteText == null, respectChecked: meta.respectChecked ?? true,
+    });
     const { findings, rejected } = verified;
     const rejectedFindings = [...verified.rejectedFindings];
     for (const [item, reason] of screened) {
@@ -262,6 +264,7 @@ export async function runGlossaryReviewStage(state) {
             lossyMerge: 'the surviving entry does not reach where the deleted one does',
             linkedForms: 'the two forms are already linked',
             badLink: 'a link that cannot be made (not names, or it would chain)',
+            checked: 'the entry was checked by a person',
         };
         for (const [key, n] of Object.entries(rejected)) {
             if (n) console.log(`[Review]   ${n} × ${names[key]}`);

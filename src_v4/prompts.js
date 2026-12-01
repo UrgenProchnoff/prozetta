@@ -322,6 +322,8 @@ const ru = {
         - "occurrences" - сколько раз запись находится в книге. "exactCase" (только у
           терминов) - сколько из них в том же регистре: "NICE" при occurrences 20 и
           exactCase 1 срабатывает на 19 обычных слов "nice".
+        - "checked" - запись проверена человеком: не меняй, не удаляй и не сливай её,
+          равняй на неё остальные.
 
         ЧТО ИСКАТЬ - по убыванию вреда, в скобках значение "issue":
         1. Неверное или пустое досье (note). Самое вредное: оно повторяется в каждом
@@ -385,8 +387,7 @@ const ru = {
 
 Для каждой записи, которая встречается в предыдущей книге и переведена там иначе, чем в глоссарии, предложи правку:
 - "translation" - как в предыдущей книге, в той форме, в какой записи хранятся в глоссарии (именительный падеж);
-- "gender" - если по предыдущей книге он другой;
-- "notes" - только если заметка неверна или пуста, а из предыдущей книги ясно, кто это: коротко, кто это, род занятий, звание, связи.
+- "gender" - если по предыдущей книге он другой.
 Если в предыдущей книге одно и то же передано по-разному, бери то, что преобладает, и скажи об этом.
 
 ПРАВИЛА
@@ -427,7 +428,8 @@ const ru = {
 Оставляй:
 - имена и названия, которые встречаются не один раз: персонажей, места, корабли, организации;
 - придуманные слова и термины мира книги;
-- записи с неочевидным переводом: это принятые решения.
+- записи с неочевидным переводом: это принятые решения;
+- записи с "checked": их проверил человек.
 
 "chunks" - во скольких фрагментах находится запись. "group" - формы одного слова: удаляй группу целиком или не трогай, удаление части группы программа отбросит.
 
@@ -968,6 +970,8 @@ const en = {
         - "occurrences" is how many times the entry is found in the book. "exactCase"
           (terms only) is how many of those are in the same case: "NICE" with
           occurrences 20 and exactCase 1 fires on 19 ordinary uses of "nice".
+        - "checked" means a person has checked the entry: do not change, remove or
+          merge it; bring the others in line with it.
 
         WHAT TO LOOK FOR — worst damage first, the "issue" value in brackets:
         1. A dossier that is wrong or says nothing (note). The most harmful: it is
@@ -1035,8 +1039,7 @@ You are given that translation of the previous book <reference> and the new book
 
 For each entry that occurs in the previous book and is translated there differently from the glossary, propose an edit:
 - "translation" — as in the previous book, in the form the glossary keeps its entries in (the nominative);
-- "gender" — if the previous book shows a different one;
-- "notes" — only if the note is wrong or empty and the previous book makes clear who this is: briefly, who it is, occupation, rank, connections.
+- "gender" — if the previous book shows a different one.
 If the previous book renders one thing in more than one way, take the prevailing one and say so.
 
 RULES
@@ -1077,7 +1080,8 @@ Remove:
 Keep:
 - names that occur more than once: of characters, places, ships, organisations;
 - invented words and terms of the book's world;
-- entries with a non-obvious translation: those are decisions taken.
+- entries with a non-obvious translation: those are decisions taken;
+- entries marked "checked": a person has checked them.
 
 "chunks" is how many fragments the entry is found in. "group" marks forms of one word: remove a group whole or leave it alone — the program drops the removal of part of a group.
 

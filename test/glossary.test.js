@@ -201,3 +201,52 @@ test('pruning removes forms of one word together, and records removals without q
     assert.equal(rejected.notRemove, 1);
     assert.deepEqual(review.rejectedFindings.map(f => f.reason).sort(), ['notRemove', 'partialForms']);
 });
+
+test('an entry a person has checked is not changed by the next review, though it may be pointed at', async () => {
+    const { verifyFindings, glossaryEvidence } = await import('../src_v4/core/glossary_review.js');
+    const book = 'Madella Nox weszła. – Madello! – krzyknął Ced. Stripsowie i Stripsów. Holo zgasło.';
+    const glossary = [
+        name('Madella Nox', 'Маделла Нокс', { gender: 'f', checked: true }),
+        name('Madello', 'Маделла'),
+        term('Stripsowie', 'Стрипсы', { checked: true }),
+        term('Stripsów', 'Стрипсов'),
+        term('holo', 'голо', { checked: true }),
+    ];
+    assert.equal(glossaryEvidence(glossary, book)[0].checked, true);
+    assert.equal(glossaryEvidence(glossary, book)[1].checked, undefined);
+
+    const q = 'Madella Nox weszła';
+    const raw = [
+        { action: 'edit', entry: 'Madella Nox', quote: q, fix: { translation: 'Мадэлла Нокс' } },
+        { action: 'remove', entry: 'holo', quote: 'Holo zgasło' },
+        { action: 'merge', entry: 'Stripsowie', mergeInto: 'Stripsów', quote: 'Stripsowie i Stripsów' },
+        // Points at the checked entries and leaves them as they are.
+        { action: 'link', entry: 'Madello', linkTo: 'Madella Nox', quote: q },
+        { action: 'edit', entry: 'Stripsów', quote: 'Stripsowie i Stripsów', fix: { translation: 'Стрипсы' } },
+    ];
+    const { findings, rejected } = verifyFindings(raw, glossary, book);
+    assert.deepEqual(findings.map(f => `${f.action} ${f.entry}`), ['link Madello', 'edit Stripsów']);
+    assert.equal(rejected.checked, 3);
+
+    // A clone that is itself checked is not relinked either.
+    const cloneChecked = glossary.map(t => (t.original === 'Madello' ? { ...t, checked: true } : t));
+    assert.equal(verifyFindings([raw[3]], cloneChecked, book).rejected.checked, 1);
+
+    // The earlier book of a series outranks the mark.
+    assert.equal(verifyFindings(raw, glossary, book, { respectChecked: false }).rejected.checked, 0);
+});
+
+test('from the earlier book of a series only translation and gender are taken, and quotation marks are no difference', async () => {
+    const { bindingEdit } = await import('../src_v4/core/glossary_reference.js');
+    const glossary = [
+        term('Wstążka', '«Ленточка»', { type: 'name' }),
+        name('Everett Stone', 'Эверетт Стоун', { notes: 'Контролер, секретарь Главного контролера' }),
+    ];
+    const ship = bindingEdit({ action: 'edit', entry: 'wstążka', fix: { translation: 'Ленточка' } }, glossary);
+    assert.deepEqual(ship.item.fix, {});
+    assert.deepEqual(ship.dropped, ['quotesOnly']);
+    const person = bindingEdit({ action: 'edit', entry: 'Everett Stone',
+        fix: { translation: 'Эверетт Стон', gender: 'm', notes: 'Имя контролера' } }, glossary);
+    assert.deepEqual(person.item.fix, { translation: 'Эверетт Стон', gender: 'm' });
+    assert.deepEqual(person.dropped, ['notes']);
+});
