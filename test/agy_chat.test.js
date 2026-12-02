@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { agyChat, inputLine, usageDelta, describeUsage } from '../src_v4/core/agy_chat.js';
+
+// A stand-in for agy: answers each stdin line with the events the real one
+// sends — init, a step, a result with the conversation's running usage. A
+// prompt containing FAIL ends its turn with an error, as a refused turn does.
+function fakeAgy() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-agy-'));
+    const bin = path.join(dir, 'agy');
+    fs.writeFileSync(bin, `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const out = (e) => process.stdout.write(JSON.stringify(e) + '\\n');
+const id = args.includes('--conversation') ? args[args.indexOf('--conversation') + 1] : 'conv-1';
+let input = '';
+process.stdin.on('data', d => input += d);
+process.stdin.on('end', () => {
+    out({ event: 'init', conversation_id: id, init: { model: args[args.indexOf('--model') + 1], argsLast: args.at(-1),
+        compact: process.env.AGY_CLI_AUTO_COMPACT_OVERRIDE } });
+    let total = 0;
+    for (const line of input.trim().split('\\n')) {
+        const prompt = JSON.parse(line).message.content;
+        total += 100;
+        out({ event: 'step_update', step_update: { conversation_id: id, step_type: 'agent_response', text_delta: 'x' } });
+        if (prompt.includes('FAIL')) { out({ event: 'result', result: { conversation_id: id, status: 'ERROR', error: 'refused' } }); continue; }
+        out({ event: 'result', result: { conversation_id: id, status: 'SUCCESS',
+            response: 'answer to ' + prompt + ' (' + process.cwd() + ')',
+            usage: { input_tokens: total, output_tokens: 10, thinking_tokens: 4, cache_read_tokens: total - 100 } } });
+    }
+});
+`);
+    fs.chmodSync(bin, 0o755);
+    return bin;
+}
+
+test('a chat through agy: one turn per prompt, each answer handed over as it ends', async () => {
+    const bin = fakeAgy();
+    const seen = [];
+    const logs = [];
+    const { conversation, turns } = await agyChat(['one', 'two'], { bin, model: 'm1', onTurn: t => seen.push(t.index), log: l => logs.push(l) });
+    assert.equal(conversation, 'conv-1');
+    assert.deepEqual(seen, [0, 1]);
+    assert.match(turns[1].response, /^answer to two/);
+    // Not in the project: an empty folder of its own.
+    assert.ok(!turns[0].response.includes(process.cwd() + ')'));
+    // Usage per turn, though agy reports the running total.
+    assert.equal(turns[1].usage.input_tokens, 100);
+    assert.equal(turns[1].usage.cache_read_tokens, 100);
+    assert.match(logs[0], /model m1/);
+});
+
+test('a failed turn stops the chat and keeps what came before it', async () => {
+    const bin = fakeAgy();
+    const kept = [];
+    await assert.rejects(agyChat(['one', 'FAIL', 'three'], { bin, conversation: 'conv-9', onTurn: t => kept.push(t.response) }), (e) => {
+        assert.match(e.message, /turn 2 ended with ERROR: refused/);
+        assert.equal(e.turns.length, 1);
+        assert.equal(e.conversation, 'conv-9');
+        return true;
+    });
+    assert.equal(kept.length, 1);
+});
+
+test('agy that cannot be started is reported by name', async () => {
+    await assert.rejects(agyChat(['x'], { bin: '/nonexistent/agy' }), /not installed or not on the PATH/);
+});
+
+test('the stdin line and usage helpers', () => {
+    assert.equal(inputLine('a\nb'), '{"event":"user","message":{"content":"a\\nb"}}');
+    assert.deepEqual(usageDelta({ input_tokens: 30, output_tokens: 5 }, { input_tokens: 10 }),
+        { input_tokens: 20, output_tokens: 5, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 0 });
+    assert.equal(describeUsage({ input_tokens: 2000, cache_read_tokens: 10300, thinking_tokens: 4500, output_tokens: 5700 }),
+        '12.3k in (10.3k cached), 4.5k reasoning, 1.2k answer');
+});

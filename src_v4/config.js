@@ -224,7 +224,22 @@ const defaults = {
         // execution) instead of into the chat; the import picks the file up
         // from the downloads folder.
         answerToFile: false,
-    }
+    },
+
+    // --- A chat through the agy CLI (core/agy_chat.js) ---
+    // What is otherwise pasted into a web console by hand, sent by the program
+    // through Antigravity's command-line agent, on its subscription. Google does
+    // not support wrapping agy in other programs on consumer plans: use at your
+    // own risk.
+    agy: {
+        bin: 'agy',
+        // `agy models` lists them; the suffix is the thinking level.
+        model: 'gemini-4-neon-high',
+        // agy compacts a conversation when it fills, and a compacted chat holds
+        // a summary of the book instead of the book. Raised to near the 1M
+        // window: every chat here is sized by the program, not left to grow.
+        compactAt: '950K',
+    },
 };
 
 // --- GUI overrides ---

@@ -13,6 +13,11 @@
  *       passport. Without --reference the earlier book can still be brought in
  *       later by tools/reference.js.
  *
+ *   node src_v4/tools/prep.js run <project> [--model NAME] [--effort LEVEL]
+ *       Send the prompts through the agy CLI instead of by hand (core/agy_chat.js),
+ *       saving each answer as its turn ends. Run again after a failure, it asks
+ *       only for the answers still missing, in the same conversation.
+ *
  *   node src_v4/tools/prep.js apply <project> [--only glossary|passport]
  *                                   [--min-chunks N] [--model NAME] [--replace]
  *       Read prep/answer_1.txt (names), answer_2.txt (terms) and answer_3.txt
@@ -31,6 +36,7 @@ import { projectPaths } from '../core/paths.js';
 import { countTokens, stripInvisibleRuns } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
 import { prepGlossary } from '../core/glossary_prep.js';
+import { agyChat, describeUsage } from '../core/agy_chat.js';
 import { buildPassportPrompt, applyPassportAnswer } from '../stages/03_passport.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
@@ -54,14 +60,17 @@ function flag(name) {
     return true;
 }
 
-if (!['build', 'apply'].includes(command) || !prefix) {
+if (!['build', 'run', 'apply'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]\n' +
+        '       node src_v4/tools/prep.js run <project> [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/prep.js apply <project> [--only glossary|passport] [--min-chunks N] [--model NAME] [--replace]');
 }
 const paths = projectPaths(ROOT, prefix);
 if (!fs.existsSync(paths.state)) die(`No project "${prefix}" (looked for ${paths.state}).`);
 const dir = path.join(paths.dir, 'prep');
 const buildFile = path.join(dir, 'build.json');
+// The agy conversation the answers came from, to continue it after a failure.
+const chatFile = path.join(dir, 'chat.json');
 const state = new ProjectState(ROOT, prefix);
 state.load();
 const chunks = state.getChunks();
@@ -79,7 +88,7 @@ if (command === 'build') {
 
     fs.mkdirSync(dir, { recursive: true });
     // Answers to an earlier build would be read as answers to this one.
-    const old = fs.readdirSync(dir).filter(f => /^(prompt|answer)_\d+.*\.txt$/.test(f));
+    const old = fs.readdirSync(dir).filter(f => /^(prompt|answer)_\d+.*\.txt$|^chat\.json$/.test(f));
     if (old.some(f => f.startsWith('answer_'))) {
         const aside = path.join(dir, `old-${stamp()}`);
         fs.mkdirSync(aside);
@@ -114,7 +123,56 @@ if (command === 'build') {
     console.log(`Every task re-reads the ~${Math.round(head / 1000)}k at the head of the chat: about ` +
         `${Math.round(head * 3 / 1000)}k input tokens for the three, plus reasoning and answers.`);
     console.log(`Paste them one after another into ONE chat of a model with a 1M window; save the answers as ` +
-        `${path.join(dir, 'answer_1.txt')}, answer_2.txt and answer_3.txt; then run: node src_v4/tools/prep.js apply ${prefix}`);
+        `${path.join(dir, 'answer_1.txt')}, answer_2.txt and answer_3.txt — or send them through agy: ` +
+        `node src_v4/tools/prep.js run ${prefix}. Then: node src_v4/tools/prep.js apply ${prefix}`);
+}
+
+if (command === 'run') {
+    if (!fs.existsSync(buildFile)) die(`Nothing built: run "build" first (${buildFile}).`);
+    const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
+    if (fingerprint(bookText) !== build.bookFingerprint) die('The book changed after the request was built (re-chunked or edited): build it again.');
+    const model = option('model');
+    const effort = option('effort');
+
+    const prompts = fs.readdirSync(dir).filter(f => /^prompt_\d+\.txt$/.test(f))
+        .sort((a, b) => parseInt(a.slice(7)) - parseInt(b.slice(7)));
+    const answered = (k) => fs.existsSync(path.join(dir, `answer_${k}.txt`));
+    // Answers are a prefix of the chat: the first one missing is where it resumes.
+    let first = 1;
+    while (first <= prompts.length && answered(first)) first++;
+    if (first > prompts.length) die(`Every prompt has its answer already. Next: node src_v4/tools/prep.js apply ${prefix}`);
+    for (let k = first + 1; k <= prompts.length; k++) {
+        if (answered(k)) die(`answer_${k}.txt is there but answer_${first}.txt is not: answers come in order. Remove the later ones or add the missing one.`);
+    }
+
+    const chat = fs.existsSync(chatFile) ? JSON.parse(fs.readFileSync(chatFile, 'utf-8')) : { turns: [] };
+    if (first > 1 && !chat.conversation) {
+        die(`answer_1.txt … answer_${first - 1}.txt were not made through agy, so there is no conversation to continue: ` +
+            `send prompt_${first}.txt by hand in the chat they came from.`);
+    }
+    const texts = prompts.slice(first - 1).map(f => fs.readFileSync(path.join(dir, f), 'utf-8'));
+    console.log(`Sending prompt_${first}${texts.length > 1 ? ` … prompt_${prompts.length}` : ''} through agy` +
+        `${first > 1 ? `, continuing conversation ${chat.conversation}` : ''}. A whole book takes a while.`);
+
+    try {
+        await agyChat(texts, {
+            conversation: first > 1 ? chat.conversation : undefined,
+            model, effort,
+            log: (line) => console.log(line),
+            onTurn: (turn) => {
+                const k = first + turn.index;
+                fs.writeFileSync(path.join(dir, `answer_${k}.txt`), turn.response);
+                chat.conversation = turn.conversation;
+                chat.model = model || config.agy?.model;
+                chat.turns.push({ prompt: k, usage: turn.usage, at: new Date().toISOString() });
+                writeFileAtomic(chatFile, JSON.stringify(chat, null, 2));
+                console.log(`answer_${k}.txt saved — ${describeUsage(turn.usage)}.`);
+            },
+        });
+    } catch (e) {
+        die(`agy: ${e.message}. The answers saved so far are kept; run "run" again to ask for the rest.`);
+    }
+    console.log(`All answers are in. Next: node src_v4/tools/prep.js apply ${prefix}`);
 }
 
 if (command === 'apply') {
@@ -122,7 +180,8 @@ if (command === 'apply') {
     const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
     const only = option('only');
     const minChunks = Number(option('min-chunks')) || 2;
-    const model = option('model') || null;
+    // Named on the command line, or the one the answers came from through agy.
+    const model = option('model') || (fs.existsSync(chatFile) ? JSON.parse(fs.readFileSync(chatFile, 'utf-8')).model : null) || null;
     const replace = flag('replace');
     if (fingerprint(bookText) !== build.bookFingerprint) die('The book changed after the request was built (re-chunked or edited): build it again.');
 
