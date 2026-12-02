@@ -11,6 +11,12 @@ predates the practice and carries none.
 
 **2026-12-02**
 
+- `bf829a7` — `reference.js run <project>` and `glossary_prune.js run <project>`
+  send their prompts through agy as well, like `prep.js run`: answers are saved
+  where `apply` reads them, a run after a failure asks only for what is
+  missing, and an answer left over from an earlier request stops the run
+  instead of being taken for an answer to the new one.
+
 - `0f0f411` — `node src_v4/tools/batch.js run <project> [--turns N]` translates
   without a web console: each turn is built, sent through agy, saved as
   `batch/answer_NNN.txt` and imported, turn after turn. A chat is one agy
