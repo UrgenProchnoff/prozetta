@@ -11,6 +11,15 @@ predates the practice and carries none.
 
 **2026-12-02**
 
+- `3fe6d71` — A help article on translating in a chat (`docs/CHAT.en.md`, last
+  in the interface's help): the whole route in order, from creating the project
+  to assembling the book, with every command's options, by hand or through agy.
+
+- `ca76f49` — `node src_v4/tools/prep.js init txt/Book.txt [--lang] [--suffix]`
+  creates a project from the book — cut into chunks, the target language set —
+  without calling a model; until now only a stage of `main.js` created one, and
+  every stage goes on to call a model.
+
 - `bf829a7` — `reference.js run <project>` and `glossary_prune.js run <project>`
   send their prompts through agy as well, like `prep.js run`: answers are saved
   where `apply` reads them, a run after a failure asks only for what is
