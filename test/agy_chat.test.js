@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { agyChat, inputLine, usageDelta, describeUsage } from '../src_v4/core/agy_chat.js';
+import { agyChat, inputLine, addUsage, contextAfter, describeUsage } from '../src_v4/core/agy_chat.js';
 
 // A stand-in for agy: answers each stdin line with the events the real one
 // sends — init, a step, a result with the conversation's running usage. A
@@ -26,9 +26,13 @@ process.stdin.on('end', () => {
         total += 100;
         out({ event: 'step_update', step_update: { conversation_id: id, step_type: 'agent_response', text_delta: 'x' } });
         if (prompt.includes('FAIL')) { out({ event: 'result', result: { conversation_id: id, status: 'ERROR', error: 'refused' } }); continue; }
+        // Each model call reports its own usage; the result, the whole
+        // conversation's running total (here: plus a past of 5000).
+        out({ event: 'step_update', step_update: { conversation_id: id, step_type: 'agent_response', state: 'DONE',
+            usage: { input_tokens: 100, output_tokens: 10, thinking_tokens: 4, cache_read_tokens: total - 100 } } });
         out({ event: 'result', result: { conversation_id: id, status: 'SUCCESS',
             response: 'answer to ' + prompt + ' (' + process.cwd() + ')',
-            usage: { input_tokens: total, output_tokens: 10, thinking_tokens: 4, cache_read_tokens: total - 100 } } });
+            usage: { input_tokens: 5000 + total, output_tokens: 10, thinking_tokens: 4, cache_read_tokens: total - 100 } } });
     }
 });
 `);
@@ -46,9 +50,10 @@ test('a chat through agy: one turn per prompt, each answer handed over as it end
     assert.match(turns[1].response, /^answer to two/);
     // Not in the project: an empty folder of its own.
     assert.ok(!turns[0].response.includes(process.cwd() + ')'));
-    // Usage per turn, though agy reports the running total.
+    // Usage per turn, from its own model calls, not the conversation's running total.
     assert.equal(turns[1].usage.input_tokens, 100);
     assert.equal(turns[1].usage.cache_read_tokens, 100);
+    assert.equal(turns[1].context, 210);
     assert.match(logs[0], /model m1/);
 });
 
@@ -70,8 +75,9 @@ test('agy that cannot be started is reported by name', async () => {
 
 test('the stdin line and usage helpers', () => {
     assert.equal(inputLine('a\nb'), '{"event":"user","message":{"content":"a\\nb"}}');
-    assert.deepEqual(usageDelta({ input_tokens: 30, output_tokens: 5 }, { input_tokens: 10 }),
-        { input_tokens: 20, output_tokens: 5, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 0 });
+    assert.deepEqual(addUsage({ input_tokens: 30, output_tokens: 5 }, { input_tokens: 10 }),
+        { input_tokens: 40, output_tokens: 5, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 0 });
+    assert.equal(contextAfter({ input_tokens: 2787, cache_read_tokens: 21542, output_tokens: 14 }), 24343);
     assert.equal(describeUsage({ input_tokens: 2000, cache_read_tokens: 10300, thinking_tokens: 4500, output_tokens: 5700 }),
         '12.3k in (10.3k cached), 4.5k reasoning, 1.2k answer');
 });

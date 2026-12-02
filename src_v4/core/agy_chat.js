@@ -30,13 +30,19 @@ export function inputLine(prompt) {
     return JSON.stringify({ event: 'user', message: { content: String(prompt) } });
 }
 
-/** A result's usage minus the one before it: agy reports the conversation's running total. */
-export function usageDelta(usage = {}, before = {}) {
-    const out = {};
-    for (const k of ['input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens', 'total_tokens']) {
-        out[k] = Math.max(0, (usage[k] || 0) - (before[k] || 0));
-    }
-    return out;
+const USAGE_KEYS = ['input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens', 'total_tokens'];
+
+/** Two usages added up. */
+export function addUsage(a = {}, b = {}) {
+    return Object.fromEntries(USAGE_KEYS.map(k => [k, (a[k] || 0) + (b[k] || 0)]));
+}
+
+/**
+ * The conversation's size after a model call: everything it was sent, cached or
+ * not, plus what it wrote — reasoning included, which stays in the chat.
+ */
+export function contextAfter(step = {}) {
+    return (step.input_tokens || 0) + (step.cache_read_tokens || 0) + (step.output_tokens || 0);
 }
 
 /**
@@ -48,9 +54,13 @@ export function usageDelta(usage = {}, before = {}) {
  * @param {string} [opts.model]         default config.agy.model
  * @param {string} [opts.effort]        low|medium|high|xhigh|max — agy's own default when absent
  * @param {string} [opts.bin]           default config.agy.bin
- * @param {(turn: {index: number, response: string, usage: object, conversation: string}) => void} [opts.onTurn]
+ * @param {(turn: {index: number, response: string, usage: object, context: number|null, conversation: string}) => void} [opts.onTurn]
  * @param {(text: string) => void} [opts.log]
- * @returns {Promise<{conversation: string|null, turns: Array<{index, response, usage}>}>}
+ * @returns {Promise<{conversation: string|null, turns: Array<{index, response, usage, context}>}>}
+ *   `usage` — this turn's model calls added up; `context` — the conversation's
+ *   size after the turn (contextAfter of its last call), null if agy gave none.
+ *   Not the result event's usage: that is the running total of the whole
+ *   conversation, across runs, so a continued conversation reports its past too.
  * @throws {Error} when agy cannot be started, a turn fails, or it exits before answering every prompt;
  *   `error.turns` holds the turns that did succeed and `error.conversation` the conversation, for a retry
  */
@@ -78,7 +88,8 @@ export function agyChat(prompts, opts = {}) {
 
         const turns = [];
         let conversation = opts.conversation || null;
-        let before = {};
+        let usage = {};
+        let lastCall = null;
         let failure = null;
         let stderr = '';
         let buffer = '';
@@ -101,6 +112,11 @@ export function agyChat(prompts, opts = {}) {
                 log(`agy: conversation ${conversation}, model ${body.model}`);
             } else if (event.event === 'step_update') {
                 received += (body.text_delta || '').length;
+                // A model call's own usage comes with the step that ends it.
+                if (body.state === 'DONE' && body.usage) {
+                    usage = addUsage(usage, body.usage);
+                    lastCall = body.usage;
+                }
                 if (Date.now() - lastReport > 30000) {
                     lastReport = Date.now();
                     // Reasoning streams nothing: time is the only sign of life then.
@@ -109,12 +125,15 @@ export function agyChat(prompts, opts = {}) {
                 }
                 // An agent that reaches for its tools is doing something else
                 // than answering; there is nothing here it should touch.
-                if (body.step_type && !['user_input', 'agent_response'].includes(body.step_type)) {
+                // A system message is agy's own, one per continued conversation.
+                if (body.step_type && !['user_input', 'agent_response', 'system_message'].includes(body.step_type)) {
                     log(`agy: the agent took a step of its own (${body.step_type}).`);
                 }
             } else if (event.event === 'result') {
-                const usage = usageDelta(body.usage, before);
-                before = body.usage || before;
+                const turnUsage = usage;
+                const context = lastCall ? contextAfter(lastCall) : null;
+                usage = {};
+                lastCall = null;
                 received = 0;
                 turnStart = Date.now();
                 if (body.status !== 'SUCCESS' || body.finished_reason) {
@@ -122,7 +141,7 @@ export function agyChat(prompts, opts = {}) {
                         `${body.error ? `: ${body.error}` : ''}`);
                     return;
                 }
-                const turn = { index: turns.length, response: String(body.response || ''), usage, conversation };
+                const turn = { index: turns.length, response: String(body.response || ''), usage: turnUsage, context, conversation };
                 turns.push(turn);
                 try {
                     opts.onTurn?.(turn);

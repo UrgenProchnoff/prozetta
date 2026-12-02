@@ -28,6 +28,18 @@
  *       the next turn opens a new chat with the summary at its head, and every
  *       later new chat takes the latest summary there is.
  *
+ *   node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat]
+ *                                     [--no-summary] [--model NAME] [--effort LEVEL] [--force]
+ *       The same turns, sent through the agy CLI (core/agy_chat.js) instead of
+ *       pasted: build, send, save the answer as batch/answer_NNN.txt, import —
+ *       --turns of them, or until the book is done (with --fix, the fixes).
+ *       Each chat is one agy conversation, recorded in the session, so the
+ *       next turn continues it and its earlier turns come from the cache. The
+ *       chat's size after a turn is agy's own count, as --chat-tokens would be.
+ *       When a chat is full, it is asked for its summary of decisions before
+ *       the new one opens with it; --no-summary opens it without. A chat opened
+ *       by hand cannot be continued here: go on by hand, or --new-chat.
+ *
  *   node src_v4/tools/batch.js status <project> [--chat-tokens N]
  *
  * --chat-tokens N, on import or status: the chat's size as the console shows
@@ -48,6 +60,7 @@ import {
     reportChat, chatEstimate, thinkingPerTurn,
 } from '../core/batch_turns.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
+import { agyChat, describeUsage } from '../core/agy_chat.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
 
@@ -72,11 +85,12 @@ function die(message) {
     process.exit(1);
 }
 
-if (!['next', 'fix', 'import', 'summary', 'status'].includes(command) || !prefix) {
+if (!['next', 'fix', 'import', 'summary', 'status', 'run'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/batch.js next   <project> [--size N] [--from N] [--new-chat] [--file] [--force]\n' +
         '       node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat] [--file] [--force]\n' +
         '       node src_v4/tools/batch.js import <project> [answer files...] [--turn N] [--chat-tokens N]\n' +
         '       node src_v4/tools/batch.js summary <project>\n' +
+        '       node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat] [--no-summary] [--model NAME] [--effort LEVEL] [--force]\n' +
         '       node src_v4/tools/batch.js status <project> [--chat-tokens N]');
 }
 
@@ -156,18 +170,12 @@ if (command === 'summary') {
     console.log(`Save the answer as ${summaryFile(n)}: the next turn then opens a new chat with it.`);
 }
 
-if (command === 'next' || command === 'fix') {
-    const last = session.turns.at(-1);
-    if (last && !last.importedAt) {
-        if (!flag('force')) {
-            die(`Turn ${last.n} has no answer imported yet. Import it, or rebuild it with --force.`);
-        }
-        session = dropUnansweredTurn(session);
-    }
-    const size = option('size');
+/**
+ * Build the next turn of `kind` ('next' or 'fix') and record it in the session.
+ * Returns null when there is nothing to send.
+ */
+function buildNextTurn(kind, { size, from, newChat = false, toFile = false, summaryNote = true } = {}) {
     if (size) settings.size = Number(size);
-    const toFile = flag('file') || Boolean(config.batch.answerToFile);
-    const from = option('from');
     const promptLang = config.translation.promptLang;
     const glossary = fs.existsSync(paths.glossary) ? JSON.parse(fs.readFileSync(paths.glossary, 'utf-8')) : [];
     const passport = loadPassport(paths.passport);
@@ -182,76 +190,40 @@ if (command === 'next' || command === 'fix') {
         prompts: getPrompts(promptLang),
         targetLang: state.data.metadata?.targetLanguage || config.translation.targetLanguage,
         session, settings,
-        newChat: flag('new-chat') || closed,
+        newChat: newChat || closed,
         answerFile: toFile ? answerFileName : undefined,
         decisions: summary?.text,
     };
-    const built = command === 'fix'
+    const built = kind === 'fix'
         ? buildFixTurn(input)
         : buildTurn({ ...input, from: from ? Number(from) : undefined });
-    if (!built) {
-        console.log(command === 'fix'
-            ? 'Nothing to fix: no chunk has advice queued. Accept findings on the review page first.'
-            : 'Nothing left to send: every chunk has a translation.');
-        process.exit(0);
-    }
+    if (!built) return null;
     const { turn, text } = built;
     fs.mkdirSync(paths.batchDir, { recursive: true });
     const file = path.join(paths.batchDir, `turn_${pad(turn.n)}.txt`);
     fs.writeFileSync(file, text);
     writeSession(built.session);
+    session = built.session;
 
     console.log(`Turn ${turn.n}${turn.kind === 'fix' ? ' (fixes)' : ''}: chunks ${compressRange(turn.chunks)}${turn.redo.length ? ` (again: ${compressRange(turn.redo)})` : ''}, ~${turn.tokens} tokens.`);
     if (turn.kind === 'fix') {
         const left = queuedChunks().filter(id => !turn.chunks.includes(id));
         if (left.length) console.log(`Advice waits on ${left.length} more chunk(s) for the next fix turn: ${compressRange(left)}.`);
     }
-    session = built.session;
     if (turn.newChat && closed) console.log(`Chat ${turn.epoch - 1} wrote its summary: it is closed.`);
-    if (turn.newChat && turn.epoch > 1) {
+    if (turn.newChat && turn.epoch > 1 && (summary || summaryNote)) {
         console.log(summary ? `The new chat opens with the summary of chat ${summary.n}.`
             : 'No summary of decisions to open the new chat with (see `summary`).');
     }
-    console.log(turn.newChat
-        ? `>>> Open a NEW chat (chat ${turn.epoch}) and paste ${file}`
-        : `>>> Paste ${file} into the same chat (${chatLine()}).`);
-    console.log(turn.answerFile
-        ? `The model will write ${turn.answerFile}: download it, and the import will find it in the downloads folder.`
-        : `Save the answer as ${path.join(paths.batchDir, `answer_${pad(turn.n)}.txt`)} — a continuation as answer_${pad(turn.n)}b.txt.`);
+    return { turn, text, file };
 }
 
-if (command === 'import') {
-    const turnArg = option('turn');
-    const turn = turnArg ? session.turns.find(t => t.n === Number(turnArg)) : session.turns.at(-1);
-    if (!turn) die('No turn to import an answer for.');
-    let files = rest;
-    if (!files.length) {
-        fs.mkdirSync(paths.batchDir, { recursive: true });
-        // A file the model wrote is downloaded by the browser; bring it in
-        // beside the turn, so the downloads folder is not where a book lives.
-        // Only one written after the turn was built: an older one of the same
-        // name is from an earlier run of this book.
-        const built = Date.parse(turn.createdAt);
-        for (const dir of downloadDirs()) {
-            for (const f of fs.readdirSync(dir)) {
-                if (!downloaded(turn.n).test(f)) continue;
-                const from = path.join(dir, f);
-                if (fs.statSync(from).mtimeMs < built) continue;
-                const to = path.join(paths.batchDir, f);
-                fs.copyFileSync(from, to);
-                fs.unlinkSync(from);
-                console.log(`Took ${from} → ${to}`);
-            }
-        }
-        const mine = new RegExp(`^(answer_${pad(turn.n)}|${escapeRe(answerFileName(turn.n).replace(/\.txt$/, ''))})[^/]*\\.txt$`);
-        files = fs.readdirSync(paths.batchDir).filter(f => mine.test(f)).sort().map(f => path.join(paths.batchDir, f));
-        if (!files.length) die(`No answer for turn ${turn.n}: save it as ${path.join(paths.batchDir, `answer_${pad(turn.n)}.txt`)}.`);
-    }
+/** Check an answer, write the accepted chunks into the project, and report. */
+function importTurn(turn, files, chatTokensNow) {
     const answer = files.map(f => fs.readFileSync(f, 'utf-8')).join('\n');
-
     let result;
     try {
-        result = importAnswer({ chunks, session, answer, turnNumber: turn.n, chatTokens });
+        result = importAnswer({ chunks, session, answer, turnNumber: turn.n, chatTokens: chatTokensNow });
     } catch (e) {
         die(e.message);
     }
@@ -288,4 +260,135 @@ if (command === 'import') {
     }
     session = result.session;
     console.log(`Now ${chatLine()}.`);
+    return report;
+}
+
+if (command === 'next' || command === 'fix') {
+    const last = session.turns.at(-1);
+    if (last && !last.importedAt) {
+        if (!flag('force')) {
+            die(`Turn ${last.n} has no answer imported yet. Import it, or rebuild it with --force.`);
+        }
+        session = dropUnansweredTurn(session);
+    }
+    const built = buildNextTurn(command, {
+        size: option('size'), from: option('from'), newChat: flag('new-chat'),
+        toFile: flag('file') || Boolean(config.batch.answerToFile),
+    });
+    if (!built) {
+        console.log(command === 'fix'
+            ? 'Nothing to fix: no chunk has advice queued. Accept findings on the review page first.'
+            : 'Nothing left to send: every chunk has a translation.');
+        process.exit(0);
+    }
+    const { turn, file } = built;
+    console.log(turn.newChat
+        ? `>>> Open a NEW chat (chat ${turn.epoch}) and paste ${file}`
+        : `>>> Paste ${file} into the same chat (${chatLine()}).`);
+    console.log(turn.answerFile
+        ? `The model will write ${turn.answerFile}: download it, and the import will find it in the downloads folder.`
+        : `Save the answer as ${path.join(paths.batchDir, `answer_${pad(turn.n)}.txt`)} — a continuation as answer_${pad(turn.n)}b.txt.`);
+}
+
+if (command === 'import') {
+    const turnArg = option('turn');
+    const turn = turnArg ? session.turns.find(t => t.n === Number(turnArg)) : session.turns.at(-1);
+    if (!turn) die('No turn to import an answer for.');
+    let files = rest;
+    if (!files.length) {
+        fs.mkdirSync(paths.batchDir, { recursive: true });
+        // A file the model wrote is downloaded by the browser; bring it in
+        // beside the turn, so the downloads folder is not where a book lives.
+        // Only one written after the turn was built: an older one of the same
+        // name is from an earlier run of this book.
+        const built = Date.parse(turn.createdAt);
+        for (const dir of downloadDirs()) {
+            for (const f of fs.readdirSync(dir)) {
+                if (!downloaded(turn.n).test(f)) continue;
+                const from = path.join(dir, f);
+                if (fs.statSync(from).mtimeMs < built) continue;
+                const to = path.join(paths.batchDir, f);
+                fs.copyFileSync(from, to);
+                fs.unlinkSync(from);
+                console.log(`Took ${from} → ${to}`);
+            }
+        }
+        const mine = new RegExp(`^(answer_${pad(turn.n)}|${escapeRe(answerFileName(turn.n).replace(/\.txt$/, ''))})[^/]*\\.txt$`);
+        files = fs.readdirSync(paths.batchDir).filter(f => mine.test(f)).sort().map(f => path.join(paths.batchDir, f));
+        if (!files.length) die(`No answer for turn ${turn.n}: save it as ${path.join(paths.batchDir, `answer_${pad(turn.n)}.txt`)}.`);
+    }
+    importTurn(turn, files, chatTokens);
+}
+
+if (command === 'run') {
+    const kind = flag('fix') ? 'fix' : 'next';
+    const maxTurns = Number(option('turns')) || Infinity;
+    const size = option('size');
+    const model = option('model');
+    const effort = option('effort');
+    let newChat = flag('new-chat');
+    const noSummary = flag('no-summary');
+    const conversations = () => session.conversations || {};
+    const send = async (texts, conversation, what) => {
+        try {
+            return await agyChat(texts, { conversation, model, effort, log: (line) => console.log(line) });
+        } catch (e) {
+            die(`agy, ${what}: ${e.message}.`);
+        }
+    };
+
+    const last = session.turns.at(-1);
+    if (last && !last.importedAt) {
+        if (!flag('force')) die(`Turn ${last.n} has no answer imported yet. Import it, or pass --force to build it again and send it.`);
+        session = dropUnansweredTurn(session);
+    }
+
+    for (let sent = 0; sent < maxTurns; sent++) {
+        // Without a summary only when told so: otherwise the chat is asked for one below.
+        let built = buildNextTurn(kind, { size, newChat, summaryNote: noSummary });
+        newChat = false;
+        if (!built) {
+            console.log(kind === 'fix' ? 'Nothing more to fix.' : 'Every chunk has a translation.');
+            break;
+        }
+
+        // The chat is about to be left: ask it for its decisions first, while it
+        // still has them, and build the turn again to open the new one with them.
+        const leaving = built.turn.epoch - 1;
+        if (built.turn.newChat && leaving >= 1 && !readSummary(leaving)) {
+            const conversation = conversations()[leaving];
+            if (conversation && !noSummary) {
+                session = dropUnansweredTurn(session);
+                writeSession(session);
+                console.log(`Chat ${leaving} is full: asking it for the summary of its decisions first.`);
+                const { turns } = await send([getPrompts(config.translation.promptLang).batch.summary()], conversation, 'summary');
+                fs.writeFileSync(summaryFile(leaving), turns[0].response.trim() + '\n');
+                console.log(`${summaryFile(leaving)} saved — ${describeUsage(turns[0].usage)}.`);
+                built = buildNextTurn(kind, { size });
+            } else if (!noSummary) {
+                session = dropUnansweredTurn(session);
+                writeSession(session);
+                die(`Chat ${leaving} was not held through agy, so it cannot be asked for its summary here. ` +
+                    `Ask it by hand (\`summary\`), or pass --no-summary to open the new chat without one.`);
+            }
+        }
+
+        const { turn } = built;
+        const conversation = turn.newChat ? undefined : conversations()[turn.epoch];
+        if (!turn.newChat && !conversation) {
+            session = dropUnansweredTurn(session);
+            writeSession(session);
+            die(`Chat ${turn.epoch} was opened by hand, and agy cannot continue it. Go on by hand, or pass --new-chat to open one through agy.`);
+        }
+        console.log(`Sending turn ${turn.n} through agy${turn.newChat ? ` in a new chat (chat ${turn.epoch})` : `, chat ${turn.epoch}`}.`);
+        const { turns, conversation: id } = await send([built.text], conversation, `turn ${turn.n}`);
+        const answerPath = path.join(paths.batchDir, `answer_${pad(turn.n)}.txt`);
+        fs.writeFileSync(answerPath, turns[0].response);
+        session = { ...session, conversations: { ...conversations(), [turn.epoch]: id } };
+        writeSession(session);
+        console.log(`${answerPath} saved — ${describeUsage(turns[0].usage)}.`);
+        // The chat's size after this turn, reasoning included — what a person
+        // would read off the console for --chat-tokens.
+        importTurn(session.turns.find(t => t.n === turn.n), [answerPath], turns[0].context || undefined);
+    }
 }
