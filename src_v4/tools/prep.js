@@ -5,6 +5,13 @@
  * then terms, then the passport — every task after the book, so the book is a
  * shared prefix the chat caches.
  *
+ *   node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE]
+ *       Create the project from the book: cut it into chunks at the size the
+ *       settings hold (pipeline.chunkBaseTokens + chunkOverflowTokens) and set
+ *       the target language. No model is called — the stages of main.js create a
+ *       project too, but each of them goes on to call one. The project is named
+ *       after the file, as there.
+ *
  *   node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]
  *       Write projects/<project>/prep/prompt_1.txt … prompt_3.txt, to be pasted
  *       one after another into ONE chat. The first carries the instructions, the
@@ -33,7 +40,7 @@ import fs from 'fs';
 import path from 'path';
 import { ProjectState } from '../core/state_manager.js';
 import { projectPaths } from '../core/paths.js';
-import { countTokens, stripInvisibleRuns } from '../core/tokenizer.js';
+import { countTokens, stripInvisibleRuns, splitTextIntoChunks } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
 import { prepGlossary } from '../core/glossary_prep.js';
 import { sendPromptFiles } from '../core/agy_chat.js';
@@ -60,11 +67,36 @@ function flag(name) {
     return true;
 }
 
-if (!['build', 'run', 'apply'].includes(command) || !prefix) {
-    die('Usage: node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]\n' +
+if (!['init', 'build', 'run', 'apply'].includes(command) || !prefix) {
+    die('Usage: node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE]\n' +
+        '       node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]\n' +
         '       node src_v4/tools/prep.js run <project> [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/prep.js apply <project> [--only glossary|passport] [--min-chunks N] [--model NAME] [--replace]');
 }
+if (command === 'init') {
+    const file = prefix;
+    if (!fs.existsSync(file)) die(`No book "${file}": give the source text as a .txt file.`);
+    const name = path.basename(file, path.extname(file));
+    const state = new ProjectState(ROOT, name);
+    state.load();
+    if (state.getChunks().length) die(`Project "${name}" already exists, with ${state.getChunks().length} chunks.`);
+    const meta = state.data.metadata;
+    const lang = option('lang');
+    const suffix = option('suffix');
+    meta.sourceFile = file;
+    meta.filePrefix = name;
+    meta.targetLanguage = lang || meta.targetLanguage || config.translation.targetLanguage;
+    meta.langSuffix = suffix || meta.langSuffix || config.translation.langSuffix;
+    state.setChunks(splitTextIntoChunks(stripInvisibleRuns(fs.readFileSync(file, 'utf-8'))));
+    state.save();
+    const chunks = state.getChunks();
+    const tokens = chunks.reduce((n, c) => n + (c.tokens || 0), 0);
+    console.log(`Project "${name}": ${chunks.length} chunks, ~${Math.round(tokens / 1000)}k tokens, ` +
+        `about ${Math.round(tokens / chunks.length)} a chunk; translating into ${meta.targetLanguage} (_${meta.langSuffix}).`);
+    console.log(`Next: node src_v4/tools/prep.js build ${name} [--reference earlier_book.txt]`);
+    process.exit(0);
+}
+
 const paths = projectPaths(ROOT, prefix);
 if (!fs.existsSync(paths.state)) die(`No project "${prefix}" (looked for ${paths.state}).`);
 const dir = path.join(paths.dir, 'prep');
