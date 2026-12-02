@@ -36,7 +36,7 @@ import { projectPaths } from '../core/paths.js';
 import { countTokens, stripInvisibleRuns } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
 import { prepGlossary } from '../core/glossary_prep.js';
-import { agyChat, describeUsage } from '../core/agy_chat.js';
+import { sendPromptFiles } from '../core/agy_chat.js';
 import { buildPassportPrompt, applyPassportAnswer } from '../stages/03_passport.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
@@ -131,46 +131,15 @@ if (command === 'run') {
     if (!fs.existsSync(buildFile)) die(`Nothing built: run "build" first (${buildFile}).`);
     const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
     if (fingerprint(bookText) !== build.bookFingerprint) die('The book changed after the request was built (re-chunked or edited): build it again.');
-    const model = option('model');
-    const effort = option('effort');
-
     const prompts = fs.readdirSync(dir).filter(f => /^prompt_\d+\.txt$/.test(f))
         .sort((a, b) => parseInt(a.slice(7)) - parseInt(b.slice(7)));
-    const answered = (k) => fs.existsSync(path.join(dir, `answer_${k}.txt`));
-    // Answers are a prefix of the chat: the first one missing is where it resumes.
-    let first = 1;
-    while (first <= prompts.length && answered(first)) first++;
-    if (first > prompts.length) die(`Every prompt has its answer already. Next: node src_v4/tools/prep.js apply ${prefix}`);
-    for (let k = first + 1; k <= prompts.length; k++) {
-        if (answered(k)) die(`answer_${k}.txt is there but answer_${first}.txt is not: answers come in order. Remove the later ones or add the missing one.`);
-    }
-
-    const chat = fs.existsSync(chatFile) ? JSON.parse(fs.readFileSync(chatFile, 'utf-8')) : { turns: [] };
-    if (first > 1 && !chat.conversation) {
-        die(`answer_1.txt … answer_${first - 1}.txt were not made through agy, so there is no conversation to continue: ` +
-            `send prompt_${first}.txt by hand in the chat they came from.`);
-    }
-    const texts = prompts.slice(first - 1).map(f => fs.readFileSync(path.join(dir, f), 'utf-8'));
-    console.log(`Sending prompt_${first}${texts.length > 1 ? ` … prompt_${prompts.length}` : ''} through agy` +
-        `${first > 1 ? `, continuing conversation ${chat.conversation}` : ''}. A whole book takes a while.`);
-
     try {
-        await agyChat(texts, {
-            conversation: first > 1 ? chat.conversation : undefined,
-            model, effort,
+        await sendPromptFiles(prompts.map((f, k) => ({ prompt: path.join(dir, f), answer: path.join(dir, `answer_${k + 1}.txt`) })), {
+            chatFile, builtAt: build.createdAt, model: option('model'), effort: option('effort'),
             log: (line) => console.log(line),
-            onTurn: (turn) => {
-                const k = first + turn.index;
-                fs.writeFileSync(path.join(dir, `answer_${k}.txt`), turn.response);
-                chat.conversation = turn.conversation;
-                chat.model = model || config.agy?.model;
-                chat.turns.push({ prompt: k, usage: turn.usage, at: new Date().toISOString() });
-                writeFileAtomic(chatFile, JSON.stringify(chat, null, 2));
-                console.log(`answer_${k}.txt saved — ${describeUsage(turn.usage)}.`);
-            },
         });
     } catch (e) {
-        die(`agy: ${e.message}. The answers saved so far are kept; run "run" again to ask for the rest.`);
+        die(e.message);
     }
     console.log(`All answers are in. Next: node src_v4/tools/prep.js apply ${prefix}`);
 }

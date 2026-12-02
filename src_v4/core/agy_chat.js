@@ -197,3 +197,82 @@ export function describeUsage(u) {
     return `${k((u.input_tokens || 0) + (u.cache_read_tokens || 0))} in (${k(u.cache_read_tokens)} cached), ` +
         `${k(u.thinking_tokens)} reasoning, ${k(answer)} answer`;
 }
+
+/**
+ * Send prompt files through agy and save each answer beside it — the `run`
+ * command of the tools that otherwise hand their prompts to a person
+ * (prep.js, reference.js, glossary_prune.js).
+ *
+ * In one conversation, answers are a prefix of the prompts: the first prompt
+ * without an answer is where a run resumes, continuing the conversation kept in
+ * `chatFile`. With `separate`, every prompt is whole and goes to a conversation
+ * of its own. An answer older than the build is from an earlier request, and
+ * would be taken for an answer to this one: the run refuses rather than skip
+ * past it.
+ *
+ * @param {Array<{prompt: string, answer: string}>} items  file paths, in order
+ * @param {object} opts
+ * @param {string} opts.chatFile      where the conversation and the usage are kept
+ * @param {string} [opts.builtAt]     ISO time of the build the prompts come from
+ * @param {boolean} [opts.separate]
+ * @param {string} [opts.model]
+ * @param {string} [opts.effort]
+ * @param {string} [opts.bin]
+ * @param {(text: string) => void} [opts.log]
+ * @throws {Error} with a message for a person
+ */
+export async function sendPromptFiles(items, opts) {
+    const log = opts.log || (() => {});
+    const built = opts.builtAt ? Date.parse(opts.builtAt) : 0;
+    const name = (f) => path.basename(f);
+    for (const it of items) {
+        if (fs.existsSync(it.answer) && fs.statSync(it.answer).mtimeMs < built) {
+            throw new Error(`${name(it.answer)} is older than the request it would answer: move it aside, or remove it.`);
+        }
+    }
+    const answered = items.map(it => fs.existsSync(it.answer));
+    if (answered.every(Boolean)) throw new Error('Every prompt has its answer already.');
+
+    let chat = fs.existsSync(opts.chatFile) ? JSON.parse(fs.readFileSync(opts.chatFile, 'utf-8')) : null;
+    if (!chat || Date.parse(chat.builtAt || 0) !== built) chat = { builtAt: opts.builtAt || null, conversations: {}, turns: [] };
+    const save = () => fs.writeFileSync(opts.chatFile, JSON.stringify(chat, null, 2));
+    const keep = (k) => (turn) => {
+        fs.writeFileSync(items[k].answer, turn.response);
+        chat.conversations[k + 1] = turn.conversation;
+        chat.model = opts.model || config.agy?.model;
+        chat.turns.push({ prompt: k + 1, usage: turn.usage, context: turn.context, at: new Date().toISOString() });
+        save();
+        log(`${name(items[k].answer)} saved — ${describeUsage(turn.usage)}.`);
+    };
+    const run = async (texts, conversation, onTurn) => {
+        try {
+            await agyChat(texts, { conversation, model: opts.model, effort: opts.effort, bin: opts.bin, log, onTurn });
+        } catch (e) {
+            throw new Error(`agy: ${e.message}. The answers saved so far are kept; run again to ask for the rest.`);
+        }
+    };
+
+    if (opts.separate) {
+        for (let k = 0; k < items.length; k++) {
+            if (answered[k]) continue;
+            log(`Sending ${name(items[k].prompt)} through agy, in a conversation of its own.`);
+            await run([fs.readFileSync(items[k].prompt, 'utf-8')], undefined, keep(k));
+        }
+        return;
+    }
+
+    const first = answered.indexOf(false);
+    if (answered.slice(first).some(Boolean)) {
+        throw new Error(`${name(items[first].answer)} is missing while later answers are there: answers come in order. ` +
+            'Remove the later ones or add the missing one.');
+    }
+    const conversation = first > 0 ? chat.conversations[first] : undefined;
+    if (first > 0 && !conversation) {
+        throw new Error(`The answers before ${name(items[first].prompt)} were not made through agy, so there is no conversation ` +
+            `to continue: send it by hand in the chat they came from.`);
+    }
+    log(`Sending ${items.slice(first).map(it => name(it.prompt)).join(', ')} through agy` +
+        `${conversation ? `, continuing conversation ${conversation}` : ''}. A whole book takes a while.`);
+    let index = first;
+    await run(items.slice(first).map(it => fs.readFileSync(it.prompt, 'utf-8')), conversation, (turn) => keep(index++)(turn));
+}

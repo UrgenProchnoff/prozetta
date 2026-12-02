@@ -14,6 +14,12 @@
  *       the glossary whole; the answer, a list of edits, is what would not fit
  *       in one go, so the glossary is sent in parts (about 400 entries each).
  *
+ *   node src_v4/tools/reference.js run <project> [--model NAME] [--effort LEVEL]
+ *       Send the prompts through the agy CLI instead of by hand (core/agy_chat.js):
+ *       one conversation for all the parts, or one each when built --separate.
+ *       Each answer is saved as its turn ends; run again after a failure, it
+ *       asks only for those still missing.
+ *
  *   node src_v4/tools/reference.js apply <project> [--model NAME] [--replace]
  *       Read reference/answer_*.txt — one per part, in name order — check every
  *       edit and record the ones that pass as the glossary review, for the
@@ -35,6 +41,7 @@ import { fingerprint } from '../core/book_call.js';
 import { applyGlossaryReview } from '../stages/04_glossary_review.js';
 import { outstandingFindings } from '../core/glossary_review.js';
 import { bindingEdit } from '../core/glossary_reference.js';
+import { sendPromptFiles } from '../core/agy_chat.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import config from '../config.js';
@@ -57,8 +64,9 @@ function flag(name) {
     return true;
 }
 
-if (!['build', 'apply'].includes(command) || !prefix) {
+if (!['build', 'run', 'apply'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/reference.js build <project> <reference.txt> [--parts N] [--book] [--separate]\n' +
+        '       node src_v4/tools/reference.js run <project> [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/reference.js apply <project> [--model NAME] [--replace]');
 }
 const paths = projectPaths(ROOT, prefix);
@@ -66,6 +74,7 @@ if (!fs.existsSync(paths.state)) die(`No project "${prefix}" (looked for ${paths
 if (!fs.existsSync(paths.glossary)) die('The project has no glossary yet: run the extraction first.');
 const dir = path.join(paths.dir, 'reference');
 const buildFile = path.join(dir, 'build.json');
+const chatFile = path.join(dir, 'chat.json');
 const glossary = JSON.parse(fs.readFileSync(paths.glossary, 'utf-8'));
 const readReference = (file) => stripInvisibleRuns(fs.readFileSync(file, 'utf-8'));
 
@@ -120,14 +129,33 @@ if (command === 'build') {
     console.log(separate
         ? 'Each is whole: give each to a NEW chat of a model with a 1M window, and save each answer as'
         : 'Paste them one after another into ONE chat of a model with a 1M window, and save each answer as');
-    console.log(`${path.join(dir, 'answer_1.txt')}, answer_2.txt …; then run: node src_v4/tools/reference.js apply ${prefix}`);
+    console.log(`${path.join(dir, 'answer_1.txt')}, answer_2.txt … — or send them through agy: node src_v4/tools/reference.js run ${prefix}.`);
+    console.log(`Then: node src_v4/tools/reference.js apply ${prefix}`);
+}
+
+if (command === 'run') {
+    if (!fs.existsSync(buildFile)) die(`Nothing built: run "build" first (${buildFile}).`);
+    const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
+    const items = Array.from({ length: build.parts }, (_, k) => ({
+        prompt: path.join(dir, `prompt_${k + 1}.txt`), answer: path.join(dir, `answer_${k + 1}.txt`),
+    }));
+    try {
+        await sendPromptFiles(items, {
+            chatFile, builtAt: build.createdAt, separate: build.separate,
+            model: option('model'), effort: option('effort'), log: (line) => console.log(line),
+        });
+    } catch (e) {
+        die(e.message);
+    }
+    console.log(`All answers are in. Next: node src_v4/tools/reference.js apply ${prefix}`);
 }
 
 if (command === 'apply') {
     if (!fs.existsSync(buildFile)) die(`Nothing built: run "build" first (${buildFile}).`);
     const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
     const replace = flag('replace');
-    const model = option('model');
+    // Named on the command line, or the one the answers came from through agy.
+    const model = option('model') || (fs.existsSync(chatFile) ? JSON.parse(fs.readFileSync(chatFile, 'utf-8')).model : undefined);
     const reference = readReference(path.resolve(ROOT, build.reference));
     if (fingerprint(reference) !== build.referenceFingerprint) die(`${build.reference} changed after the request was built: build it again.`);
 

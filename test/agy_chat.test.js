@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { agyChat, inputLine, addUsage, contextAfter, describeUsage } from '../src_v4/core/agy_chat.js';
+import { agyChat, sendPromptFiles, inputLine, addUsage, contextAfter, describeUsage } from '../src_v4/core/agy_chat.js';
 
 // A stand-in for agy: answers each stdin line with the events the real one
 // sends — init, a step, a result with the conversation's running usage. A
@@ -14,7 +14,7 @@ function fakeAgy() {
     fs.writeFileSync(bin, `#!/usr/bin/env node
 const args = process.argv.slice(2);
 const out = (e) => process.stdout.write(JSON.stringify(e) + '\\n');
-const id = args.includes('--conversation') ? args[args.indexOf('--conversation') + 1] : 'conv-1';
+const id = args.includes('--conversation') ? args[args.indexOf('--conversation') + 1] : 'conv-' + process.hrtime.bigint();
 let input = '';
 process.stdin.on('data', d => input += d);
 process.stdin.on('end', () => {
@@ -45,7 +45,7 @@ test('a chat through agy: one turn per prompt, each answer handed over as it end
     const seen = [];
     const logs = [];
     const { conversation, turns } = await agyChat(['one', 'two'], { bin, model: 'm1', onTurn: t => seen.push(t.index), log: l => logs.push(l) });
-    assert.equal(conversation, 'conv-1');
+    assert.match(conversation, /^conv-/);
     assert.deepEqual(seen, [0, 1]);
     assert.match(turns[1].response, /^answer to two/);
     // Not in the project: an empty folder of its own.
@@ -80,4 +80,41 @@ test('the stdin line and usage helpers', () => {
     assert.equal(contextAfter({ input_tokens: 2787, cache_read_tokens: 21542, output_tokens: 14 }), 24343);
     assert.equal(describeUsage({ input_tokens: 2000, cache_read_tokens: 10300, thinking_tokens: 4500, output_tokens: 5700 }),
         '12.3k in (10.3k cached), 4.5k reasoning, 1.2k answer');
+});
+
+test('prompt files through agy: answers saved beside them, a run resumes the same conversation', async () => {
+    const bin = fakeAgy();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'send-'));
+    const items = [1, 2, 3].map(k => ({ prompt: path.join(dir, `prompt_${k}.txt`), answer: path.join(dir, `answer_${k}.txt`) }));
+    items.forEach((it, k) => fs.writeFileSync(it.prompt, k === 1 ? 'FAIL' : `p${k + 1}`));
+    const chatFile = path.join(dir, 'chat.json');
+    const builtAt = new Date(Date.now() - 1000).toISOString();
+
+    await assert.rejects(sendPromptFiles(items, { bin, chatFile, builtAt }), /turn 2 ended with ERROR: refused/);
+    assert.ok(fs.existsSync(items[0].answer));
+    assert.ok(!fs.existsSync(items[1].answer));
+    const first = JSON.parse(fs.readFileSync(chatFile, 'utf-8')).conversations[1];
+
+    fs.writeFileSync(items[1].prompt, 'p2');
+    await sendPromptFiles(items, { bin, chatFile, builtAt });
+    const chat = JSON.parse(fs.readFileSync(chatFile, 'utf-8'));
+    assert.equal(chat.conversations[2], first, 'continued, not started anew');
+    assert.equal(chat.conversations[3], first);
+    assert.match(fs.readFileSync(items[2].answer, 'utf-8'), /^answer to p3/);
+    await assert.rejects(sendPromptFiles(items, { bin, chatFile, builtAt }), /already/);
+});
+
+test('separate prompts get a conversation each; an answer older than the build is refused', async () => {
+    const bin = fakeAgy();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'send-'));
+    const items = [1, 2].map(k => ({ prompt: path.join(dir, `prompt_${k}.txt`), answer: path.join(dir, `answer_${k}.txt`) }));
+    items.forEach((it, k) => fs.writeFileSync(it.prompt, `p${k + 1}`));
+    const chatFile = path.join(dir, 'chat.json');
+
+    await sendPromptFiles(items, { bin, chatFile, separate: true, builtAt: new Date(Date.now() - 1000).toISOString() });
+    const chat = JSON.parse(fs.readFileSync(chatFile, 'utf-8'));
+    assert.notEqual(chat.conversations[1], chat.conversations[2]);
+
+    await assert.rejects(sendPromptFiles(items, { bin, chatFile, builtAt: new Date(Date.now() + 60000).toISOString() }),
+        /answer_1\.txt is older than the request/);
 });
