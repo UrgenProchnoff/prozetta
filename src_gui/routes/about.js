@@ -252,7 +252,8 @@ app.get('/api/changelog', (req, res) => {
 // up. The guide is not about a screen, which is why it used to be linked only
 // from the README on GitHub — findable by someone who had not installed the
 // program yet, and by nobody who had.
-const HELP_TOPICS = ['guide', 'projects', 'monitor', 'glossary', 'passport', 'chunk', 'history', 'book', 'settings'];
+// The chat route is not a screen; it comes last, after the screens it builds on.
+const HELP_TOPICS = ['guide', 'projects', 'monitor', 'glossary', 'passport', 'chunk', 'history', 'book', 'settings', 'chat'];
 
 /** The article's own first heading, so a title is never written down twice. */
 function helpTitle(file) {

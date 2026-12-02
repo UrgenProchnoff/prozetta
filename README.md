@@ -200,7 +200,9 @@ are in `docs/`.
 - [History](docs/HISTORY.en.md): every change to the translation, with the
   difference shown and an undo.
 - [Book](docs/BOOK.en.md): FB2 assembly.
-- [Settings](docs/SETTINGS.en.md): models, connections, thresholds.
+- [Translating in a chat](docs/CHAT.en.md): the whole book in a model with a
+  million-token window — preparation, batch translation and fixes from the command
+  line, by hand or through agy.
 
 ![The projects screen: a translated book and its copy for German](docs/img/projects.en.png)
 
@@ -245,6 +247,10 @@ node src_v4/main.js --stage=export    --file=txt/My_Book.txt   # → txt/My_Book
 The target language is set at extraction and stays with the project. When
 running from the command line, cloud keys can be passed in the environment
 variables `GOOGLE_API_KEY` and `CUSTOM_API_KEY`.
+
+Translating the whole book in the chat of a model with a million-token window —
+preparation, batches, fixes, by hand or through agy — is described in
+[docs/CHAT.en.md](docs/CHAT.en.md).
 
 Utility commands:
 
