@@ -11,6 +11,20 @@ predates the practice and carries none.
 
 **2026-12-02**
 
+- `0f0f411` — `node src_v4/tools/batch.js run <project> [--turns N]` translates
+  without a web console: each turn is built, sent through agy, saved as
+  `batch/answer_NNN.txt` and imported, turn after turn. A chat is one agy
+  conversation, so its earlier turns come from the cache; its size is agy's own
+  count. When a chat is full, it is asked for its summary of decisions before
+  the new one opens with it.
+
+- `5d0167e` — `node src_v4/tools/prep.js run <project>` sends the prepared
+  prompts through the agy command-line agent (Antigravity) instead of by hand,
+  in one conversation, saving each answer as its turn ends; run again after a
+  failure, it asks only for what is missing. The model and agy's auto-compaction
+  threshold are in `config.agy`. Google does not support wrapping agy on
+  consumer plans: use at your own risk.
+
 - `f7ac707` — `node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]`
   prepares a book in one chat of a model with a 1M window: the book once, then
   requests for names, terms and the passport, so the model sees every use of a
