@@ -9,6 +9,15 @@ predates the practice and carries none.
 
 ## 1.1.0 — 2026-08-28
 
+**2026-12-02**
+
+- `01f2142` — `node src_v4/tools/batch.js summary <project>` asks the batch
+  chat, as it nears its limit, to sum up the decisions it has taken: names and
+  words outside the hints, who addresses whom how, the characters' voices,
+  recurring phrases. Saved as `batch/summary_N.txt`, the answer closes the
+  chat, and the next turn opens a new one with the summary at its head — what
+  the new chat used to lose along with the old one's turns.
+
 **2026-12-01**
 
 - `2d2ccc6` — A glossary entry can be marked checked: it is marked by itself
