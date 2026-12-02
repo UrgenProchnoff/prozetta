@@ -11,6 +11,18 @@ predates the practice and carries none.
 
 **2026-12-02**
 
+- `f7ac707` — `node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]`
+  prepares a book in one chat of a model with a 1M window: the book once, then
+  requests for names, terms and the passport, so the model sees every use of a
+  word before deciding on it, instead of extraction chunk by chunk and
+  consolidation thirty terms at a time. `apply` writes the glossary in its
+  usual shape — the forms of a name linked to it, the forms of a term with the
+  same translation — after checking every form against the text, dropping
+  words found in only one chunk, and checking quotes from the earlier book
+  there. The passport, in every route, is no longer given pronoun counts or a
+  list of candidate characters: only the author's name from the book's
+  description and the notes already accepted.
+
 - `01f2142` — `node src_v4/tools/batch.js summary <project>` asks the batch
   chat, as it nears its limit, to sum up the decisions it has taken: names and
   words outside the hints, who addresses whom how, the characters' voices,
