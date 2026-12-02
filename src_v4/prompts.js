@@ -17,10 +17,10 @@
 // --- user-построители (общие для всех языков) ---
 const userBuilders = {
     extraction: (chunkText) => `Текст: \n${chunkText}`,
+    // `evidence` is what a person typed and the book may not say; empty, the tag
+    // is left out.
     passport: (bookText, evidence) =>
-`<evidence>${JSON.stringify(evidence, null, 1)}</evidence>
-
-<book>
+`${Object.keys(evidence || {}).length ? `<evidence>${JSON.stringify(evidence, null, 1)}</evidence>\n\n` : ''}<book>
 ${bookText}
 </book>`,
     // Границы точек зрения: весь текст плюс состав из паспорта (03_passport.js).
@@ -139,10 +139,8 @@ const ru = {
         system: (targetLang) => `
         Ты - литературный аналитик. Тебе дан ПОЛНЫЙ текст книги.
 
-        В <evidence> — то, что уже посчитано по тексту механически: лицо повествования,
-        список кандидатов в персонажи с числом упоминаний, долей упоминаний в прямой речи
-        и свидетельствами о поле по местоимениям. Опирайся на эти цифры, но если текст
-        говорит иное — доверяй тексту.
+        В <evidence> (если он есть) — то, чего в книге может не быть: имя автора из
+        описания книги и заметки переводчику, уже принятые человеком.
 
         Определи:
 
@@ -445,6 +443,40 @@ const ru = {
 \`\`\``,
         book: (text) => `<book>\n${text}\n</book>`,
         glossary: (entries) => `<glossary>${JSON.stringify(entries, null, 0)}</glossary>\n\nОтветь по всему глоссарию.`,
+    },
+
+    // --- Подготовка книги в одном чате: глоссарий и паспорт (tools/prep.js) ---
+    prep: {
+        system: (targetLang, withReference) => `Ты - редактор перевода книги на ${targetLang}. В этом чате готовим книгу к переводу: глоссарий, затем паспорт книги. Книга <book> дана один раз, ниже; задания приходят по одному.${withReference ? `
+<reference> - изданный перевод предыдущей книги этой серии на ${targetLang}. Его решения обязательны: имена, названия, термины и род персонажей, которые в нём есть, переводи как в нём.` : ''}
+
+Как работает глоссарий: запись находится во фрагменте текста целым словом, ровно в той форме, в какой записана, и уходит переводчику подсказкой «оригинал -> перевод (пол) — заметка». Она нужна, чтобы переводчик перевёл слово верно и одинаково во всей книге.
+
+Запись в ответе:
+- "original" - основная форма (именительный падеж, полное имя);
+- "translation" - перевод на ${targetLang} в именительном падеже;
+- "forms" - каждая другая форма, в которой слово стоит в тексте, символ в символ, с переводом в именительном падеже: {"форма": "перевод"}. Форма, которой нет в тексте, бесполезна;
+- "notes" - кто это или что это по книге, до 120 символов, на языке перевода;
+- "gender" - m|f|n, только для персонажей.${withReference ? `
+- "quote" - если перевод взят из <reference>: дословная цитата оттуда, 5-25 слов, с этим словом. Программа ищет её в тексте.` : ''}
+
+Слово, которое встречается в книге один раз, не включай: программа отбрасывает запись, найденную только в одном фрагменте.
+
+Ответ на задания 1 и 2 - JSON в блоке \`\`\`json:
+\`\`\`json
+{
+  "entries": [
+    { "original": "полное имя как в тексте", "translation": "перевод", "gender": "f",
+      "notes": "кто это", "forms": { "форма из текста": "перевод в именительном падеже" } }
+  ]
+}
+\`\`\``,
+        book: (text) => `<book>\n${text}\n</book>`,
+        reference: (text) => `<reference>\n${text}\n</reference>`,
+        names: () => `ЗАДАНИЕ 1 - ИМЕНА. Персонажи (люди, существа, ИИ), места, корабли, организации и прочие названия. Формы имени - падежные формы, имя или фамилия отдельно, прозвище. Ответь по всей книге.`,
+        terms: () => `ЗАДАНИЕ 2 - ТЕРМИНЫ. Придуманные слова и понятия мира книги, технологии, звания, жаргон, выражения с неочевидным переводом. Обычные слова, которые любой переводчик переведёт так же без подсказки, не нужны. Имена из задания 1 не повторяй. Термин ищется без учёта регистра, но каждая форма отдельно: перечисли формы так же. "gender" не нужен. Ответь по всей книге.`,
+        passport: (instructions, evidence) => `ЗАДАНИЕ 3 - ПАСПОРТ КНИГИ. Книга - та же, выше.\n${instructions}`
+            + (Object.keys(evidence || {}).length ? `\n\n<evidence>${JSON.stringify(evidence, null, 1)}</evidence>` : ''),
     },
 
     // --- Оценка готового перевода: один вызов на книгу (05_translation_review.js) ---
@@ -794,10 +826,9 @@ const en = {
         system: (targetLang) => `
         You are a literary analyst. You are given the COMPLETE text of a book.
 
-        <evidence> holds what has already been measured mechanically: the narrative
-        person, and a list of candidate characters with mention counts, the share of
-        mentions occurring inside quoted speech, and pronoun evidence for gender. Lean
-        on those numbers, but where the text disagrees with them, trust the text.
+        <evidence> (when present) holds what the book may not say: the author's name
+        from the book's description, and notes for the translator a person has
+        already accepted.
 
         Determine:
 
@@ -1108,6 +1139,40 @@ Do not list what you keep. Answer with JSON in a \`\`\`json block:
 \`\`\``,
         book: (text) => `<book>\n${text}\n</book>`,
         glossary: (entries) => `<glossary>${JSON.stringify(entries, null, 0)}</glossary>\n\nAnswer for the whole glossary.`,
+    },
+
+    // --- Preparing a book in one chat: glossary and passport (tools/prep.js) ---
+    prep: {
+        system: (targetLang, withReference) => `You are the editor of a translation of a book into ${targetLang}. In this chat we prepare the book for translation: a glossary, then the book's passport. The book <book> is given once, below; the tasks come one at a time.${withReference ? `
+<reference> is the published ${targetLang} translation of the previous book in this series. Its decisions are binding: names, titles, terms and characters' gender that appear in it are translated as there.` : ''}
+
+How the glossary works: an entry is found in a fragment of the text as a whole word, in exactly the form it is written in, and goes to the translator as a hint "original -> translation (gender) — note". It is there so that the translator renders the word correctly and the same way throughout the book.
+
+An entry in the answer:
+- "original" - the base form (nominative, the full name);
+- "translation" - the ${targetLang} translation in the nominative;
+- "forms" - every other form in which the word stands in the text, character for character, each with its translation in the nominative: {"form": "translation"}. A form that is not in the text is useless;
+- "notes" - who or what this is in the book, up to 120 characters, in ${targetLang};
+- "gender" - m|f|n, for characters only.${withReference ? `
+- "quote" - when the translation is taken from <reference>: a verbatim quote from it, 5-25 words, containing the word. The program looks for it in the text.` : ''}
+
+Leave out a word that occurs in the book once: the program drops an entry found in only one fragment.
+
+The answer to tasks 1 and 2 is JSON in a \`\`\`json block:
+\`\`\`json
+{
+  "entries": [
+    { "original": "full name as in the text", "translation": "translation", "gender": "f",
+      "notes": "who this is", "forms": { "a form from the text": "translation in the nominative" } }
+  ]
+}
+\`\`\``,
+        book: (text) => `<book>\n${text}\n</book>`,
+        reference: (text) => `<reference>\n${text}\n</reference>`,
+        names: () => `TASK 1 - NAMES. Characters (people, creatures, AIs), places, ships, organisations and other names. The forms of a name: its inflected forms, the first name or the surname on its own, a nickname. Answer for the whole book.`,
+        terms: () => `TASK 2 - TERMS. Invented words and concepts of the book's world, technologies, ranks, jargon, expressions with a non-obvious translation. Ordinary words any translator would render the same way without a hint are not needed. Do not repeat the names from task 1. A term is found in any case, but each form separately: list the forms the same way. No "gender". Answer for the whole book.`,
+        passport: (instructions, evidence) => `TASK 3 - THE BOOK'S PASSPORT. The book is the same one, above.\n${instructions}`
+            + (Object.keys(evidence || {}).length ? `\n\n<evidence>${JSON.stringify(evidence, null, 1)}</evidence>` : ''),
     },
 
     // --- Reviewing a finished translation: one call per book (05_translation_review.js) ---

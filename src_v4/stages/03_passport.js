@@ -2,10 +2,14 @@
  * Build the book passport: one whole-book call plus the parts that are cheaper
  * and more accurate to compute.
  *
- * The model is asked for the cast and their dossiers, which no amount of
- * counting can supply; narrative person and pronoun-based gender go into the
- * prompt as evidence rather than as questions. Who narrates which chunk is a
- * second whole-book call, below.
+ * The model reads the whole book and is asked for everything: narration, the
+ * cast and their dossiers, the author. Nothing counted is put before it — the
+ * pronoun counts and name candidates that once went in as evidence were weaker
+ * than the model's own reading (on a Polish book, with dialogue opening on a
+ * dash, they came out empty), the same lesson as the point-of-view anchors.
+ * What it is shown is what a person typed and the book may not say: the author
+ * and the notes already accepted. Who narrates which chunk is a second
+ * whole-book call, below.
  */
 
 import fs from 'fs';
@@ -13,14 +17,14 @@ import { HumanMessage } from '@langchain/core/messages';
 import { llmManager, bookModelEnabled, explainCallFailure } from '../core/llm_client.js';
 import { usageTracker } from '../core/usage_tracker.js';
 import { extractJson } from '../utils/parsers.js';
-import { detectNarrativePerson, characterCandidates, nameRegex } from '../core/text_stats.js';
+import { nameRegex } from '../core/text_stats.js';
+import { profileForText, reloadLearnedProfiles } from '../core/language.js';
+import { learnLanguageProfile, validateLanguageProfile, saveLearnedProfile } from '../core/language_learn.js';
 import { spansFromQuotes } from '../core/quoted_spans.js';
 import { splitTextIntoChunks, chunkTokens, countTokens } from '../core/tokenizer.js';
 import { fingerprint, fingerprintMismatch } from '../core/book_call.js';
 import { carryExtraction } from '../core/rechunk.js';
 import { loadPassport, savePassport, handEdited, acceptedNotes, mergeNotes } from '../core/passport.js';
-import { profileForText, reloadLearnedProfiles } from '../core/language.js';
-import { learnLanguageProfile, validateLanguageProfile, saveLearnedProfile } from '../core/language_learn.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
 
@@ -80,10 +84,6 @@ function normalizeAddressForm(raw) {
  * share the halves, so an answer carried from a web console is normalised and
  * checked exactly as an API one is.
  *
- * Learning an unknown language is NOT here: it is a second model call, and the
- * manual route has no client to make it with. A book in a language the measuring
- * layer does not know still gets a passport, only without the pronoun evidence.
- *
  * @throws {Error} when there is nothing to build a passport from
  */
 export function buildPassportPrompt(state) {
@@ -91,12 +91,8 @@ export function buildPassportPrompt(state) {
     if (!chunks.length) throw new Error('Project has no chunks yet — run the extraction first.');
 
     const bookText = chunks.map(c => c.original).join('\n');
-    const glossary = readGlossary(state);
     const targetLang = state.data.metadata?.targetLanguage || config.translation.targetLanguage;
     const prompts = getPrompts(config.translation.promptLang);
-
-    const person = detectNarrativePerson(bookText);
-    const candidates = characterCandidates(bookText, glossary, 25);
 
     // What the owner typed for the export is worth more than what the model can
     // infer from a text that may never name its author. Passed as evidence rather
@@ -109,50 +105,29 @@ export function buildPassportPrompt(state) {
     const accepted = acceptedNotes(loadPassport(state.getPassportPath()))
         .map(n => ({ topic: n.topic || undefined, advice: n.advice }));
 
+    // Empty when there is neither: the tag is then left out altogether.
     const evidence = {
-        knownAuthor,
-        acceptedNotes: accepted.length ? accepted : undefined,
-        narrativePerson: { detected: person.person, share: Number(person.share.toFixed(2)), counts: person.counts },
-        characterCandidates: candidates.map(c => ({
-            name: c.name,
-            mentions: c.count,
-            shareInSpeech: Number(c.speechShare.toFixed(2)),
-            genderByPronouns: c.gender,
-            pronouns: c.pronouns,
-            glossaryNote: c.notes || undefined,
-        })),
+        ...(knownAuthor ? { knownAuthor } : {}),
+        ...(accepted.length ? { acceptedNotes: accepted } : {}),
     };
 
     const system = prompts.passport.system(targetLang);
     const user = prompts.passport.user(bookText, evidence);
     const tokens = {
         book: chunkTokens(chunks),
-        evidence: countTokens(JSON.stringify(evidence, null, 1)),
+        evidence: Object.keys(evidence).length ? countTokens(JSON.stringify(evidence, null, 1)) : 0,
         instructions: countTokens(system),
     };
     tokens.total = tokens.book + tokens.evidence + tokens.instructions;
 
     return {
-        system, user, tokens, person, candidates, knownAuthor,
+        system, user, tokens, knownAuthor, evidence,
         budget: largeBookTokens(),
         // Over the source text: the quoted point-of-view boundaries are located in
         // it, and an answer made from a different version would place them wrongly.
         fingerprint: fingerprint(bookText),
         warnings: [],
     };
-}
-
-/** The glossary as a plain array, or empty when there is none to read. */
-function readGlossary(state) {
-    const path = state.getGlossaryPath();
-    if (!fs.existsSync(path)) return [];
-    try {
-        const glossary = JSON.parse(fs.readFileSync(path, 'utf-8'));
-        return Array.isArray(glossary) ? glossary : [];
-    } catch (e) {
-        console.warn(`[Passport] Could not read the glossary: ${e.message}`);
-        return [];
-    }
 }
 
 export async function runPassportStage(state) {
@@ -176,8 +151,6 @@ export async function runPassportStage(state) {
     }
 
     const chunks = state.getChunks();
-    const bookText = chunks.map(c => c.original).join('\n');
-    const prompts = getPrompts(config.translation.promptLang);
     console.log(`[Passport] Book: ${chunks.length} chunks, ~${built.tokens.total.toLocaleString('en-US')} tokens.`);
     if (built.tokens.total > largeBookTokens()) {
         console.warn(`[Passport] WARNING: this is a large prompt. Free tiers cap INPUT tokens per minute ` +
@@ -186,11 +159,6 @@ export async function runPassportStage(state) {
             `The passport page can hand you this prompt to run in a web console instead.`);
     }
 
-    // --- an unknown language is learned once, before anything is measured ---
-    // Without a profile the measuring layer is blind (and, before it learned to
-    // admit that, actively wrong: Polish read as first person because "i" means
-    // "and"). The profile belongs to the language, not the book, so it is stored
-    // in a shared file and this call happens once per language ever.
     let client, conf, provider;
     try {
         ({ conf, provider } = llmManager.getBookSettings());
@@ -200,11 +168,19 @@ export async function runPassportStage(state) {
         process.exitCode = 1;
         return;
     }
+
+    // --- an unknown language is learned once ---
+    // The passport no longer counts anything, but the glossary editor still
+    // guesses a missing gender from pronouns (tools/glossary_hygiene.js), and
+    // without a profile that guess is blind. The profile belongs to the
+    // language, not the book: it is stored in a shared file, and this call
+    // happens once per language ever.
+    const bookText = chunks.map(c => c.original).join('\n');
     const detected = profileForText(bookText);
     if (!detected.lang) {
         console.log(`[Passport] Language not recognised (script: ${detected.script}) — asking ${conf.modelName} for its profile...`);
         try {
-            const proposed = await learnLanguageProfile(client, prompts, bookText);
+            const proposed = await learnLanguageProfile(client, getPrompts(config.translation.promptLang), bookText);
             const { ok, checks } = validateLanguageProfile(proposed, bookText);
             for (const c of checks) console.log(`[Passport]   ${c.ok ? '✓' : '✗'} ${c.name}: ${c.detail}`);
             if (ok) {
@@ -214,17 +190,14 @@ export async function runPassportStage(state) {
                 console.log(`[Passport] Learned "${proposed.languageName}" (${lang}) and saved it — every check passed.`);
             } else {
                 console.warn(`[Passport] The proposed profile failed validation and was NOT saved. ` +
-                    `Language-dependent measurements stay unavailable for this book.`);
+                    `Language-dependent measurements stay unavailable for this language.`);
             }
         } catch (e) {
             console.warn(`[Passport] Could not learn the language profile: ${e.message}`);
         }
     }
 
-    console.log(`[Passport] Narrative person by pronoun counts: ${built.person.person || 'unclear'} ` +
-        `(${Math.round(built.person.share * 100)}% of counted pronouns).`);
-    console.log(`[Passport] ${built.candidates.length} character candidate(s) prepared as evidence.`);
-    if (built.knownAuthor) console.log(`[Passport] Book metadata names the author as "${built.knownAuthor}" — passing it as evidence.`);
+    if (built.knownAuthor) console.log(`[Passport] Book metadata names the author as "${built.knownAuthor}" — passing it on.`);
 
     console.log(`[Passport] Asking ${conf.modelName} for the point-of-view cast and dossiers...`);
 
@@ -266,11 +239,7 @@ export async function runPassportStage(state) {
 export function applyPassportAnswer(state, answer, meta) {
     let chunks = state.getChunks();
     const bookText = chunks.map(c => c.original).join('\n');
-    const glossary = readGlossary(state);
     const targetLang = state.data.metadata?.targetLanguage || config.translation.targetLanguage;
-    const prompts = getPrompts(config.translation.promptLang);
-    const person = detectNarrativePerson(bookText);
-    const candidates = characterCandidates(bookText, glossary, 25);
     const knownAuthor = String(state.data.metadata?.book?.author || '').trim() || undefined;
     const conf = { modelName: meta.model || null };
 
@@ -393,7 +362,7 @@ export function applyPassportAnswer(state, answer, meta) {
 
     const address = normalizeAddressForm(answer?.narration?.addressForm);
     passport.narration = {
-        person: normalizePerson(answer?.narration?.person) || person.person,
+        person: normalizePerson(answer?.narration?.person),
         tense: normalizeTense(answer?.narration?.tense),
         addressForm: address.form,
         // Whatever the model wanted to say beyond the bare form, plus its
@@ -404,17 +373,11 @@ export function applyPassportAnswer(state, answer, meta) {
     const cast = Array.isArray(answer?.povCharacters) ? answer.povCharacters : [];
     passport.characters = cast
         .filter(c => c && c.name)
-        .map(c => {
-            const measured = candidates.find(x => x.name.toLowerCase() === String(c.name).toLowerCase());
-            return {
-                name: String(c.name).trim(),
-                // Pronoun evidence only fills a gap; it never overrides the model,
-                // which has read the whole book and can see titled and place names
-                // for what they are.
-                gender: normalizeGender(c.gender) || measured?.gender || null,
-                dossier: String(c.dossier || '').trim(),
-            };
-        });
+        .map(c => ({
+            name: String(c.name).trim(),
+            gender: normalizeGender(c.gender) || null,
+            dossier: String(c.dossier || '').trim(),
+        }));
 
     const castNames = passport.characters.map(c => c.name);
 

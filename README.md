@@ -211,9 +211,9 @@ are in `docs/`.
 The target language is set when a project is created and is passed to the model
 as a string, so any language the model knows will do.
 
-The calculations made without a model depend on the source language. They count
-pronouns to determine the narrative person and gender, and they find direct
-speech. Built-in tables cover English, Russian, Ukrainian, Polish, German,
+The calculations made without a model depend on the source language: the
+glossary editor guesses a character's missing gender by counting the pronouns
+after their name. Built-in tables cover English, Russian, Ukrainian, Polish, German,
 French, Spanish, Italian and Portuguese. For other languages the program asks
 the model for a table and accepts it only if the text bears it out: for example,
 words named as frequent must actually be frequent. Accepted tables are stored in

@@ -250,3 +250,63 @@ test('from the earlier book of a series only translation and gender are taken, a
     assert.deepEqual(person.item.fix, { translation: 'Эверетт Стон', gender: 'm' });
     assert.deepEqual(person.dropped, ['notes']);
 });
+
+test('a glossary made over the whole book keeps one word with its forms, and only what recurs', async () => {
+    const { prepGlossary, answerEntries } = await import('../src_v4/core/glossary_prep.js');
+    const chunks = [
+        { original: 'Myrton Grunwald wszedł. Myrtona nie było. Liga milczała.' },
+        { original: 'Myrton spojrzał na stazę. Ligi nie ma.' },
+        { original: 'Staza trzyma. Tip raz jeden. Hub przyszedł.' },
+    ];
+    const answers = {
+        names: { entries: [
+            { original: 'Myrton Grunwald', translation: 'Миртон Грюнвальд', gender: 'male', notes: 'капитан',
+                forms: { Myrtona: 'Миртон', Myrton: 'Миртон', Myrtonowi: 'Миртон' } },
+            { original: 'Liga', translation: 'Лига', forms: { Ligi: 'Лига' } },
+            { original: 'Tip', translation: 'Тип', gender: 'm' },             // one chunk only
+            { original: 'Nobody', translation: 'Никто' },                      // not in the text
+            { original: 'Grunwald', translation: 'Грюнвальд', forms: { Myrton: 'Миртон' } },
+        ] },
+        terms: [
+            { original: 'staza', translation: 'стазис', notes: 'поле', forms: ['stazę'] },
+            { original: 'liga', translation: 'лига' },                         // a name already
+        ],
+    };
+    const { glossary, report } = prepGlossary(answers, chunks);
+    const by = Object.fromEntries(glossary.map(t => [t.original, t]));
+
+    assert.deepEqual(by['Myrton Grunwald'], { original: 'Myrton Grunwald', translation: 'Миртон Грюнвальд', type: 'name', gender: 'm', notes: 'капитан' });
+    assert.deepEqual(by.Myrtona, { original: 'Myrtona', translation: 'Миртон', type: 'name', gender: 'm', notes: '= Myrton Grunwald' });
+    assert.equal(by.Ligi.notes, '= Liga');
+    assert.deepEqual(by['stazę'], { original: 'stazę', translation: 'стазис', type: 'term', notes: 'поле' });
+    assert.equal(by.Tip, undefined);
+    assert.deepEqual(report.single, ['Tip', 'Grunwald']);
+    assert.deepEqual(report.notFound, ['Nobody']);
+    assert.deepEqual(report.missingForms, ['Myrtonowi (Myrton Grunwald)']);
+    // A form claimed by an earlier name is not given to a later one; the later
+    // one keeps what is left, if that still recurs.
+    assert.ok(report.taken.includes('Myrton (Grunwald)'));
+    assert.equal(by.Grunwald, undefined, 'found in one chunk only once its claimed form is gone');
+    // A term spelt like a name collides with it: the matcher ignores a term's case.
+    assert.ok(report.taken.includes('liga (liga)'));
+    assert.equal(report.names, 2);
+    assert.equal(report.terms, 1);
+
+    assert.deepEqual(answerEntries({ entries: [{ original: ' A ', translation: '' }, { original: 'B', translation: 'Б', forms: ['B'] }] }),
+        [{ original: 'B', translation: 'Б', gender: undefined, notes: undefined, forms: [], quote: undefined }]);
+});
+
+test('a translation taken from the earlier book is confirmed by its quote there', async () => {
+    const { prepGlossary } = await import('../src_v4/core/glossary_prep.js');
+    const chunks = [{ original: 'Gatlark leci.' }, { original: 'Gatlark stoi.' }];
+    const reference = 'Корабль «Гатларк» шёл к Бездне на полной тяге.';
+    const answers = {
+        names: [
+            { original: 'Gatlark', translation: 'Гатларк', quote: 'Корабль «Гатларк» шёл к Бездне' },
+        ],
+        terms: [],
+    };
+    assert.equal(prepGlossary(answers, chunks, { reference }).report.confirmed, 1);
+    answers.names[0].quote = 'Корабль «Гатларк» летел к Бездне';
+    assert.deepEqual(prepGlossary(answers, chunks, { reference }).report.unconfirmed, ['Gatlark']);
+});
