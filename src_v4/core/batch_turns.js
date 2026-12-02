@@ -113,9 +113,11 @@ function renderReason(reason, words) {
  * @param {number} [p.from]      start new work at this chunk (1-based)
  * @param {boolean} [p.newChat]  open a new chat whatever the estimate
  * @param {(n: number) => string} [p.answerFile]  ask for the answer as this file
+ * @param {string} [p.decisions]  the summary of decisions the last chat wrote,
+ *   for the head of a new one
  * @returns {{turn: object, text: string, session: object}|null}
  */
-export function buildTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, from, newChat = false, answerFile }) {
+export function buildTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, from, newChat = false, answerFile, decisions }) {
     const words = prompts.batch;
     const redo = session.redo.filter(r => chunks[r.id - 1] && !chunks[r.id - 1].translation).slice(0, settings.size);
     const cursor = from ? from - 1 : session.cursor;
@@ -143,7 +145,7 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
     const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
     const opensChat = opensNewChat({ session, settings, newChat, text: body + ask, sourceTokens });
     const head = opensChat
-        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, upTo: Math.min(...ids) - 1 }) : '';
+        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: Math.min(...ids) - 1 }) : '';
     return recordTurn({
         session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
         turn: { redo: redo.map(r => r.id), ...(fileName ? { answerFile: fileName } : {}) },
@@ -152,14 +154,16 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
 }
 
 /**
- * What a new chat opens with: the instructions, the book's style, and the book
- * translated so far, original then translation, chunk by chunk — the old
- * chat's history without its reasoning and the per-chunk hints. As much as fits
- * the budget, the latest first, ending at `upTo`; a longer book loses its
- * beginning here until a summary can stand in for it. Chunks in `skip` are the
- * turn's own and come in its body instead.
+ * What a new chat opens with: the instructions, the book's style, the decisions
+ * the last chat summed up, and the book translated so far, original then
+ * translation, chunk by chunk — the old chat's history without its reasoning
+ * and the per-chunk hints. As much as fits the budget, the latest first, ending
+ * at `upTo`; what falls off the beginning is what the decisions stand in for.
+ * On Halting State the new chat drifted from the old one's address and terms,
+ * which lived in turns no longer there. Chunks in `skip` are the turn's own and
+ * come in its body instead.
  */
-function chatHead({ chunks, passport, promptLang, words, targetLang, settings, upTo, skip = new Set() }) {
+function chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo, skip = new Set() }) {
     const bookStyle = buildBookStyle(passport, promptLang);
     const seed = [];
     let budget = settings.seedTokens;
@@ -173,7 +177,9 @@ function chatHead({ chunks, passport, promptLang, words, targetLang, settings, u
     }
     const previous = seed.map(id => `<chunk id="${id}">\n<txt>${chunks[id - 1].original}</txt>\n`
         + `<translate>${chunks[id - 1].translation}</translate>\n</chunk>`).join('\n\n');
-    return [words.system(targetLang), bookStyle && words.bookStyle(bookStyle), previous && words.previous(previous)]
+    const summary = String(decisions || '').trim();
+    return [words.system(targetLang), bookStyle && words.bookStyle(bookStyle), summary && words.decisions(summary),
+        previous && words.previous(previous)]
         .filter(Boolean).join('\n\n') + '\n\n';
 }
 
@@ -220,7 +226,7 @@ const queued = chunk => (chunk?.advice || []).filter(a => String(a?.advice || ''
  *
  * Returns null when no chunk has advice queued.
  */
-export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, newChat = false, answerFile }) {
+export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, newChat = false, answerFile, decisions }) {
     const words = prompts.batch;
     const waiting = chunks.map((_, i) => i + 1).filter(id => chunks[id - 1].translation && queued(chunks[id - 1]).length);
     if (!waiting.length) return null;
@@ -257,7 +263,7 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
     const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
     const opensChat = opensNewChat({ session, settings, newChat, text: body + ask, sourceTokens });
     const head = opensChat
-        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, upTo: Math.max(...ids), skip: new Set(ids) }) : '';
+        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: Math.max(...ids), skip: new Set(ids) }) : '';
     return recordTurn({
         session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
         turn: { kind: 'fix', redo: redo.map(r => r.id), fixes, ...(fileName ? { answerFile: fileName } : {}) },

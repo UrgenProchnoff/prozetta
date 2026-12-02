@@ -20,6 +20,14 @@
  *       wrote, taken from the downloads folder — check it and write the
  *       accepted chunks into the project. Refused chunks go into the next turn.
  *
+ *   node src_v4/tools/batch.js summary <project>
+ *       Build a request for the current chat to sum up the decisions it has
+ *       taken — names and words outside the hints, address, voices, recurring
+ *       phrases — into batch/summary_prompt_N.txt, for when the chat nears its
+ *       limit (~900k). The answer, saved as batch/summary_N.txt, closes chat N:
+ *       the next turn opens a new chat with the summary at its head, and every
+ *       later new chat takes the latest summary there is.
+ *
  *   node src_v4/tools/batch.js status <project> [--chat-tokens N]
  *
  * --chat-tokens N, on import or status: the chat's size as the console shows
@@ -64,10 +72,11 @@ function die(message) {
     process.exit(1);
 }
 
-if (!['next', 'fix', 'import', 'status'].includes(command) || !prefix) {
+if (!['next', 'fix', 'import', 'summary', 'status'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/batch.js next   <project> [--size N] [--from N] [--new-chat] [--file] [--force]\n' +
         '       node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat] [--file] [--force]\n' +
         '       node src_v4/tools/batch.js import <project> [answer files...] [--turn N] [--chat-tokens N]\n' +
+        '       node src_v4/tools/batch.js summary <project>\n' +
         '       node src_v4/tools/batch.js status <project> [--chat-tokens N]');
 }
 
@@ -84,6 +93,17 @@ function downloadDirs() {
     const home = os.homedir();
     return [process.env.XDG_DOWNLOAD_DIR, path.join(home, 'Downloads'), path.join(home, 'Загрузки')]
         .filter((d, i, all) => d && all.indexOf(d) === i && fs.existsSync(d));
+}
+// A chat's summary of its decisions, saved by hand: batch/summary_N.txt for chat N.
+const summaryFile = n => path.join(paths.batchDir, `summary_${n}.txt`);
+const readSummary = n => (fs.existsSync(summaryFile(n)) ? fs.readFileSync(summaryFile(n), 'utf-8').trim() : '');
+/** The latest summary written by chat `upTo` or an earlier one: each carries the one before it over. */
+function latestSummary(upTo) {
+    for (let n = upTo; n >= 1; n--) {
+        const text = readSummary(n);
+        if (text) return { n, text };
+    }
+    return null;
 }
 const readSession = () => (fs.existsSync(paths.batch) ? JSON.parse(fs.readFileSync(paths.batch, 'utf-8')) : emptySession());
 const writeSession = s => writeFileAtomic(paths.batch, JSON.stringify(s, null, 2));
@@ -118,9 +138,22 @@ if (command === 'status') {
     console.log(`Chunks translated: ${done} of ${chunks.length}.`);
     console.log(`Turns: ${session.turns.length}; ${chatLine()}.`);
     if (last) console.log(`Last turn ${last.n}: chunks ${compressRange(last.chunks)}, ${last.importedAt ? 'imported' : 'waiting for its answer'}.`);
+    if (session.epoch && readSummary(session.epoch)) console.log(`Chat ${session.epoch} has written its summary: the next turn opens a new chat.`);
     if (session.redo.length) console.log(`To ask for again: ${compressRange(session.redo.map(r => r.id))}.`);
     const waiting = queuedChunks();
     if (waiting.length) console.log(`Advice queued on ${waiting.length} chunk(s), for \`fix\`: ${compressRange(waiting)}.`);
+}
+
+if (command === 'summary') {
+    const last = session.turns.at(-1);
+    if (!session.epoch || !last) die('No chat yet: there is nothing to sum up.');
+    if (!last.importedAt) die(`Turn ${last.n} has no answer imported yet. Import it first: the summary is asked for after it.`);
+    const n = session.epoch;
+    fs.mkdirSync(paths.batchDir, { recursive: true });
+    const file = path.join(paths.batchDir, `summary_prompt_${n}.txt`);
+    fs.writeFileSync(file, getPrompts(config.translation.promptLang).batch.summary());
+    console.log(`>>> Paste ${file} into the SAME chat (chat ${n}, ${chatLine()}).`);
+    console.log(`Save the answer as ${summaryFile(n)}: the next turn then opens a new chat with it.`);
 }
 
 if (command === 'next' || command === 'fix') {
@@ -140,13 +173,18 @@ if (command === 'next' || command === 'fix') {
     const passport = loadPassport(paths.passport);
     if (!isEmptyPassport(passport)) passport.notes = placeNotes(passport.notes, chunks);
 
+    // A chat that has written its summary is done with: the next turn opens a
+    // new chat. Every new chat takes the latest summary there is.
+    const closed = Boolean(readSummary(session.epoch));
+    const summary = latestSummary(session.epoch);
     const input = {
         chunks, glossary, passport, promptLang,
         prompts: getPrompts(promptLang),
         targetLang: state.data.metadata?.targetLanguage || config.translation.targetLanguage,
         session, settings,
-        newChat: flag('new-chat'),
+        newChat: flag('new-chat') || closed,
         answerFile: toFile ? answerFileName : undefined,
+        decisions: summary?.text,
     };
     const built = command === 'fix'
         ? buildFixTurn(input)
@@ -169,6 +207,11 @@ if (command === 'next' || command === 'fix') {
         if (left.length) console.log(`Advice waits on ${left.length} more chunk(s) for the next fix turn: ${compressRange(left)}.`);
     }
     session = built.session;
+    if (turn.newChat && closed) console.log(`Chat ${turn.epoch - 1} wrote its summary: it is closed.`);
+    if (turn.newChat && turn.epoch > 1) {
+        console.log(summary ? `The new chat opens with the summary of chat ${summary.n}.`
+            : 'No summary of decisions to open the new chat with (see `summary`).');
+    }
     console.log(turn.newChat
         ? `>>> Open a NEW chat (chat ${turn.epoch}) and paste ${file}`
         : `>>> Paste ${file} into the same chat (${chatLine()}).`);

@@ -121,6 +121,22 @@ test('a new chat is seeded with the book so far, original then translation, late
     assert.deepEqual(kept, [3, 4]);
 });
 
+test('a new chat opens with the last chat\'s summary of decisions, before the book so far; a continued chat does not repeat it', () => {
+    const chunks = book(6).map((c, i) => (i < 3 ? { ...c, translation: `   Перевод ${i + 1}`, translationTokens: 10 } : c));
+    const decisions = '- Мама Кость: Маделла, к экипажу на «ты»';
+    const session = { ...emptySession(), epoch: 1, cursor: 3, turns: [{ n: 1, epoch: 1, chunks: [1, 2, 3], importedAt: 'x' }] };
+    const opened = turnOf(chunks, session, { newChat: true, decisions });
+    assert.equal(opened.turn.epoch, 2);
+    assert.match(opened.text, /<\/book_style>|Перевод идёт пачками/);
+    assert.match(opened.text, /<decisions>\n- Мама Кость: Маделла, к экипажу на «ты»\n<\/decisions>\n\n<previous>/);
+
+    const continued = turnOf(chunks, session, { decisions });
+    assert.equal(continued.turn.newChat, false);
+    assert.doesNotMatch(continued.text, /<decisions>\n/);
+    // No summary, no empty block.
+    assert.doesNotMatch(turnOf(chunks, session, { newChat: true, decisions: '  ' }).text, /<decisions>\n/);
+});
+
 test('the answer may be asked for as a file, and what the model says it fixed goes into the history', () => {
     const chunks = book(2);
     const t1 = turnOf(chunks, emptySession(), { answerFile: n => `book_answer_00${n}.txt` });

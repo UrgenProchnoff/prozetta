@@ -668,6 +668,7 @@ ${withOriginal ? `
 Перевод идёт пачками, в этом чате, по порядку книги.
 <book_style> в начале чата — та часть <style>, что общая для всей книги, с досье персонажей: она действует для каждого фрагмента.
 Каждое сообщение — несколько фрагментов <chunk id="N">, у каждого свои <ctx>, <txt> и, если есть, <style> — то, что относится только к этому фрагменту. Правила выше относятся к каждому фрагменту по отдельности.
+<decisions>, если есть, — решения, принятые в предыдущих чатах этого перевода: держись их.
 <previous>, если есть, — уже переведённый предыдущий текст книги: заново его не переводи.
 Всё, что уже переведено — в <previous> и в этом чате, — предыдущий текст книги: держи с ним единообразие имён, терминов, обращений и голосов персонажей.
 Переводи КАЖДЫЙ фрагмент сообщения полностью, ничего не сокращая и не пересказывая, в том порядке, в каком они даны.
@@ -677,6 +678,16 @@ ${withOriginal ? `
 <comment id="N">Что исправлено</comment>`,
         bookStyle: (text) => `<book_style>\n${text}\n</book_style>`,
         previous: (body) => `<previous>\n${body}\n</previous>`,
+        decisions: (text) => `<decisions>\n${text}\n</decisions>`,
+        summary: () => `Этот чат подходит к пределу: перевод продолжится в новом чате. Там будут начало инструкций, стиль книги и последние переведённые фрагменты, но не этот разговор. Новых фрагментов сейчас не переводи.
+
+Запиши решения, которые ты принял в этом переводе и которые нужно сохранить дальше:
+- как переведены имена, названия и придуманные слова, которых нет в подсказках <ctx> или которые ты перевёл не так, как там сказано;
+- кто к кому как обращается (ты/вы, по имени, по званию, прозвища) и где это менялось;
+- как говорят заметные персонажи: манера, словечки, ругательства;
+- повторяющиеся обороты и формулы, которые должны звучать одинаково;
+- прочее, что ты решил по ходу и что легко потерять.
+Если в начале этого чата были <decisions>, перенеси из них всё, что ещё действует. Пиши кратко, списком, примеры — как в переводе. Сюжет не пересказывай. Ответ — только сводка.`,
         redo: (items) => `Твой прошлый перевод этих фрагментов не принят, переведи их заново: ${items.join('; ')}.`,
         ask: (range) => `Переведи фрагменты ${range}.`,
         fix: (range) => `Теперь не новый текст, а правка уже переведённого. В каждом <chunk> — оригинал <txt>, перевод <translate>, как он есть сейчас, и замечания редактора к нему <advice>.
@@ -1329,6 +1340,7 @@ Final answer in the format:
 The translation goes in batches, in this chat, in book order.
 <book_style> at the start of the chat is the part of <style> shared by the whole book, with the characters' dossiers: it applies to every fragment.
 Each message holds several fragments <chunk id="N">, each with its own <ctx>, <txt> and, when present, <style> — what applies to that fragment only. The rules above apply to each fragment separately.
+<decisions>, when present, are decisions taken in earlier chats of this translation: keep to them.
 <previous>, when present, is preceding text of the book that is already translated: do not translate it again.
 Everything already translated — in <previous> and in this chat — is the preceding text of the book: keep names, terms, forms of address and character voices consistent with it.
 Translate EVERY fragment of the message in full, without shortening or summarizing, in the order given.
@@ -1338,6 +1350,16 @@ Answer with the final translations, one per fragment, and, if rereading found so
 <comment id="N">What was fixed</comment>`,
         bookStyle: (text) => `<book_style>\n${text}\n</book_style>`,
         previous: (body) => `<previous>\n${body}\n</previous>`,
+        decisions: (text) => `<decisions>\n${text}\n</decisions>`,
+        summary: () => `This chat is nearing its limit: the translation will go on in a new chat. That chat will have the instructions, the book's style and the latest translated fragments, but not this conversation. Do not translate new fragments now.
+
+Write down the decisions you have taken in this translation that must be kept from here on:
+- how names, titles and invented words were translated that are not in the <ctx> hints, or that you translated otherwise than the hints say;
+- who addresses whom how (formal or informal, by name, by rank, nicknames) and where that changed;
+- how the notable characters speak: manner, pet words, swearing;
+- recurring phrases and formulas that must sound the same;
+- anything else you decided along the way that is easy to lose.
+If this chat began with <decisions>, carry over from them everything still in force. Be brief, as a list, with examples as in the translation. Do not retell the plot. Answer with the summary only.`,
         redo: (items) => `Your earlier translation of these fragments was not accepted; translate them again: ${items.join('; ')}.`,
         ask: (range) => `Translate fragments ${range}.`,
         fix: (range) => `This time it is not new text but a correction of what is translated. Each <chunk> holds the original <txt>, the translation <translate> as it is now, and an editor's remarks on it <advice>.
