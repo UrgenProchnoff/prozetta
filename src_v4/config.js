@@ -115,8 +115,8 @@ const defaults = {
         // and apiKey below, so a rented large-context server can be pointed at
         // without disturbing the model that does the chunk-by-chunk work.
         // 'agy' runs these calls through the agy CLI on its subscription
-        // (block agy below): no address, no key, and modelName is an agy model
-        // such as gemini-4-neon-high. Google does not support wrapping agy on
+        // (block agy below): no address, no key, and the model is agy.model —
+        // modelName here stays the API's. Google does not support wrapping agy on
         // consumer plans: use at your own risk.
         provider: 'google',
         // Only for provider 'openai'; empty on the others means "inherit".

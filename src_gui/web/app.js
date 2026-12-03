@@ -4988,10 +4988,7 @@ async function renderSettings() {
             // arrives only when a book pass is run, long after the mistake.
             const opts = BOOK_PROVIDERS.map(v =>
                 `<option value="${esc(v)}" ${f.value === v ? 'selected' : ''}>${esc(providerName(v))}</option>`).join('');
-            // agy is a subscription Google does not support wrapping, and the
-            // place to say so is where it is chosen, not a page nobody opens.
-            input = `<select id="${id}" data-type="string" data-orig="${esc(f.value)}">${opts}</select>${hint}
-                <div class="cfg-hint cfg-agy-note" hidden>${esc(t('cfg.agyNote'))}</div>`;
+            input = `<select id="${id}" data-type="string" data-orig="${esc(f.value)}">${opts}</select>${hint}`;
         } else if (groupId === 'book_model' && f.key === 'thinkingLevel') {
             const opts = ['', 'low', 'medium', 'high'].map(v =>
                 `<option value="${v}" ${(f.value || '') === v ? 'selected' : ''}>${esc(t('cfg.thinking.' + (v || 'default')))}</option>`).join('');
@@ -5112,6 +5109,27 @@ async function renderSettings() {
             ${presetsHtml(g)}
             ${g.fields.map(f => fieldHtml(g.id, f)).join('')}
             ${modelsPickerHtml(g)}
+            ${isBook ? agyPanelHtml() : ''}
+        </div>`;
+    }
+
+    // With agy the large model's card is a different card. There is no address,
+    // key, temperature, timeout or rate to set — agy is signed in on its own and
+    // keeps its own pace — so those rows go, and what is left is the choice of
+    // model from agy's own list and how much of the subscription remains. The
+    // rows are hidden rather than dropped: switching back brings them as they were.
+    function agyPanelHtml() {
+        return `<div class="cfg-agy-panel" hidden>
+            <div class="cfg-field">
+                <label for="cfg-agy-model"><span class="cfg-name">${esc(t('cfg.label.modelName'))}</span><span class="cfg-key">agy.model</span></label>
+                <div class="cfg-input">
+                    <select id="cfg-agy-model" data-orig="${esc(data.agy?.model || '')}"><option value="${esc(data.agy?.model || '')}">${esc(data.agy?.model || '—')}</option></select>
+                    <button class="btn" type="button" id="cfg-agy-refresh">${esc(t('cfg.agyRefresh'))}</button>
+                </div>
+                <div class="cfg-desc">${esc(t('cfg.agyModelDesc'))}</div>
+            </div>
+            <div class="cfg-agy-quota" id="cfg-agy-quota"></div>
+            <div class="cfg-desc cfg-agy-note">${esc(t('cfg.agyNote'))}</div>
         </div>`;
     }
 
@@ -5191,7 +5209,7 @@ async function renderSettings() {
         const { gaps, gid } = readiness(provider);
         const model = groups.find(g => g.id === gid)?.fields.find(f => f.key === 'modelName')?.value || '—';
         const bookOn = bookField('enabled')?.value !== false;
-        const bookName = bookField('modelName')?.value || '—';
+        const bookName = (bookProvider === 'agy' ? `agy · ${data.agy?.model || '—'}` : bookField('modelName')?.value) || '—';
         const rows = [
             `<div class="rd-row"><span class="rd-mark ${gaps.length ? 'bad' : 'ok'}">${gaps.length ? '✗' : '✓'}</span>
                 ${esc(t('settings.rdTranslator', { where: providerLabel(provider), model }))}</div>`,
@@ -5324,13 +5342,72 @@ async function renderSettings() {
             const note = field.querySelector('.cfg-inherit-note');
             if (note) note.textContent = own ? '' : agy ? t('cfg.agyNoConnection') : t('settings.inherited', { from: providerName(bookProvider) });
         }
-        document.querySelectorAll('.cfg-agy-note').forEach(n => { n.hidden = !agy; });
-        // agy's reasoning level is part of the model's name; the field is not read.
-        const think = document.getElementById(fieldId('book_model', 'thinkingLevel'))?.closest('.cfg-field');
-        think?.classList.toggle('cfg-inherited', agy);
-        const model = document.getElementById(fieldId('book_model', 'modelName'));
-        if (model) model.placeholder = agy ? 'gemini-4-neon-high' : '';
+        // With agy only the switch and the provider stay; the panel says the rest.
+        for (const f of bookGroups[0]?.fields || []) {
+            const row = document.getElementById(fieldId('book_model', f.key))?.closest('.cfg-field');
+            if (row) row.hidden = agy && !['enabled', 'provider'].includes(f.key);
+        }
+        const panel = app.querySelector('.cfg-agy-panel');
+        if (panel) panel.hidden = !agy;
+        if (agy) loadAgyPanel();
     }
+
+    let agyLoaded = false;
+    let agyStatus = null;
+
+    /** agy's models and quota, asked once per visit (both are free to ask). */
+    async function loadAgyPanel(fresh = false) {
+        if (agyLoaded && !fresh) return;
+        agyLoaded = true;
+        const sel = document.getElementById('cfg-agy-model');
+        const quotaEl = document.getElementById('cfg-agy-quota');
+        if (!sel || !quotaEl) return;
+        quotaEl.textContent = t('cfg.agyChecking');
+        let models;
+        try {
+            [models, agyStatus] = await Promise.all([
+                api(fresh ? '/api/agy/models?fresh=1' : '/api/agy/models'),
+                api(fresh ? '/api/agy?fresh=1' : '/api/agy'),
+            ]);
+        } catch (e) {
+            quotaEl.textContent = t('common.error', { msg: e.message });
+            return;
+        }
+        if (!models.installed || !agyStatus.installed) {
+            quotaEl.innerHTML = `<span class="cfg-agy-low">${esc(t('cfg.agyMissing'))}</span>`;
+            return;
+        }
+        const current = sel.value || sel.dataset.orig;
+        const ids = models.models.map(m => m.id);
+        // A saved model agy no longer offers stays listed, marked, rather than
+        // being swapped for another behind the person's back.
+        const list = ids.includes(current) || !current ? models.models : [{ id: current, name: t('cfg.agyGone') }, ...models.models];
+        sel.innerHTML = list.map(m => `<option value="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.name)} — ${esc(m.id)}</option>`).join('');
+        if (!current && ids.length) sel.value = models.default && ids.includes(models.default) ? models.default : ids[0];
+        drawAgyQuota();
+    }
+
+    /** What is left of the subscription, for the family of the model chosen. */
+    function drawAgyQuota() {
+        const quotaEl = document.getElementById('cfg-agy-quota');
+        const model = document.getElementById('cfg-agy-model')?.value || '';
+        if (!quotaEl || !agyStatus?.installed) return;
+        const mine = /claude|gpt/i.test(model) ? /claude|gpt/i : /gemini/i;
+        const rows = (agyStatus.quota || []).filter(q => mine.test(q.group)).map(q => {
+            const which = /week/i.test(q.limit) ? t('chat.quotaWeek') : /five|5/i.test(q.limit) ? t('chat.quota5h') : q.limit;
+            return `<div class="cfg-agy-q ${q.remaining < 20 ? 'cfg-agy-low' : ''}">
+                <span class="cfg-agy-q-name">${esc(which)}</span>
+                <span class="cfg-agy-bar"><span style="width:${Math.max(0, Math.min(100, q.remaining))}%"></span></span>
+                <span>${q.remaining}%</span>
+                ${q.resetsAt ? `<span class="cfg-hint">${esc(t('chat.quotaResets', { at: fmtDate(q.resetsAt) }))}</span>` : ''}
+            </div>`;
+        }).join('');
+        const group = (agyStatus.quota || []).find(q => mine.test(q.group))?.group || '';
+        quotaEl.innerHTML = `<div class="cfg-name">${esc(t('cfg.agyQuota', { group, version: agyStatus.version || '' }))}</div>${rows}`;
+    }
+
+    document.getElementById('cfg-agy-model')?.addEventListener('change', drawAgyQuota);
+    document.getElementById('cfg-agy-refresh')?.addEventListener('click', () => loadAgyPanel(true));
     updateBookOwnFields();
 
     // The pipeline is shown as several cards but stored as one block, so a card
@@ -5358,6 +5435,8 @@ async function renderSettings() {
         }
         const chosen = document.getElementById('cfg-active-provider')?.value ?? pickedProvider;
         if (chosen && chosen !== activeProvider) payload.activeProvider = chosen;
+        const agyModel = document.getElementById('cfg-agy-model');
+        if (agyModel?.value && agyModel.value !== agyModel.dataset.orig) payload.agy = { model: agyModel.value };
         return payload;
     }
 
@@ -5463,7 +5542,10 @@ async function renderSettings() {
             try {
                 const r = await api('/api/config/test', {
                     method: 'POST',
-                    body: { group: groupId, provider: btn.dataset.provider, values: collectGroupValues(groupId) },
+                    body: {
+                        group: groupId, provider: btn.dataset.provider, values: collectGroupValues(groupId),
+                        agyModel: groupId === 'book_model' ? document.getElementById('cfg-agy-model')?.value || undefined : undefined,
+                    },
                 });
                 if (r.ok) {
                     resultEl.classList.add('ok');

@@ -1510,3 +1510,14 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
     .chat-row label { flex-wrap: wrap; }
     .chat-agy input { width: 100% !important; }
 }
+
+/* --- The large model's card with agy --- */
+.cfg-field[hidden], .cfg-agy-panel[hidden] { display: none !important; }
+.cfg-agy-panel { display: flex; flex-direction: column; gap: 10px; }
+.cfg-agy-quota { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.cfg-agy-q { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cfg-agy-q-name { min-width: 70px; color: var(--muted); }
+.cfg-agy-bar { width: 160px; height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; display: inline-block; }
+.cfg-agy-bar > span { display: block; height: 100%; background: var(--green); }
+.cfg-agy-low { color: var(--yellow); }
+.cfg-agy-low .cfg-agy-bar > span { background: var(--yellow); }

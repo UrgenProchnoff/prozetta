@@ -360,3 +360,23 @@ app.get('/api/agy', async (req, res) => {
         res.status(500).json({ error: e.message });
     }
 });
+
+let modelsCache = null;
+
+/**
+ * The models agy offers this account, as `agy models` lists them: an id and a
+ * name, "gemini-4-neon-high<TAB>Gemini 4 Neon (High)". Free to ask; kept ten
+ * minutes, the list changes with agy's releases, not by the hour.
+ */
+app.get('/api/agy/models', async (req, res) => {
+    if (req.query.fresh !== '1' && modelsCache && Date.now() - modelsCache.at < 600000) return res.json(modelsCache.data);
+    const bin = config.agy?.bin || 'agy';
+    execFile(bin, ['models'], { timeout: 60000, cwd: ROOT }, (error, stdout) => {
+        if (error) return res.json({ installed: error.code !== 'ENOENT', models: [], error: error.code === 'ENOENT' ? null : error.message });
+        const models = String(stdout).split('\n').map(l => l.split('\t')).filter(c => c.length >= 2 && /^[\w.:-]+$/.test(c[0].trim()))
+            .map(c => ({ id: c[0].trim(), name: c[1].trim() }));
+        const data = { installed: true, models, default: config.agy?.model || null };
+        modelsCache = { at: Date.now(), data };
+        res.json(data);
+    });
+});

@@ -492,6 +492,7 @@ export function bookEffective(cfg, pending = {}) {
         if (key === 'provider' || key === 'enabled') continue;
         if (value !== undefined && value !== null && value !== '') effective[key] = value;
     }
+    if (provider === 'agy') effective.modelName = pending.agyModel || cfg.agy?.model || effective.modelName;
     return { effective, provider };
 }
 

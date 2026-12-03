@@ -391,9 +391,10 @@ export const BOOK_OWN_PROVIDER = 'openai';
 /**
  * The other provider that exists only inside book_model: the agy CLI, on its
  * subscription (core/agy_chat.js). It takes no address and no key — agy is
- * signed in on its own — and its model is book_model.modelName, an agy model
- * such as gemini-4-neon-high (`agy models`), whose suffix is the reasoning
- * level. Google does not support wrapping agy on consumer plans.
+ * signed in on its own — and its model is agy.model, an agy model such as
+ * gemini-4-neon-high (`agy models`), whose suffix is the reasoning level;
+ * book_model.modelName stays the API's. Google does not support wrapping agy
+ * on consumer plans.
  */
 export const BOOK_AGY_PROVIDER = 'agy';
 
@@ -587,6 +588,9 @@ class LLMClient {
             if (key === 'provider') continue;
             if (value !== undefined && value !== null && value !== '') conf[key] = value;
         }
+        // agy's model is agy.model, the one setting the chat route uses too,
+        // so choosing agy does not overwrite the model kept for the API.
+        if (provider === BOOK_AGY_PROVIDER) conf.modelName = config.agy?.model || conf.modelName;
         return { provider, conf };
     }
 
