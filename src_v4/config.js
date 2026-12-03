@@ -221,8 +221,10 @@ const defaults = {
         // smaller one. The estimate already counts the next turn, its answer
         // and its reasoning, so the margin left is only for the estimate's
         // error — smallest when the console's count is reported on import
-        // (--chat-tokens).
-        epochTokens: 950000,
+        // (--chat-tokens). Counted by our tokenizer, while Gemini counts the
+        // same text as about 1.15 times as many (measured through agy,
+        // 2026-12-03): 850k of ours is ~980k of Gemini's.
+        epochTokens: 850000,
         // A new chat opens with the book translated so far, chunk by chunk —
         // original, then translation — as much of it as fits in this many
         // tokens, latest first. Whatever the old chat had besides (reasoning,
@@ -263,8 +265,17 @@ const defaults = {
         // The largest whole-book call (passport, glossary review, translation
         // review) when book_model.provider is 'agy': its window less the
         // agent's own prompt and room for the answer, not a free tier's
-        // per-minute quota (pipeline.bookCallTokenBudget).
-        bookTokenBudget: 900000,
+        // per-minute quota (pipeline.bookCallTokenBudget). Every budget here is
+        // counted by our tokenizer; measured through agy (2026-12-03) Gemini
+        // counts the same text as ~1.15 times as many, so 800k of ours is
+        // ~920k of Gemini's.
+        bookTokenBudget: 800000,
+        // The same for a Claude (or GPT) model through agy, whose tokenizer
+        // counts a text as ~1.7 times ours: 192 KB of Polish sent as one
+        // message was 55k of ours and ~95k of Claude Sonnet 5.5's. 500k of ours
+        // is ~860k of Claude's; a ~490k context was measured to fit, the
+        // window's real ceiling in agy was not.
+        bookTokenBudgetClaude: 500000,
         inlineBytes: 150000,
         partBytes: 40000,
         partLines: 700,

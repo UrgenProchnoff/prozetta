@@ -24,7 +24,7 @@
  *       Build a request for the current chat to sum up the decisions it has
  *       taken — names and words outside the hints, address, voices, recurring
  *       phrases — into batch/summary_prompt_N.txt, for when the chat nears its
- *       limit (~900k). The answer, saved as batch/summary_N.txt, closes chat N:
+ *       limit (~850k). The answer, saved as batch/summary_N.txt, closes chat N:
  *       the next turn opens a new chat with the summary at its head, and every
  *       later new chat takes the latest summary there is.
  *

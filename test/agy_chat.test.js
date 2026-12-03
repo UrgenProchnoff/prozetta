@@ -175,3 +175,17 @@ test('agy as the large model: the same invoke as an API client, the messages sen
     assert.match(response.content, /^answer to system part\n\nuser part/);
     assert.deepEqual(extractUsage(response), { inputTokens: 100, outputTokens: 10, totalTokens: 110 });
 });
+
+test('a whole-book call through agy may be larger for Gemini than for a model that counts more tokens', async (t) => {
+    const config = (await import('../src_v4/config.js')).default;
+    const { bookCallBudget } = await import('../src_v4/core/llm_client.js');
+    const saved = { provider: config.book_model.provider, model: config.agy.model };
+    t.after(() => { config.book_model.provider = saved.provider; config.agy.model = saved.model; });
+    config.book_model.provider = 'agy';
+    config.agy.model = 'gemini-4-neon-high';
+    assert.equal(bookCallBudget(), config.agy.bookTokenBudget);
+    config.agy.model = 'claude-sonnet-5-5-low';
+    assert.equal(bookCallBudget(), config.agy.bookTokenBudgetClaude);
+    config.book_model.provider = 'google';
+    assert.equal(bookCallBudget(), config.pipeline.bookCallTokenBudget);
+});

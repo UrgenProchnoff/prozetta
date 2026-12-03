@@ -404,12 +404,23 @@ export const BOOK_ONLY_PROVIDERS = [BOOK_OWN_PROVIDER, BOOK_AGY_PROVIDER];
 /**
  * How large one whole-book call may be. pipeline.bookCallTokenBudget is what a
  * free API tier takes in a minute; agy has no such quota, only its window,
- * which the agent's own ~10k a turn shares (agy.bookTokenBudget).
+ * which the agent's own ~10k a turn shares (agy.bookTokenBudget) — lower for a
+ * model that counts the same text as more tokens (agy.bookTokenBudgetClaude).
  */
 export function bookCallBudget() {
-    return config.book_model?.provider === BOOK_AGY_PROVIDER
-        ? Number(config.agy?.bookTokenBudget) || 900000
-        : config.pipeline.bookCallTokenBudget;
+    if (config.book_model?.provider !== BOOK_AGY_PROVIDER) return config.pipeline.bookCallTokenBudget;
+    return isCountedLarger(config.agy?.model)
+        ? Number(config.agy?.bookTokenBudgetClaude) || 500000
+        : Number(config.agy?.bookTokenBudget) || 800000;
+}
+
+/**
+ * A model whose own tokenizer counts a text as more tokens than ours does:
+ * Claude and GPT through agy. Measured on Claude Sonnet 5.5, about 1.7 times
+ * (Gemini: about 1.15).
+ */
+export function isCountedLarger(model) {
+    return /^(claude|gpt)/i.test(String(model || ''));
 }
 
 /**

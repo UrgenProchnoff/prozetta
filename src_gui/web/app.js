@@ -2192,7 +2192,8 @@ function createChatRoute(prefix, ctx) {
             <span class="spacer"></span>
             <label class="cfg-hint">${esc(t('chat.model'))}
                 <input id="ch-model" data-keep type="text" placeholder="${esc(agy.model || '')}" style="width:190px"></label>
-        </div>`;
+        </div>
+        <div class="chat-low chat-claude" hidden>${esc(t('chat.claudeWarn'))}</div>`;
     }
 
     function books(selected = '') {
@@ -2384,7 +2385,22 @@ function createChatRoute(prefix, ctx) {
             if (!i) continue;
             if (i.type === 'checkbox') i.checked = v; else if (v !== '') i.value = v;
         }
+        claudeWarning();
     }
+
+    /**
+     * Claude through agy: measured on a 951 KB book, one call took about a
+     * third of its weekly quota, and its tokenizer counts a text as ~1.7 times
+     * ours, so a chat sized for Gemini overflows its window. Said where the
+     * model is chosen, before a book is sent.
+     */
+    function claudeWarning() {
+        const box = el.querySelector('.chat-claude');
+        if (!box) return;
+        const model = values().model || agy?.model || '';
+        box.hidden = !/^(claude|gpt)/i.test(model) || !CHAT_TOOL[ctx.selected()];
+    }
+    el.addEventListener('input', (e) => { if (e.target.id === 'ch-model') claudeWarning(); });
 
     el.addEventListener('toggle', (e) => { if (e.target.id === 'ch-manual') manualOpen = e.target.open; }, true);
 

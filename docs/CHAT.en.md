@@ -183,7 +183,8 @@ the answer and writes the accepted chunks.
 
 ### A new chat, and the summary of decisions
 
-When a chat nears its limit (`batch.epochTokens` in the settings, 950,000), the
+When a chat nears its limit (`batch.epochTokens` in the settings, 850,000 by
+the program's count, about 980,000 by Gemini's), the
 next turn opens a new chat. Its head holds the book translated so far, as much
 as fits in `batch.seedTokens`.
 
@@ -194,7 +195,7 @@ chat opens with that summary at its head.
 
 - Through agy this happens by itself. `--no-summary` opens the new chat without
   a summary.
-- By hand: when the chat reaches about 900,000, run `batch.js summary Book`,
+- By hand: when the chat reaches about 850,000 by the console's count, run `batch.js summary Book`,
   paste `batch/summary_prompt_N.txt` into the **same** chat and save the answer
   as `batch/summary_N.txt`. The next `next` opens the new chat with the summary.
 
@@ -258,8 +259,12 @@ How `run` works:
 agy can also be the large model's provider: in the settings, on the large
 model's card, the provider "agy". The passport, the glossary review and the
 translation review then go through the subscription as well, the model named
-there from `agy models`. Such a request may be up to 900,000 tokens
-(`agy.bookTokenBudget`) rather than a free API's per-minute quota.
+there from `agy models`. Such a request may be up to 800,000 tokens
+(`agy.bookTokenBudget`) rather than a free API's per-minute quota; for Claude
+and GPT models 500,000 (`agy.bookTokenBudgetClaude`), as they count the same
+text as about 1.7 times the tokens the program does, and Gemini as about 1.15. They also spend the quota far
+faster: one book of about 1 MB took a third of Claude's weekly quota. Gemini
+suits translating in a chat better.
 
 The default model is `gemini-4-neon-high`; the suffix is the reasoning level.
 `--model` or the `agy.model` setting picks another. The agent's own prompt adds
@@ -283,7 +288,7 @@ In `src_v4/config.js`:
 
 - `batch.size` — chunks per turn (10).
 - `batch.chunkTokens` — the chunk size at `init` (5,000).
-- `batch.epochTokens` — when to open a new chat (950,000).
+- `batch.epochTokens` — when to open a new chat (850,000).
 - `batch.seedTokens` — how much of the translated book goes into a new chat's
   head (300,000).
 - `batch.thinkingPerTurn` — how much reasoning per turn to assume until the
