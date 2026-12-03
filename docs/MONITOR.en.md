@@ -9,6 +9,21 @@ The screen reads top to bottom, and the order is not arbitrary. At the top, wher
 the book stands. In the middle, what it has become. On the right, what is
 happening right now.
 
+## Two modes: chunk by chunk and in a chat
+
+At the top is a switch: **"In a chat" / "Chunk by chunk"**. This article
+describes translating chunk by chunk: each chunk is translated on its own, with
+hints from the glossary, and a free Google key is enough.
+
+In a chat, a model with a million-token window holds the whole book in one chat,
+and the monitor's steps are different: preparation, batch translation, fixes.
+The translation comes out noticeably more consistent, but it needs agy or a web
+console such as Google AI Studio. It has [an article of its own](CHAT.en.md);
+in that mode the "Help" button opens it.
+
+A new book opens in a chat. The mode can be switched at any time: both write
+into the same chunks, glossary and passport.
+
 ## The pipeline: seven steps, and where you are on them
 
 The row of circles at the top is the whole path from a file to a finished

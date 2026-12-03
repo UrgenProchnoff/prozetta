@@ -118,10 +118,17 @@ The book has to be a plain `.txt` file:
 
 1. On the front page (**Projects**) press **"📥 Upload a book (.txt)"** and choose
    the file. The book's **Monitor** page opens.
-2. Set the **target language** and the file suffix (language `English`, suffix
+2. At the top of the monitor, switch the book to **"Chunk by chunk"**. A new book
+   opens **"In a chat"**: there a model with a million-token window translates
+   the whole book in one chat. That gives a more consistent translation, but it
+   needs the agy program or carrying requests by hand to a web console, so it
+   is described separately, in the [help on translating in a chat](CHAT.en.md).
+   Chunk by chunk works with the free key from Step 4, and this guide follows
+   that route.
+3. Set the **target language** and the file suffix (language `English`, suffix
    `en`, say — the result will be named `Book_en.txt`). The language is set once,
    on the first run.
-3. Pick a step on the roadmap and press the start button — it names the step it
+4. Pick a step on the roadmap and press the start button — it names the step it
    will run: **▶ Start: Translation**. There are two routes:
 
 **Just translate it (the quick route).** Pick **Translation** on the roadmap and

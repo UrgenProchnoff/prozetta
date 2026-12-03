@@ -31,6 +31,16 @@ and the thinking spends the same "Answer length limit" as the answer itself —
 raise it with high. Models that cannot think (Gemma, for instance) refuse such a
 request: check with the Test button after changing it.
 
+The book model can have one more provider: **"agy (Antigravity subscription)"**.
+The whole-book calls then go through Antigravity's command-line agent on the
+subscription, with no API key. The card gets shorter: no address, key or limits
+are needed. Instead it has a list of the models agy offers the subscription and
+the quota left. The chosen model is also the default for translating in a chat.
+A request may be up to 800 thousand tokens, 500 thousand for Claude and GPT
+models. agy has to be installed and signed in to once in a terminal. Google does
+not support such use on consumer plans: at your own risk. More in the
+[help on translating in a chat](CHAT.en.md).
+
 Each job picks a provider from the cards below. The same card can serve both.
 
 ## Providers

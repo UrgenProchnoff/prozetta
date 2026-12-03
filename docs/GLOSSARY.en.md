@@ -61,7 +61,8 @@ undone by simply leaving the page.
 - **Counter** — how many rows are shown out of how many.
 - **Filter** — show one group of rows rather than all. Options appear only when
   they have something in them: "model review", "errors", "forms of one word",
-  "people: forms of names", "untranslated". Each is described below.
+  "people: forms of names", "untranslated", "not confirmed by the earlier book".
+  Each is described below.
 - **Order** — as in the file, by original or by translation. It changes the view
   only: the file is saved in its own order.
 
@@ -275,6 +276,24 @@ links where both entries have a note — taking those would throw the clone's no
 away. The program first shows how many of each it is about to do. Nothing reaches
 the glossary file until you press Save, so you can still change your mind by
 leaving the page without saving.
+
+## A book translated in a chat
+
+In a chat, the glossary is made by the [preparation](CHAT.en.md): the model
+reads the whole book and names the names and terms at once, with no chunk-by-chunk
+extraction. The check against the series' previous book and the pruning of an
+overgrown glossary are the monitor's "Reference check" and "Pruning" steps. A
+line above the table says so.
+
+Their findings join the same list as the review's and are accepted the same way.
+The line above the findings says where they came from: "Checked against the
+earlier book’s translation "…"" or "Pruning". Every change from the reference
+check carries a quote from the previous book, and the program found it there.
+
+If the preparation took translations from the previous book, it may not have
+found some of their quotes there. The filter **"not confirmed by the earlier
+book"** gathers those entries. Check each one's translation and mark the entry
+checked: it then leaves the filter.
 
 ## Import from another book of the series
 
