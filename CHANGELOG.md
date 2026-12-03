@@ -11,6 +11,21 @@ predates the practice and carries none.
 
 **2026-12-03**
 
+- `c54b490` — The help on translating in a chat is rewritten around the
+  interface: the mode switch, the monitor's steps with their fields and buttons,
+  agy or carrying by hand, changing chats with a summary; the terminal commands
+  have a section of their own. The monitor's, settings' and glossary's help
+  describe the chat mode and agy as the large model, and the beginner's guide
+  warns that a new book opens in a chat and follows the chunk-by-chunk route.
+
+- `a909109` — The line above the glossary's findings says where they came from:
+  the glossary review, the check against the earlier book's translation, or the
+  pruning. The filter "not confirmed by the earlier book" gathers the entries
+  the preparation took from the earlier book without finding their quote there;
+  an entry leaves it once marked checked. In the chat mode the glossary points
+  to the monitor's "Reference check" and "Pruning" steps, and the monitor's Help
+  button opens the article on translating in a chat.
+
 - `678caf6` — The limits allow for how each model counts tokens: Claude counts
   the same text as about 1.7 times the program's count, Gemini as about 1.15.
   A large-model request through agy is now up to 800,000 tokens with Gemini
