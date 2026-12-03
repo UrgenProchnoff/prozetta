@@ -233,7 +233,15 @@ quota, `agy models` the models.
 How `run` works:
 
 - agy runs in an empty folder of its own in the system's temporary directory.
-  It sees no project files and is given no permission to use tools.
+  It sees no project files.
+- agy silently cuts a message longer than about 190 KB: the model gets the
+  head and a `<truncated N bytes>` mark, and the turn still counts as a
+  success. So a message longer than 150 KB (`agy.inlineBytes`) is put into
+  files in that folder, 40 KB and at most 700 lines each (`agy.partBytes`,
+  `agy.partLines`), and the model is asked to read them in order — the one
+  thing it is expected to do with its tools. After the turn the program checks
+  that every file was read; if one was not, the answer is not taken. A whole
+  book for the preparation is read this way in a few dozen calls.
 - Each chat is one agy conversation. The conversation is recorded in the
   project: `prep/chat.json`, `reference/chat.json`, `prune/chat.json`, and
   `batch.json` for the translation. The next turn continues the same
@@ -275,5 +283,7 @@ In `src_v4/config.js`:
 - `batch.thinkingPerTurn` — how much reasoning per turn to assume until the
   chat's size is measured (50,000).
 - `batch.answerToFile` — the same as `--file`, for every turn.
+- `agy.inlineBytes`, `agy.partBytes`, `agy.partLines` — from what size a message
+  goes as files, and how large the files are.
 - `agy.bin`, `agy.model`, `agy.compactAt` — the agy command, the default model,
   the conversation's compaction threshold.

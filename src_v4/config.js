@@ -250,6 +250,15 @@ const defaults = {
         // a summary of the book instead of the book. Raised to near the 1M
         // window: every chat here is sized by the program, not left to grow.
         compactAt: '950K',
+        // agy keeps only the first ~192 KB of a message (191,985 bytes measured
+        // on 1.5.14, issue #1761 in its tracker) and drops the rest without a
+        // word: the model sees "<truncated N bytes>", the run says SUCCESS. A
+        // longer message is put into files the agent reads instead — its
+        // read_file gives at most 800 lines and ~46 KB a call, so each part is
+        // kept under both and is read whole in one call (core/agy_chat.js).
+        inlineBytes: 150000,
+        partBytes: 40000,
+        partLines: 700,
     },
 };
 

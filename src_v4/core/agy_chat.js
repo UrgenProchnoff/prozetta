@@ -18,12 +18,98 @@
  * Each answer is handed over as soon as its turn ends (`onTurn`), so a failure
  * on turn three leaves the first two saved. A turn that does not end in
  * success stops the run: the next prompt would build on a broken answer.
+ *
+ * A message is cut at about 192 KB by agy itself, silently: the model gets
+ * the head and a "<truncated N bytes>" mark, and the turn still reports
+ * SUCCESS. On Glebia a new chat's seed of 487 KB arrived as 40% of itself and
+ * fix turns of 200 KB lost their last chunk. So a message longer than
+ * config.agy.inlineBytes goes as files in the agent's folder, each small
+ * enough for one read_file call, with a short message asking for them to be
+ * read in order. Measured (2026-12-03, 404 KB): read whole, and what was read
+ * stays in the conversation for the turns after it. The events name every
+ * file read, so a turn whose files were not all read is failed, not taken.
  */
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import config from '../config.js';
+
+/**
+ * A long message cut into parts at line ends, each within `maxBytes` and
+ * `maxLines`. A single line longer than that is cut where it has to be, at a
+ * character boundary. The parts joined give the message back exactly.
+ */
+export function splitMessage(text, { maxBytes = 40000, maxLines = 700 } = {}) {
+    const parts = [];
+    let current = '';
+    let bytes = 0;
+    let lines = 0;
+    const flush = () => { if (current) parts.push(current); current = ''; bytes = 0; lines = 0; };
+    for (const piece of String(text).split(/(?<=\n)/)) {
+        let rest = piece;
+        while (rest) {
+            const size = Buffer.byteLength(rest);
+            if (bytes + size <= maxBytes && lines < maxLines) {
+                current += rest; bytes += size; lines++;
+                rest = '';
+            } else if (current) {
+                flush();
+            } else {
+                // One line on its own over the limit: as many characters as fit.
+                let take = Math.min(rest.length, maxBytes);
+                while (Buffer.byteLength(rest.slice(0, take)) > maxBytes) take = Math.floor(take * 0.9);
+                if (/[\uD800-\uDBFF]/.test(rest[take - 1])) take--;
+                current = rest.slice(0, take); bytes = maxBytes; lines = maxLines;
+                rest = rest.slice(take);
+                flush();
+            }
+        }
+    }
+    flush();
+    return parts;
+}
+
+/** The short message standing in for one carried in files. */
+export function filesMessage(names, lang = config.translation?.promptLang) {
+    const list = names.length > 2 ? `${names[0]} … ${names.at(-1)}` : names.join(', ');
+    return lang === 'en'
+        ? `The message is too long to pass in the chat, so it is in ${names.length} files in your working folder: ${list}. ` +
+          `Read all of them, in order, each one whole — together they are the user's message. Then answer it as you would have ` +
+          `if it had come directly. Do not change the files and do not open anything else.`
+        : `Сообщение слишком длинное для чата, поэтому оно лежит в ${names.length} файлах рабочей папки: ${list}. ` +
+          `Прочитай их все по порядку, каждый целиком, — вместе они и есть сообщение пользователя. Затем ответь на него так, ` +
+          `как ответил бы, получив его напрямую. Файлы не меняй и ничего другого не открывай.`;
+}
+
+/**
+ * Which lines of each file a turn's read_file calls covered. A call with no
+ * range reads from the top; a byte offset is a continuation of a longer read,
+ * which a part never needs, and is not counted.
+ */
+function coverage(reads) {
+    const seen = new Map();
+    for (const r of reads) {
+        const p = r.Path || r.path;
+        if (!p || Number(r.ByteOffset) > 0) continue;
+        const from = Number(r.StartLine) || 1;
+        const to = Number(r.EndLine) || Infinity;
+        if (!seen.has(p)) seen.set(p, []);
+        seen.get(p).push([from, to]);
+    }
+    return seen;
+}
+
+/** Is every line of a file of `lines` lines inside the ranges read? */
+function covered(ranges = [], lines) {
+    let next = 1;
+    for (const [from, to] of [...ranges].sort((a, b) => a[0] - b[0])) {
+        if (from > next) return false;
+        next = Math.max(next, to + 1);
+        if (next > lines) return true;
+    }
+    return next > lines;
+}
 
 /** The stdin line agy takes as one turn. */
 export function inputLine(prompt) {
@@ -79,6 +165,31 @@ export function agyChat(prompts, opts = {}) {
     const cwd = path.join(os.tmpdir(), 'prozetta-agy');
     fs.mkdirSync(cwd, { recursive: true });
 
+    // Messages too long for agy go as files, in a folder of this run's own
+    // (two books may be sent at once), removed when the run ends. One left by
+    // a run that was killed is cleared after a day.
+    const inline = Number(conf.inlineBytes) || 150000;
+    const runDir = path.join(cwd, `msg-${process.pid}-${Date.now().toString(36)}`);
+    for (const old of fs.readdirSync(cwd)) {
+        const at = path.join(cwd, old);
+        try { if (old.startsWith('msg-') && Date.now() - fs.statSync(at).mtimeMs > 86400000) fs.rmSync(at, { recursive: true, force: true }); } catch { /* another run's */ }
+    }
+    const plans = prompts.map((prompt, k) => {
+        if (Buffer.byteLength(String(prompt)) <= inline) return null;
+        const parts = splitMessage(prompt, { maxBytes: Number(conf.partBytes) || 40000, maxLines: Number(conf.partLines) || 700 });
+        fs.mkdirSync(runDir, { recursive: true });
+        return parts.map((text, i) => {
+            const name = `turn${k + 1}_${String(i + 1).padStart(2, '0')}.txt`;
+            const file = path.join(runDir, name);
+            fs.writeFileSync(file, text);
+            return { file, name: path.relative(cwd, file), lines: text.split('\n').length - (text.endsWith('\n') ? 1 : 0) };
+        });
+    });
+    const messages = prompts.map((prompt, k) => plans[k] ? filesMessage(plans[k].map(f => f.name)) : prompt);
+    plans.forEach((plan, k) => {
+        if (plan) log(`agy: message ${k + 1} is ${Math.round(Buffer.byteLength(prompts[k]) / 1000)} KB — over agy's limit, sent as ${plan.length} file(s) to read.`);
+    });
+
     return new Promise((resolve, reject) => {
         const child = spawn(bin, args, {
             cwd,
@@ -96,6 +207,7 @@ export function agyChat(prompts, opts = {}) {
         let received = 0;
         let lastReport = Date.now();
         let turnStart = Date.now();
+        let reads = [];
 
         const fail = (message) => {
             if (failure) return;
@@ -123,19 +235,36 @@ export function agyChat(prompts, opts = {}) {
                     log(`agy: turn ${turns.length + 1}/${prompts.length} — ${Math.round((Date.now() - turnStart) / 1000)}s, ` +
                         `${received} characters of answer so far`);
                 }
-                // An agent that reaches for its tools is doing something else
-                // than answering; there is nothing here it should touch.
-                // A system message is agy's own, one per continued conversation.
-                if (body.step_type && !['user_input', 'agent_response', 'system_message'].includes(body.step_type)) {
-                    log(`agy: the agent took a step of its own (${body.step_type}).`);
+                // Reading the files a message was put in is the one tool use
+                // expected; anything else is the agent doing something other
+                // than answering. A system message is agy's own, one per
+                // continued conversation.
+                const reading = body.step_type === 'tool' && body.tool_name === 'read_file';
+                if (reading && body.state === 'DONE') reads.push(body.tool_info?.parameters || {});
+                if (body.step_type && !reading && body.state === 'DONE'
+                    && !['user_input', 'agent_response', 'system_message'].includes(body.step_type)) {
+                    log(`agy: the agent took a step of its own (${body.step_type}${body.tool_name ? `: ${body.tool_name}` : ''}).`);
                 }
             } else if (event.event === 'result') {
                 const turnUsage = usage;
                 const context = lastCall ? contextAfter(lastCall) : null;
+                const turnReads = reads;
                 usage = {};
                 lastCall = null;
                 received = 0;
+                reads = [];
                 turnStart = Date.now();
+                const plan = plans[turns.length];
+                if (plan && body.status === 'SUCCESS') {
+                    const seen = coverage(turnReads);
+                    const unread = plan.filter(f => !covered(seen.get(f.file) || seen.get(f.name), f.lines));
+                    if (unread.length) {
+                        fail(`turn ${turns.length + 1}: the message went as ${plan.length} file(s) and ${unread.length} were not read whole ` +
+                            `(${unread.slice(0, 5).map(f => path.basename(f.file)).join(', ')}${unread.length > 5 ? ' …' : ''}); its answer is not taken`);
+                        return;
+                    }
+                    log(`agy: all ${plan.length} file(s) of message ${turns.length + 1} read.`);
+                }
                 if (body.status !== 'SUCCESS' || body.finished_reason) {
                     fail(`turn ${turns.length + 1} ended with ${body.status}${body.finished_reason ? ` (${body.finished_reason})` : ''}` +
                         `${body.error ? `: ${body.error}` : ''}`);
@@ -171,6 +300,7 @@ export function agyChat(prompts, opts = {}) {
             failure = failure || new Error(e.code === 'ENOENT' ? `"${bin}" is not installed or not on the PATH` : e.message);
         });
         child.on('close', (code) => {
+            fs.rmSync(runDir, { recursive: true, force: true });
             if (!failure && turns.length < prompts.length) {
                 failure = new Error(`agy exited (code ${code}) after ${turns.length} of ${prompts.length} answer(s)` +
                     `${stderr.trim() ? `: ${stderr.trim().split('\n').slice(-3).join(' | ')}` : ''}`);
@@ -186,7 +316,7 @@ export function agyChat(prompts, opts = {}) {
 
         // A broken pipe here means agy died early; `close` says why.
         child.stdin.on('error', () => {});
-        child.stdin.end(prompts.map(inputLine).join('\n') + '\n');
+        child.stdin.end(messages.map(inputLine).join('\n') + '\n');
     });
 }
 

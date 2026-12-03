@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { agyChat, sendPromptFiles, inputLine, addUsage, contextAfter, describeUsage } from '../src_v4/core/agy_chat.js';
+import { agyChat, sendPromptFiles, inputLine, addUsage, contextAfter, describeUsage, splitMessage } from '../src_v4/core/agy_chat.js';
 
 // A stand-in for agy: answers each stdin line with the events the real one
 // sends — init, a step, a result with the conversation's running usage. A
 // prompt containing FAIL ends its turn with an error, as a refused turn does.
+// A message carried in files is read as the real agent reads it, with a
+// read_file step per file — all but the last when FAKE_SKIP_LAST is set — and
+// answered with the size of what was read.
 function fakeAgy() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-agy-'));
     const bin = path.join(dir, 'agy');
@@ -21,9 +24,20 @@ process.stdin.on('end', () => {
     out({ event: 'init', conversation_id: id, init: { model: args[args.indexOf('--model') + 1], argsLast: args.at(-1),
         compact: process.env.AGY_CLI_AUTO_COMPACT_OVERRIDE } });
     let total = 0;
+    let turn = 0;
+    const fs = require('fs'), path = require('path');
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
     for (const line of input.trim().split('\\n')) {
-        const prompt = JSON.parse(line).message.content;
+        let prompt = JSON.parse(line).message.content;
         total += 100;
+        turn++;
+        if (/лежит в|is in \\d+ files/.test(prompt)) {
+            const files = walk(process.cwd()).filter(f => path.basename(f).startsWith('turn' + turn + '_')).sort();
+            const read = process.env.FAKE_SKIP_LAST ? files.slice(0, -1) : files;
+            for (const f of read) out({ event: 'step_update', step_update: { conversation_id: id, step_type: 'tool', tool_name: 'read_file', state: 'DONE',
+                tool_info: { name: 'read_file', parameters: { Path: f } } } });
+            prompt = 'files ' + files.length + ', ' + read.map(f => fs.readFileSync(f, 'utf8')).join('').length + ' chars';
+        }
         out({ event: 'step_update', step_update: { conversation_id: id, step_type: 'agent_response', text_delta: 'x' } });
         if (prompt.includes('FAIL')) { out({ event: 'result', result: { conversation_id: id, status: 'ERROR', error: 'refused' } }); continue; }
         // Each model call reports its own usage; the result, the whole
@@ -117,4 +131,35 @@ test('separate prompts get a conversation each; an answer older than the build i
 
     await assert.rejects(sendPromptFiles(items, { bin, chatFile, builtAt: new Date(Date.now() + 60000).toISOString() }),
         /answer_1\.txt is older than the request/);
+});
+
+test('a long message is cut at line ends into parts that give it back', () => {
+    const text = Array.from({ length: 3000 }, (_, i) => `строка ${i} ` + 'ж'.repeat(i % 50)).join('\n') + '\n';
+    const parts = splitMessage(text, { maxBytes: 4000, maxLines: 70 });
+    assert.equal(parts.join(''), text);
+    for (const p of parts) {
+        assert.ok(Buffer.byteLength(p) <= 4000);
+        assert.ok(p.split('\n').length - 1 <= 70);
+    }
+    // A line longer than a part is cut where it has to be, still whole when joined.
+    const long = 'щ'.repeat(5000) + '\nend';
+    const cut = splitMessage(long, { maxBytes: 4000, maxLines: 70 });
+    assert.equal(cut.join(''), long);
+    assert.ok(cut.every(p => Buffer.byteLength(p) <= 4000));
+});
+
+test('a message over the inline limit goes as files, and a turn that leaves one unread is failed', async (t) => {
+    const bin = fakeAgy();
+    const big = 'x'.repeat(100) + '\n';
+    const message = big.repeat(2000); // ~200 KB
+    const logs = [];
+    const { turns } = await agyChat(['short', message], { bin, log: l => logs.push(l) });
+    assert.match(turns[0].response, /^answer to short/);
+    assert.match(turns[1].response, new RegExp(`^answer to files \\d+, ${message.length} chars`));
+    assert.ok(logs.some(l => /sent as \d+ file\(s\)/.test(l)));
+    assert.ok(logs.some(l => /all \d+ file\(s\) of message 2 read/.test(l)));
+
+    process.env.FAKE_SKIP_LAST = '1';
+    t.after(() => { delete process.env.FAKE_SKIP_LAST; });
+    await assert.rejects(agyChat([message], { bin }), /1 were not read whole/);
 });
