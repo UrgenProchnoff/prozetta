@@ -11,6 +11,12 @@ predates the practice and carries none.
 
 **2026-12-03**
 
+- `6c1cf74` — With agy as the large model's provider, its card in the settings is
+  built for agy: the fields agy does not use are hidden, the model is picked
+  from the list agy offers, and the quota left — week and five hours — is
+  shown. The model chosen there is also the chat route's default, and the
+  model kept for the API is no longer overwritten.
+
 - `66f3226` — agy can be the large model's provider (Settings → the large model
   → Provider → agy): the passport, the glossary review and the translation
   review then go through the Antigravity subscription, with no API key, and a
