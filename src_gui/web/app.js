@@ -2599,18 +2599,22 @@ async function renderMonitor(prefix) {
     });
     const isChat = () => chatRoute.mode() === 'chat';
 
-    // Size the console to end just above the footer instead of a fixed height:
-    // measure its document position so the page itself doesn't grow a scrollbar.
-    // Re-measured on resize and on every summary refresh (the hint line above
-    // can appear/wrap and shift the pane down).
+    // Size the console to the window. In two columns the console's column is
+    // sticky under the header, so it is sized to fill the window from there
+    // down to just above the footer — whatever stands above the grid. It used
+    // to be sized from where the grid starts on the page, which held while the
+    // roadmap was all that stood above it; the chat card is taller and changes
+    // height as it loads, and the console came out at its 320 px floor, or
+    // longer than the window, and changed with every redraw of the card.
+    // In one column nothing sticks, and the console ends above the footer.
     const footerEl = document.querySelector('footer');
     const gridWrap = document.querySelector('.monitor-grid');
+    const STICKY_TOP = 56; // .monitor-grid > div:last-child { top }
     function fitLog() {
-        // Measure the (non-sticky) grid container: the pane itself sits in the
-        // sticky column, so its own rect shifts once the column is stuck.
-        const docTop = gridWrap.getBoundingClientRect().top + window.scrollY;
         const reserved = (footerEl?.offsetHeight || 0) + 20 /* main bottom padding */;
-        logPane.style.height = Math.max(320, window.innerHeight - docTop - reserved) + 'px';
+        const sticky = getComputedStyle(gridWrap.lastElementChild).position === 'sticky';
+        const top = sticky ? STICKY_TOP : gridWrap.getBoundingClientRect().top + window.scrollY;
+        logPane.style.height = Math.max(320, window.innerHeight - top - reserved) + 'px';
     }
     window.addEventListener('resize', fitLog);
 
