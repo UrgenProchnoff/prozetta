@@ -11,6 +11,14 @@ predates the practice and carries none.
 
 **2026-12-03**
 
+- `678caf6` — The limits allow for how each model counts tokens: Claude counts
+  the same text as about 1.7 times the program's count, Gemini as about 1.15.
+  A large-model request through agy is now up to 800,000 tokens with Gemini
+  and 500,000 with Claude or GPT (it was 900,000 for every model), and a chat
+  opens a new one at 850,000 instead of 950,000. The chat card warns that
+  Claude and GPT spend the quota fast: one book of about 1 MB took a third of
+  Claude's weekly quota.
+
 - `6c1cf74` — With agy as the large model's provider, its card in the settings is
   built for agy: the fields agy does not use are hidden, the model is picked
   from the list agy offers, and the quota left — week and five hours — is
