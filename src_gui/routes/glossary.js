@@ -8,12 +8,12 @@ import { glossaryFindings } from '../../src_v4/tools/glossary_hygiene.js';
 import { personGroups, MAX_NOTE_CHARS } from '../../src_v4/core/glossary_links.js';
 import { getPrompts } from '../../src_v4/prompts.js';
 import { outstandingFindings as glossaryOutstanding } from '../../src_v4/core/glossary_review.js';
-import { listProjects } from '../../src_v4/core/paths.js';
+import { listProjects, projectPaths } from '../../src_v4/core/paths.js';
 import { entryRegex } from '../../src_v4/core/text_stats.js';
 import { extractFromTags } from '../../src_v4/utils/parsers.js';
 import config from '../../src_v4/config.js';
 import { ROOT, app } from '../app.js';
-import { isValidPrefix, statePath, glossaryPath, reviewPath, readJson, writeJsonAtomic, validPrefix, formGroups, resolveSourceFile, bookModelInfo, loadEffectiveConfig } from '../helpers.js';
+import { isValidPrefix, statePath, glossaryPath, reviewPath, readJson, writeJsonAtomic, validPrefix, formGroups, resolveSourceFile, bookModelInfo, loadEffectiveConfig, projectMode } from '../helpers.js';
 
 // --- API: glossary ---
 
@@ -103,8 +103,11 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
     // The source itself, needed twice below and so read once here rather than
     // hidden inside the branch that first wanted it.
     let source = '';
+    let metadata = null;
     if (fs.existsSync(statePath(prefix))) {
-        const chunks = readJson(statePath(prefix)).chunks || [];
+        const state = readJson(statePath(prefix));
+        metadata = state.metadata || null;
+        const chunks = state.chunks || [];
         bookTokens = chunks.reduce((n, c) => n + (c.tokens || Math.round((c.original || '').length / 4)), 0);
         // Counted the way the cheat sheet finds an entry (entryRegex): whole
         // words, a name with its case, any whitespace between the words of a
@@ -158,6 +161,11 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
             round: review.round ?? null,
             score: review.score ?? null,
             summary: review.summary || null,
+            // The same file holds the glossary review, the check against an
+            // earlier book's translation and the pruning: each writes the
+            // findings the editor shows, and without this they all read alike.
+            source: ['reference', 'prune'].includes(review.source) ? review.source : 'review',
+            reference: review.reference ? path.basename(review.reference) : null,
             total: (review.findings || []).length + (review.transferred || []).length,
             outstanding,
             hidden,
@@ -167,6 +175,18 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
             additions,
         };
     }
+
+    // Entries the preparation took from an earlier book's translation but whose
+    // quote it could not find there (prep/report.json). The report asks for a
+    // check by hand, and the check is made here, so the editor offers them as a
+    // filter. Sent as the originals the report names, lower-cased, not as row
+    // numbers: the editor deletes and adds rows before it saves, and decides
+    // there whether an entry has had its check (marked checked).
+    let unconfirmed = [];
+    try {
+        const report = readJson(path.join(projectPaths(ROOT, prefix).dir, 'prep', 'report.json'));
+        unconfirmed = [...new Set((report.unconfirmed || []).map(s => String(s).trim().toLowerCase()).filter(Boolean))];
+    } catch { /* no preparation, or a report from before it listed these */ }
 
     // 2.7 characters per token, not the 4 that prose gives: the block is JSON
     // with two scripts in it, and punctuation and Cyrillic both tokenise badly.
@@ -189,6 +209,10 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
         people: personGroups(terms),
         noteLimit: MAX_NOTE_CHARS,
         review: reviewMeta,
+        unconfirmed,
+        // In the chat route the check against an earlier book and the pruning
+        // are steps of the monitor, and the editor points there.
+        mode: projectMode(prefix, metadata),
         // The editor offers to run the review itself, and both of these decide
         // whether it may: a stage already running, or an estimate that will not
         // fit one call.

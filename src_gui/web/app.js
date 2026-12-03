@@ -887,7 +887,7 @@ async function renderGlossary(prefix) {
     setCrumbs(`${crumbHome()} / ${crumbBook(prefix)} / ${esc(t('gloss.heading'))}`);
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
-    let terms, counts, findings, forms, people, noteLimit, review, estimate, running, bookModel;
+    let terms, counts, findings, forms, people, noteLimit, review, estimate, running, bookModel, unconfirmed, mode;
     try {
         const data = await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`);
         terms = data.terms;
@@ -900,6 +900,8 @@ async function renderGlossary(prefix) {
         estimate = data.estimate || {};
         running = !!data.running;
         bookModel = data.bookModel || { enabled: true };
+        unconfirmed = new Set(data.unconfirmed || []);
+        mode = data.mode || 'chunks';
     } catch (e) {
         app.innerHTML = `<div class="loading">${esc(t('common.error', { msg: e.message }))}</div>`;
         return;
@@ -931,6 +933,10 @@ async function renderGlossary(prefix) {
     // Counted from what is on screen rather than taken from the server, so that
     // applying or dismissing the last finding frees the "ask" button at once
     // instead of after a round trip.
+    // Taken from an earlier book's translation by the preparation, with a quote
+    // it could not find there: waiting for a check by hand until marked checked.
+    const isUnconfirmed = x => !x.checked && unconfirmed.has(String(x.original || '').trim().toLowerCase());
+
     const countOutstanding = () =>
         findings.reduce((n, f) => n + (f || []).filter(isModel).length, 0) + (review?.additions?.length || 0);
     let rowFilter = 'all';   // 'all' | 'defects' | 'untranslated' | 'model' | 'forms' | 'people'
@@ -961,6 +967,8 @@ async function renderGlossary(prefix) {
             <button id="g-save" class="primary">${esc(t('common.save'))}</button>
         </div>
         <div id="g-import-panel" class="card" hidden></div>
+        ${mode === 'chat' ? `<div class="cfg-hint">${esc(t('gloss.chatSteps'))}
+            <a href="#/monitor/${encodeURIComponent(prefix)}">${esc(t('gloss.chatStepsLink'))}</a></div>` : ''}
         <div id="g-review"></div>
         <div id="g-bookcall">${bookCallCard('glossary', { runId: 'g-ask' })}</div>
         <table class="glossary">
@@ -1035,10 +1043,12 @@ async function renderGlossary(prefix) {
         const formCount = new Set(forms.filter(Boolean).map(f => f.group)).size;
         const imported = terms.filter(x => x.from).length;
         const checked = terms.filter(x => x.checked).length;
-        box.hidden = !(defects || policy || model || formCount || people.length || imported || checked);
+        const toConfirm = terms.filter(isUnconfirmed).length;
+        box.hidden = !(defects || policy || model || formCount || people.length || imported || checked || toConfirm);
         const keep = box.value || rowFilter;
         box.innerHTML = `<option value="all">${esc(t('gloss.filterAll'))}</option>`
             + (model ? `<option value="model">${esc(t('gloss.filterModel', { n: model }))}</option>` : '')
+            + (toConfirm ? `<option value="unconfirmed" title="${esc(t('gloss.filterUnconfirmedTitle'))}">${esc(t('gloss.filterUnconfirmed', { n: toConfirm }))}</option>` : '')
             + (defects ? `<option value="defects">${esc(t('gloss.filterDefects', { n: defects }))}</option>` : '')
             + (formCount ? `<option value="forms">${esc(t('gloss.filterForms', { n: formCount }))}</option>` : '')
             + (people.length ? `<option value="people">${esc(t('gloss.filterPeople', { n: people.length }))}</option>` : '')
@@ -1068,6 +1078,7 @@ async function renderGlossary(prefix) {
                 if (rowFilter === 'imported') return !!terms[idx].from;
                 if (rowFilter === 'checked') return !!terms[idx].checked;
                 if (rowFilter === 'unchecked') return !terms[idx].checked;
+                if (rowFilter === 'unconfirmed') return isUnconfirmed(terms[idx]);
                 return f.some(isPolicy);
             })
             .filter(({ t }) => !q
@@ -1379,8 +1390,11 @@ async function renderGlossary(prefix) {
         const all = acceptable();
         const acceptAll = all.count
             ? ` <button id="rv-accept-all" class="primary" title="${esc(t('gloss.rvAcceptAllTitle'))}">${esc(t('gloss.rvAcceptAll', { n: all.count }))}</button>` : '';
-        const head = gradeLine + `<div class="rv-bar">${esc(t('gloss.rvBar', {
-            n: countOutstanding(), total: review.total, model: review.model || '—', when }))}${hidden}${acceptAll}</div>`;
+        // Which call these findings came from: the review, the check against an
+        // earlier book, or the pruning all leave them in the same place.
+        const barKey = { reference: 'gloss.rvBarReference', prune: 'gloss.rvBarPrune' }[review.source] || 'gloss.rvBar';
+        const head = gradeLine + `<div class="rv-bar">${esc(t(barKey, {
+            n: countOutstanding(), total: review.total, model: review.model || '—', when, reference: review.reference || '—' }))}${hidden}${acceptAll}</div>`;
         const adds = (review.additions || []).map((a, i) => `
             <div class="rv-add">
                 <div class="rv-head"><span class="rv-action rv-add-tag">${esc(t('gloss.rv.add'))}</span>
@@ -2508,7 +2522,7 @@ async function renderMonitor(prefix) {
             <a class="btn" href="#/glossary/${encodeURIComponent(prefix)}">${esc(t('dash.glossary'))}</a>
             <a class="btn" href="#/passport/${encodeURIComponent(prefix)}">${esc(t('dash.passport'))}</a>
             <a class="btn" href="#/history/${encodeURIComponent(prefix)}">${esc(t('hist.link'))}</a>
-            ${helpLink('monitor')}
+            <span id="m-help">${helpLink('monitor')}</span>
             <a id="m-download" class="btn" href="/api/projects/${encodeURIComponent(prefix)}/output">${esc(t('dash.download'))}</a>
             <a class="btn" href="#/book/${encodeURIComponent(prefix)}">${esc(t('mon.book'))}</a>
         </div>
@@ -2850,6 +2864,9 @@ async function renderMonitor(prefix) {
         const hint = t(m === 'chat' ? 'chat.langHint' : 'mon.langHint');
         document.querySelector('.lang-row-hint').textContent = hint;
         document.getElementById('m-lang-wrap').title = hint;
+        // The chat route has its own article: the monitor's describes the
+        // chunk-by-chunk steps this mode does not show.
+        document.getElementById('m-help').innerHTML = helpLink(m === 'chat' ? 'chat' : 'monitor');
     }
 
     modeEl.addEventListener('click', async (e) => {
