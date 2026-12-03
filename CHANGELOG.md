@@ -11,6 +11,10 @@ predates the practice and carries none.
 
 **2026-12-03**
 
+- `cfb04a8` — The monitor's console fills the window again in a chat project: the
+  chat card above the chunk grid had left it at its smallest height or taller
+  than the window, changing as the card redrew.
+
 - `6db9385` — A message longer than agy can take now reaches the model whole.
   agy keeps only the first ~192 KB of a message and drops the rest without a
   word, while reporting success: a new chat's seed, a long turn, a whole book
