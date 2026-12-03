@@ -350,6 +350,7 @@ export function projectSummary(prefix) {
 
     return {
         prefix,
+        mode: projectMode(prefix, state.metadata),
         // Usage recorded before thinking was counted as output is shown the
         // way it is counted now, without waiting for the next run to resave it.
         metadata: state.metadata?.usage
@@ -379,12 +380,43 @@ export function projectSummary(prefix) {
     };
 }
 
-/** The `--stage=` of the job running for a project, or null. */
+/**
+ * What the job running for a project is: a main.js stage by its `--stage=`, a
+ * chat tool as `tool.command` (prep.run, batch.next…); null when none runs.
+ */
 function runningStage(prefix) {
     if (!jobManager.isRunning(prefix)) return null;
     const args = jobManager.getJob(prefix)?.args || [];
     const arg = args.find(a => String(a).startsWith('--stage='));
-    return arg ? String(arg).slice('--stage='.length) : null;
+    return arg ? String(arg).slice('--stage='.length) : chatJobOf(args);
+}
+
+export const MODES = ['chat', 'chunks'];
+
+/**
+ * The project's mode: 'chat' (docs/CHAT.*) or 'chunks' (the pipeline). A project
+ * made before modes existed has none recorded: it is a chat project if the chat
+ * tools have worked on it, otherwise the pipeline's.
+ */
+export function projectMode(prefix, metadata) {
+    if (MODES.includes(metadata?.mode)) return metadata.mode;
+    const p = paths(prefix);
+    return fs.existsSync(path.join(p.dir, 'prep')) || fs.existsSync(p.batch) ? 'chat' : 'chunks';
+}
+
+// The chat tools, by script, under the names the interface knows them by.
+const CHAT_TOOLS = {
+    'src_v4/tools/prep.js': 'prep', 'src_v4/tools/reference.js': 'reference',
+    'src_v4/tools/glossary_prune.js': 'prune', 'src_v4/tools/batch.js': 'batch',
+};
+
+/** Which chat tool command a job's arguments run, as `tool.command`, or null. */
+export function chatJobOf(args = []) {
+    const tool = CHAT_TOOLS[String(args[0] || '')];
+    if (!tool) return null;
+    // Sending fix turns is batch.js run --fix; on the roadmap it is its own step.
+    if (tool === 'batch' && args.includes('--fix')) return 'batch.fix';
+    return `${tool}.${args[1]}`;
 }
 
 /**

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { ProjectState } from './core/state_manager.js';
-import { splitTextIntoChunks, stripInvisibleRuns } from './core/tokenizer.js';
+import { splitTextIntoChunks, stripInvisibleRuns, chunkSizeOf } from './core/tokenizer.js';
 import { runExtractionStage } from './stages/01_extraction.js';
 import { runConsolidationStage } from './stages/02_consolidation.js';
 import { runPassportStage, runPovMapStage } from './stages/03_passport.js';
@@ -121,7 +121,11 @@ async function main() {
         console.log(`[Init] Target language: "${state.data.metadata.targetLanguage}" → suffix "_${state.data.metadata.langSuffix}.txt" (prompts: ${config.translation.promptLang}).`);
 
         const text = stripInvisibleRuns(fs.readFileSync(filePath, 'utf-8'));
-        const chunks = splitTextIntoChunks(text);
+        // Kept with the project: a later re-cut keeps this size whatever the
+        // settings say by then.
+        state.data.metadata.chunkSize = chunkSizeOf();
+        state.data.metadata.mode = state.data.metadata.mode || 'chunks';
+        const chunks = splitTextIntoChunks(text, [], state.data.metadata.chunkSize);
         state.setChunks(chunks);
         state.save();
     }

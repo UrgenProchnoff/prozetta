@@ -16,6 +16,11 @@ const defaults = {
     // not there. With Google it says the one true thing: the key is missing.
     activeProvider: 'google',
 
+    // How a new book is translated: 'chat' — prepared and translated in batches
+    // in one chat of a model with a 1M window (docs/CHAT.*); 'chunks' — the
+    // pipeline, chunk by chunk. Each project keeps its own and can switch.
+    defaultMode: 'chat',
+
     // --- The program itself, rather than the translation ---
     app: {
         // Once a day, ask GitHub whether the top of the repository is newer than
@@ -199,8 +204,14 @@ const defaults = {
     // translated fifteen chunks a turn with no shortening towards the end of a
     // turn; gemma-4-31b broke down in the same mode, at 0.6 as at 1.0.
     batch: {
-        // Chunks per turn.
-        size: 15,
+        // Chunks per turn. Fifteen worked on Halting State; ten leaves the
+        // model more attention per chunk at the chunk size below.
+        size: 10,
+        // The chunk size a book prepared for this route is cut at (tools/prep.js
+        // init), in tokens: a chunk closes near it, at the end of a paragraph. Larger than chunk by chunk, since the chat carries the
+        // context the small chunks were there to keep within reach; not much
+        // larger, since a fix turn rewrites a whole chunk.
+        chunkTokens: 5000,
         // When the chat is estimated to pass this many tokens, the next turn
         // opens a new one. For a model with a 1M window; set it lower for a
         // smaller one. The estimate already counts the next turn, its answer

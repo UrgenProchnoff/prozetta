@@ -1,12 +1,14 @@
 /**
  * Cut a book's chunks again, at the chunk size the settings now hold.
  *
- *   node src_v4/tools/rechunk.js <project> [--dry-run]
+ *   node src_v4/tools/rechunk.js <project> [--tokens N] [--dry-run]
  *
- * A project is cut once, when it is created, and changing the chunk size in the
- * settings afterwards changes nothing about it: Glebia was created at 500+500
- * tokens and the size raised to 1000+1000 an hour later, leaving 415 chunks
- * of ~3000 characters where the new size gives about half as many.
+ * A project is cut once, when it is created, and keeps that size: changing the
+ * chunk size in the settings afterwards changes nothing about it. Glebia was
+ * created at 500+500 tokens and the size raised to 1000+1000 an hour later,
+ * leaving 415 chunks of ~3000 characters where the new size gives about half as
+ * many. --tokens N cuts at about N tokens a chunk; without it, at the size the
+ * settings hold now. The size used is recorded in the project.
  *
  * Only before anything is translated: a translation belongs to its chunk.
  * What the chunks already carry goes across:
@@ -19,16 +21,18 @@
 import fs from 'fs';
 import { ProjectState } from '../core/state_manager.js';
 import { projectPaths } from '../core/paths.js';
-import { splitTextIntoChunks } from '../core/tokenizer.js';
+import { splitTextIntoChunks, chunkSizeOf, chunkSizeFor } from '../core/tokenizer.js';
 import { carryExtraction } from '../core/rechunk.js';
 import { loadPassport, savePassport, isEmptyPassport } from '../core/passport.js';
-import config from '../config.js';
 
 const ROOT = process.cwd();
 const [, , prefix, ...rest] = process.argv;
 const dryRun = rest.includes('--dry-run');
+const tokensAt = rest.indexOf('--tokens');
+const tokens = tokensAt === -1 ? null : Number(rest[tokensAt + 1]);
 const die = (message) => { console.error(message); process.exit(1); };
-if (!prefix) die('Usage: node src_v4/tools/rechunk.js <project> [--dry-run]');
+if (!prefix) die('Usage: node src_v4/tools/rechunk.js <project> [--tokens N] [--dry-run]');
+if (tokensAt !== -1 && !(tokens >= 200)) die('--tokens takes a number of tokens a chunk, 200 or more.');
 
 const paths = projectPaths(ROOT, prefix);
 if (!fs.existsSync(paths.state)) die(`No project "${prefix}" (looked for ${paths.state}).`);
@@ -54,7 +58,8 @@ const breaks = [...new Set(spans.flatMap(s => [starts[s.fromChunk], starts[s.toC
     .filter(o => o > 0 && o < at);
 
 const source = old.map(c => c.original).join('');
-const cut = splitTextIntoChunks(source, breaks);
+const sizeNow = tokens ? chunkSizeFor(tokens) : chunkSizeOf();
+const cut = splitTextIntoChunks(source, breaks, sizeNow);
 const { chunks, stats, refused } = carryExtraction(old, cut);
 if (refused) die(`Not re-cutting: ${refused}.`);
 
@@ -70,7 +75,7 @@ const map = spans.map(s => ({ ...s, fromChunk: chunkAt(starts[s.fromChunk]), toC
 const straddling = map.filter(s => newStarts[s.fromChunk] !== starts[spans[map.indexOf(s)].fromChunk]).length;
 
 const size = (list) => list.map(c => c.original.length).sort((a, b) => a - b)[list.length >> 1];
-console.log(`Chunk size now ${config.pipeline.chunkBaseTokens}+${config.pipeline.chunkOverflowTokens} tokens.`);
+console.log(`Chunk size now ${sizeNow.base}+${sizeNow.overflow} tokens.`);
 console.log(`${old.length} chunks (median ${size(old)} characters) → ${chunks.length} (median ${size(chunks)}).`);
 if (spans.length) console.log(`Point-of-view map: ${spans.length} span(s) renumbered, ${breaks.length} break(s) kept${straddling ? `, ${straddling} not on a chunk edge` : ''}.`);
 console.log(`Extracted terms: ${stats.terms} carried — ${stats.located} by their text${stats.fallback ? `, ${stats.fallback} by overlap` : ''}; `
@@ -85,6 +90,7 @@ if (dryRun) {
 
 fs.copyFileSync(paths.state, paths.state.replace(/\.json$/, '.before-rechunk.json'));
 state.setChunks(chunks);
+state.data.metadata.chunkSize = sizeNow;
 state.save();
 if (spans.length) {
     fs.copyFileSync(paths.passport, paths.passport.replace(/\.json$/, '.before-rechunk.json'));

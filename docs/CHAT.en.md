@@ -41,7 +41,7 @@ node src_v4/main.js --stage=export --file=txt/Book.txt                   # 7. as
 ## 1. The project
 
 ```bash
-node src_v4/tools/prep.js init txt/Book.txt [--lang LANGUAGE] [--suffix CODE]
+node src_v4/tools/prep.js init txt/Book.txt [--lang LANGUAGE] [--suffix CODE] [--tokens N]
 ```
 
 Cuts the book into chunks and creates the project. No model is called. The
@@ -49,11 +49,14 @@ language and the suffix default to the settings. The language is written the
 way the model's instructions expect it: "German" with English instructions,
 «немецкий» with Russian ones.
 
-The chunk size is set in the settings (`chunkBaseTokens` and
-`chunkOverflowTokens`) before `init`. On this route chunks can be larger than
-usual, 4,000–6,000 tokens. Too large gets in the way of fixes: a fix turn
-rewrites the whole chunk. A project cut earlier can be cut again with
-`node src_v4/tools/rechunk.js Book`, as long as nothing in it is translated.
+`--tokens N` is the chunk size in tokens, 5,000 by default (`batch.chunkTokens`).
+A chunk closes near it, at the end of a paragraph; a chapter end closes it
+sooner. Chunks are larger on this route than chunk by chunk: the chat itself
+holds the context. Too large gets in the way of fixes: a fix turn rewrites the
+whole chunk. The size is kept with the project, and the passport's
+point-of-view boundaries re-cut the book at the same size. A project cut
+earlier can be cut again with `node src_v4/tools/rechunk.js Book --tokens N`,
+as long as nothing in it is translated.
 
 ## 2. Preparation: glossary and passport
 
@@ -168,8 +171,7 @@ the same chat or a new one. Save the answer as `batch/answer_NNN.txt`. If the
 answer breaks off, save its continuation as `answer_NNNb.txt`. `import` checks
 the answer and writes the accepted chunks.
 
-- `--size` — chunks per turn. 15 by default; 8 is sensible for chunks of about
-  1,800 tokens.
+- `--size` — chunks per turn, 10 by default.
 - `--from N` — start at chunk N.
 - `--file` asks the model to write its answer to a file with code execution.
   `import` takes it from the downloads folder.
@@ -265,7 +267,8 @@ about 10,000 tokens to every turn.
 
 In `src_v4/config.js`:
 
-- `batch.size` — chunks per turn (15).
+- `batch.size` — chunks per turn (10).
+- `batch.chunkTokens` — the chunk size at `init` (5,000).
 - `batch.epochTokens` — when to open a new chat (950,000).
 - `batch.seedTokens` — how much of the translated book goes into a new chat's
   head (300,000).

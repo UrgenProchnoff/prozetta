@@ -5,10 +5,9 @@
  * then terms, then the passport — every task after the book, so the book is a
  * shared prefix the chat caches.
  *
- *   node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE]
- *       Create the project from the book: cut it into chunks at the size the
- *       settings hold (pipeline.chunkBaseTokens + chunkOverflowTokens) and set
- *       the target language. No model is called — the stages of main.js create a
+ *   node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE] [--tokens N]
+ *       Create the project from the book: cut it into chunks of about N tokens
+ *       (config.batch.chunkTokens, 5000) and set the target language. No model is called — the stages of main.js create a
  *       project too, but each of them goes on to call one. The project is named
  *       after the file, as there.
  *
@@ -40,7 +39,7 @@ import fs from 'fs';
 import path from 'path';
 import { ProjectState } from '../core/state_manager.js';
 import { projectPaths } from '../core/paths.js';
-import { countTokens, stripInvisibleRuns, splitTextIntoChunks } from '../core/tokenizer.js';
+import { countTokens, stripInvisibleRuns, splitTextIntoChunks, chunkSizeFor } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
 import { prepGlossary } from '../core/glossary_prep.js';
 import { sendPromptFiles } from '../core/agy_chat.js';
@@ -68,7 +67,7 @@ function flag(name) {
 }
 
 if (!['init', 'build', 'run', 'apply'].includes(command) || !prefix) {
-    die('Usage: node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE]\n' +
+    die('Usage: node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE] [--tokens N]\n' +
         '       node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]\n' +
         '       node src_v4/tools/prep.js run <project> [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/prep.js apply <project> [--only glossary|passport] [--min-chunks N] [--model NAME] [--replace]');
@@ -83,11 +82,16 @@ if (command === 'init') {
     const meta = state.data.metadata;
     const lang = option('lang');
     const suffix = option('suffix');
+    const chunkTokens = Number(option('tokens') || config.batch.chunkTokens);
+    if (!(chunkTokens >= 200)) die('--tokens takes a number of tokens a chunk, 200 or more.');
+    if (suffix !== undefined && !/^[\w-]{1,20}$/.test(suffix)) die('--suffix takes 1-20 letters, digits, _ or -.');
     meta.sourceFile = file;
     meta.filePrefix = name;
     meta.targetLanguage = lang || meta.targetLanguage || config.translation.targetLanguage;
     meta.langSuffix = suffix || meta.langSuffix || config.translation.langSuffix;
-    state.setChunks(splitTextIntoChunks(stripInvisibleRuns(fs.readFileSync(file, 'utf-8'))));
+    meta.mode = 'chat';
+    meta.chunkSize = chunkSizeFor(chunkTokens);
+    state.setChunks(splitTextIntoChunks(stripInvisibleRuns(fs.readFileSync(file, 'utf-8')), [], meta.chunkSize));
     state.save();
     const chunks = state.getChunks();
     const tokens = chunks.reduce((n, c) => n + (c.tokens || 0), 0);
@@ -232,6 +236,12 @@ if (command === 'apply') {
             }
         }
         writeFileAtomic(paths.glossary, JSON.stringify(glossary, null, 2));
+        // What was dropped and why, for the interface to show: in a log it
+        // scrolls away with the rest.
+        writeFileAtomic(path.join(dir, 'report.json'), JSON.stringify({
+            appliedAt: new Date().toISOString(), minChunks, entries: glossary.length,
+            withReference: Boolean(reference), ...report,
+        }, null, 2));
 
         const list = (items) => items.length > 15 ? `${items.slice(0, 15).join(', ')} … (+${items.length - 15})` : items.join(', ');
         console.log(`Glossary: ${glossary.length} entries — ${report.names} names and ${report.terms} terms with their forms.`);

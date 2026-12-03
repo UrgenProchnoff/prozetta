@@ -21,7 +21,7 @@ import { nameRegex } from '../core/text_stats.js';
 import { profileForText, reloadLearnedProfiles } from '../core/language.js';
 import { learnLanguageProfile, validateLanguageProfile, saveLearnedProfile } from '../core/language_learn.js';
 import { spansFromQuotes } from '../core/quoted_spans.js';
-import { splitTextIntoChunks, chunkTokens, countTokens } from '../core/tokenizer.js';
+import { splitTextIntoChunks, chunkTokens, countTokens, chunkSizeOf } from '../core/tokenizer.js';
 import { fingerprint, fingerprintMismatch } from '../core/book_call.js';
 import { carryExtraction } from '../core/rechunk.js';
 import { loadPassport, savePassport, handEdited, acceptedNotes, mergeNotes } from '../core/passport.js';
@@ -525,7 +525,7 @@ export function applyPovMapAnswer(state, answer, meta) {
             `a fresh project on the same source would be cut cleanly.`);
     } else {
         const source = chunks.map(c => c.original).join('');
-        const resplit = splitTextIntoChunks(source, offsets);
+        const resplit = splitTextIntoChunks(source, offsets, chunkSizeOf(state.data.metadata));
 
         // The splitter returns bare chunks, so the extraction's work has to be
         // moved across by hand — otherwise a re-split silently throws away every

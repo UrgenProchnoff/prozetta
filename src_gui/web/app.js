@@ -1935,6 +1935,536 @@ async function renderGlossary(prefix) {
 }
 
 // ============================================================
+// The chat route on the monitor (docs/CHAT.*)
+// ============================================================
+
+/**
+ * The monitor's steps for a book translated in one chat. Assessment and export
+ * are the pipeline's own and keep their names; the rest run the chat tools.
+ */
+const CHAT_STAGES = new Set(['c.project', 'c.prep', 'c.reference', 'c.prune', 'c.batch', 'c.fix']);
+Object.assign(STAGE_LABEL, {
+    'c.project': 'chat.stepProject', 'c.prep': 'chat.stepPrep', 'c.reference': 'chat.stepReference',
+    'c.prune': 'chat.stepPrune', 'c.batch': 'chat.stepBatch', 'c.fix': 'chat.stepFix',
+});
+/** The tool behind a step, which is also its folder of requests and answers. */
+const CHAT_TOOL = { 'c.prep': 'prep', 'c.reference': 'reference', 'c.prune': 'prune', 'c.batch': 'batch', 'c.fix': 'batch' };
+
+/** The step a running chat job belongs to, from its `tool.command`. */
+function chatJobStep(job) {
+    if (!job) return null;
+    if (job === 'prep.init') return 'c.project';
+    if (job === 'batch.fix') return 'c.fix';
+    return { prep: 'c.prep', reference: 'c.reference', prune: 'c.prune', batch: 'c.batch' }[String(job).split('.')[0]] || null;
+}
+
+/**
+ * Everything the monitor shows of the chat route: its steps, what Start does on
+ * each, and the card under the roadmap where a step's options are and where a
+ * request is carried by hand.
+ *
+ * Start does the next thing the step needs — build the requests, send them
+ * through agy, apply the answers — and carries on to the one after while the
+ * page is open. Without agy it stops at the requests, and the card is where
+ * they go out and the answers come back, written under the names the tools
+ * read, so the command line and the page can take turns on one project.
+ *
+ * @param {object} ctx  el, summary(), selected(), appendSeparator(), langInput, suffixInput, onChange()
+ */
+function createChatRoute(prefix, ctx) {
+    const P = encodeURIComponent(prefix);
+    const el = ctx.el;
+    let chat = null;   // GET /api/projects/:p/chat
+    let agy = null;    // GET /api/agy
+    let chain = null;  // { stage, last } — what Start is carrying on through
+    let manualOpen = false;
+
+    const answered = x => (x?.prompts || []).filter(p => p.answered).length;
+    const allAnswered = x => !!x && x.prompts.length > 0 && answered(x) === x.prompts.length;
+    const queuedCount = s => (s?.adviceQueue || []).reduce((n, q) => n + q.items.length, 0);
+    const pad = n => String(n).padStart(3, '0');
+    const mb = chars => t('chat.mb', { mb: (chars / 1048576).toFixed(2) });
+
+    async function load() {
+        try { chat = await api(`/api/projects/${P}/chat`); } catch { /* keep what was there */ }
+        return chat;
+    }
+    async function loadAgy(fresh = false) {
+        try { agy = await api(fresh ? '/api/agy?fresh=1' : '/api/agy'); } catch { agy = { installed: false }; }
+        draw();
+    }
+
+    const mode = () => chat?.mode || 'chunks';
+
+    /** What the inputs of the card say now; absent inputs are absent options. */
+    function values() {
+        const q = id => el.querySelector('#' + id);
+        const num = id => { const v = q(id)?.value; return v && Number(v) > 0 ? Number(v) : undefined; };
+        const box = id => !!q(id)?.checked;
+        return {
+            tokens: num('ch-tokens'), model: q('ch-model')?.value.trim() || undefined,
+            reference: q('ch-reference')?.value || undefined, refFile: q('ch-reffile')?.value || undefined,
+            replace: box('ch-replace'), minChunks: num('ch-minchunks'),
+            parts: num('ch-parts'), book: box('ch-book'), separate: box('ch-separate'), target: num('ch-target'),
+            size: num('ch-size'), turns: num('ch-turns'), newChat: box('ch-newchat'), noSummary: box('ch-nosummary'),
+            chatTokens: num('ch-chattokens'),
+        };
+    }
+
+    function steps(s, pipelineSteps) {
+        const total = s?.total || 0;
+        const done = s ? s.statuses.success + s.statuses.best_effort : 0;
+        const exch = x => x?.prompts?.length ? t('chat.answers', { n: answered(x), total: x.prompts.length }) : '—';
+        const queued = queuedCount(s);
+        const from = stage => pipelineSteps.find(st => st.stage === stage);
+        return [
+            { stage: 'c.project', spine: true, name: t('chat.stepProject'), sub: total ? t('chat.chunksN', { n: total }) : '—', done: total > 0 },
+            { stage: 'c.prep', spine: true, name: t('chat.stepPrep'),
+              sub: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : exch(chat?.prep), done: !!s?.glossaryCount },
+            { stage: 'c.reference', name: t('chat.stepReference'), sub: exch(chat?.reference), done: allAnswered(chat?.reference) },
+            { stage: 'c.prune', name: t('chat.stepPrune'), sub: exch(chat?.prune), done: allAnswered(chat?.prune) },
+            { stage: 'c.batch', spine: true, name: t('chat.stepBatch'), sub: total ? `${done}/${total}` : '—', done: total > 0 && done >= total },
+            from('review'),
+            { stage: 'c.fix', name: t('chat.stepFix'), sub: queued ? t('chat.queuedSub', { n: queued }) : '—', done: !!s?.translationReview && !queued },
+            from('export'),
+        ].filter(Boolean);
+    }
+
+    function recommend(s) {
+        const total = s?.total || 0;
+        if (!total) return { stage: 'c.project', text: t('chat.rec.project') };
+        if (!s.glossaryCount) {
+            const x = chat?.prep;
+            return { stage: 'c.prep', text: t(!x?.prompts?.length ? 'chat.rec.prep' : allAnswered(x) ? 'chat.rec.prepApply' : 'chat.rec.prepAnswers') };
+        }
+        const queued = queuedCount(s);
+        if (queued) return { stage: 'c.fix', text: t('chat.rec.fix', { n: queued }) };
+        const done = s.statuses.success + s.statuses.best_effort;
+        if (done < total) return { stage: 'c.batch', text: t('chat.rec.batch', { done, total }) };
+        return { stage: 'export', text: t('rec.allDone') };
+    }
+
+    // --- what Start does ---
+
+    function buildCommand(stage, v) {
+        if (stage === 'c.prep') return { tool: 'prep', command: 'build', options: { reference: v.reference } };
+        if (stage === 'c.reference') {
+            if (!v.refFile) return { error: t('chat.needReferenceFile') };
+            return { tool: 'reference', command: 'build', options: { file: v.refFile, parts: v.parts, book: v.book, separate: v.separate } };
+        }
+        return { tool: 'prune', command: 'build', options: { target: v.target } };
+    }
+    const applyCommand = (stage, v) => ({
+        tool: CHAT_TOOL[stage], command: 'apply',
+        options: stage === 'c.prep' ? { replace: v.replace, 'min-chunks': v.minChunks } : { replace: v.replace },
+    });
+    const sendCommand = (stage, v) => ({ tool: CHAT_TOOL[stage], command: 'run', options: { model: v.model } });
+
+    function batchRun(stage, v, pending) {
+        return {
+            tool: 'batch', command: 'run',
+            options: {
+                fix: stage === 'c.fix', size: v.size, turns: stage === 'c.fix' ? undefined : v.turns,
+                'new-chat': v.newChat, 'no-summary': v.noSummary, model: v.model, force: !!pending,
+            },
+        };
+    }
+
+    /** The next thing a step needs, as a tool command; `manual` when only a person can do it. */
+    function nextCommand(stage) {
+        const v = values();
+        if (CHAT_TOOL[stage] && stage !== 'c.batch' && stage !== 'c.fix') {
+            const x = chat?.[CHAT_TOOL[stage]];
+            if (!x?.build || !x.prompts.length) return buildCommand(stage, v);
+            if (!allAnswered(x)) return agy?.installed ? sendCommand(stage, v) : { manual: true };
+            return applyCommand(stage, v);
+        }
+        if (stage === 'c.batch' || stage === 'c.fix') {
+            const last = chat?.batch?.turns?.at(-1);
+            const pending = last && !last.importedAt ? last : null;
+            // An answer carried by hand and not yet imported goes in first.
+            if (pending?.answers.length) return { tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } };
+            // By hand the next thing is a turn to carry: built here, then the
+            // card shows it. One already waiting for its answer is the person's.
+            if (!agy?.installed) {
+                if (pending) return { manual: true, waiting: true };
+                return { tool: 'batch', command: stage === 'c.fix' ? 'fix' : 'next', options: { size: v.size, 'new-chat': v.newChat } };
+            }
+            // agy continues only conversations it holds. A chat opened by hand
+            // is left for a new one, and asking the old chat for its summary
+            // needs agy too — so without a summary carried by hand the new chat
+            // opens without one. Asked first, not discovered as a failed run.
+            const b = chat?.batch;
+            if (b?.epoch && !b.chat.viaAgy && !b.chat.closed) {
+                return {
+                    ...batchRun(stage, { ...v, newChat: true, noSummary: true }, pending),
+                    confirm: t('chat.confirmHandChat', { n: b.epoch }),
+                    cancelToManual: true,
+                };
+            }
+            return { ...batchRun(stage, v, pending), confirm: pending ? t('chat.confirmForce', { n: pending.n }) : null };
+        }
+        return null;
+    }
+
+    const cleanOptions = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined && v !== false && v !== ''));
+
+    async function runCommand(cmd) {
+        try {
+            await api(`/api/projects/${P}/chat/run`, { method: 'POST', body: { tool: cmd.tool, command: cmd.command, options: cleanOptions(cmd.options) } });
+            ctx.appendSeparator(t('mon.logRunSeparator', { stage: t(`chat.cmd.${cmd.tool}.${cmd.command}`) }));
+            toast(t('mon.stageStarted', { stage: t(`chat.cmd.${cmd.tool}.${cmd.command}`) }), 'ok');
+            return true;
+        } catch (e) {
+            chain = null;
+            toast(e.message, 'error');
+            return false;
+        }
+    }
+
+    async function init() {
+        const body = { tokens: values().tokens };
+        if (ctx.langInput.value.trim()) body.lang = ctx.langInput.value.trim();
+        if (ctx.suffixInput.value.trim()) body.suffix = ctx.suffixInput.value.trim();
+        try {
+            await api(`/api/projects/${P}/chat/init`, { method: 'POST', body });
+            ctx.appendSeparator(t('mon.logRunSeparator', { stage: t('chat.cmd.prep.init') }));
+        } catch (e) {
+            toast(e.message, 'error');
+        }
+    }
+
+    async function start(stage) {
+        if (stage === 'c.project') return init();
+        const cmd = nextCommand(stage);
+        if (!cmd) return;
+        if (cmd.error) { toast(cmd.error, 'error'); return; }
+        if (cmd.manual) { openManual(); toast(t(cmd.waiting ? 'chat.waitingAnswer' : 'chat.agyMissingStart'), cmd.waiting ? 'ok' : 'error'); return; }
+        if (cmd.confirm && !confirm(cmd.confirm)) { if (cmd.cancelToManual) openManual(); return; }
+        chain = { stage, last: cmd.command };
+        await runCommand(cmd);
+    }
+
+    /** A job has ended: take in what it wrote, and carry Start on if it was Start's. */
+    async function onJobEnd(code) {
+        const was = chain;
+        chain = null;
+        await load();
+        if (agy?.installed) loadAgy(true);
+        draw();
+        ctx.onChange();
+        if (!was || code !== 0) return;
+        const next = nextCommand(was.stage);
+        if (!next || next.error || next.confirm || next.command === was.last) return;
+        if (next.manual) { manualOpen = true; draw(); toast(t('chat.builtManual'), 'ok'); return; }
+        // A turn built by hand is not followed by another.
+        if (was.last === 'next' || was.last === 'fix') return;
+        // Replacing a glossary is a decision, not a step.
+        if (next.command === 'apply' && was.stage === 'c.prep' && ctx.summary()?.glossaryCount && !values().replace) {
+            toast(t('chat.readyToApply'), 'ok');
+            return;
+        }
+        chain = { stage: was.stage, last: next.command };
+        await runCommand(next);
+    }
+
+    function openManual() {
+        manualOpen = true;
+        draw();
+        const box = el.querySelector('#ch-manual');
+        box?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    // --- the card ---
+
+    function agyLine() {
+        if (!agy) return `<div class="chat-agy cfg-hint">${esc(t('chat.agyChecking'))}</div>`;
+        if (!agy.installed) return `<div class="chat-agy cfg-hint">${esc(t('chat.agyMissing'))}</div>`;
+        const model = values().model || agy.model || '';
+        const group = /claude|gpt/i.test(model) ? /claude|gpt/i : /gemini/i;
+        const quota = (agy.quota || []).filter(q => group.test(q.group)).map(q => {
+            const which = /week/i.test(q.limit) ? t('chat.quotaWeek') : /five|5/i.test(q.limit) ? t('chat.quota5h') : q.limit;
+            return `<span class="${q.remaining < 20 ? 'chat-low' : ''}" title="${esc(q.resetsAt ? t('chat.quotaResets', { at: fmtDate(q.resetsAt) }) : '')}">${esc(which)} ${q.remaining}%</span>`;
+        }).join(' · ');
+        return `<div class="chat-agy">
+            <span class="cfg-hint">agy ${esc(agy.version || '')}</span>
+            ${quota ? `<span class="cfg-hint">${esc(t('chat.quota'))}: ${quota}</span>` : ''}
+            <span class="spacer"></span>
+            <label class="cfg-hint">${esc(t('chat.model'))}
+                <input id="ch-model" data-keep type="text" placeholder="${esc(agy.model || '')}" style="width:190px"></label>
+        </div>`;
+    }
+
+    function books(selected = '') {
+        // The book itself is no earlier book of its series.
+        return (chat?.books || []).filter(b => b !== `${prefix}.txt`).map(b => `<option value="${esc(b)}" ${b === selected ? 'selected' : ''}>${esc(b)}</option>`).join('');
+    }
+
+    function projectHtml() {
+        const s = ctx.summary();
+        if (s?.total) {
+            const size = chat.chunkSize ? `${chat.chunkSize.base}+${chat.chunkSize.overflow}` : t('chat.sizeUnknown');
+            return `<div class="cfg-hint">${esc(t('chat.projectMade', { n: s.total, size }))}</div>`;
+        }
+        return `<div class="cfg-hint">${esc(t('chat.purpose.project'))}</div>
+            <div class="chat-row">
+                <label>${esc(t('chat.chunkTokens'))}
+                    <input id="ch-tokens" data-keep type="number" min="200" step="500" value="${chat.defaults.chunkTokens}" style="width:90px"></label>
+                <span class="cfg-hint">${esc(t('chat.chunkTokensHint'))}</span>
+            </div>`;
+    }
+
+    function reportHtml(r) {
+        const list = items => esc(items.slice(0, 300).join(', ') + (items.length > 300 ? ' …' : ''));
+        const rows = [
+            ['single', t('chat.report.single', { n: r.minChunks })], ['notFound', t('chat.report.notFound')],
+            ['missingForms', t('chat.report.missingForms')], ['taken', t('chat.report.taken')],
+            ['unconfirmed', t('chat.report.unconfirmed')],
+        ].filter(([k]) => r[k]?.length).map(([k, label]) => `<details><summary>${esc(label)}: ${r[k].length}</summary><div class="chat-list">${list(r[k])}</div></details>`).join('');
+        return `<div class="chat-report">
+            <div>${esc(t('chat.report.head', { entries: r.entries, names: r.names, terms: r.terms, at: fmtDate(r.appliedAt) }))}
+            ${r.withReference ? esc(' ' + t('chat.report.confirmed', { n: r.confirmed })) : ''}</div>
+            ${rows}
+        </div>`;
+    }
+
+    /** One request: copy it, download it, and — the first one still unanswered — paste its answer. */
+    function promptRow(dir, p, k, total, open, label) {
+        const state = p.answered ? `<span class="badge b-success">${esc(t('chat.answered'))}</span>`
+            : p.stale ? `<span class="badge b-blocked" title="${esc(t('chat.staleTitle'))}">${esc(t('chat.stale'))}</span>` : '';
+        return `<div class="chat-prompt" data-dir="${dir}" data-name="${esc(p.name)}" data-answer="${esc(p.answer)}">
+            <div class="rev-head">
+                <strong>${esc(label || t('chat.promptN', { n: k + 1, total }))}</strong>
+                <span class="cfg-hint">${esc(mb(p.chars))}</span> ${state}
+                <span class="spacer"></span>
+                <button data-ch="copy">${esc(t('rev.copy'))}</button>
+                <a class="btn" href="/api/projects/${P}/chat/file?dir=${dir}&name=${encodeURIComponent(p.name)}&download=1">${esc(t('rev.download'))}</a>
+            </div>
+            ${open ? `<textarea id="ch-answer-${dir}-${k}" data-keep rows="5" placeholder="${esc(t('chat.pasteAnswer'))}"></textarea>
+                <div class="chat-row"><span class="spacer"></span><button data-ch="save" class="primary">${esc(t('chat.saveAnswer'))}</button></div>` : ''}
+        </div>`;
+    }
+
+    function exchangeHtml(stage) {
+        const tool = CHAT_TOOL[stage];
+        const x = chat[tool];
+        const s = ctx.summary();
+        const prepRef = x?.build?.reference ? x.build.reference.replace(/^txt\//, '') : '';
+        const opts = {
+            'c.prep': `<label>${esc(t('chat.reference'))} <select id="ch-reference" data-keep>
+                    <option value="">${esc(t('chat.noReference'))}</option>${books(prepRef)}</select></label>
+                <label title="${esc(t('chat.minChunksTitle'))}">${esc(t('chat.minChunks'))} <input id="ch-minchunks" data-keep type="number" min="1" placeholder="2" style="width:56px"></label>
+                ${s?.glossaryCount ? `<label><input id="ch-replace" data-keep type="checkbox"> ${esc(t('chat.replaceGlossary', { n: s.glossaryCount }))}</label>` : ''}`,
+            'c.reference': `<label>${esc(t('chat.referenceFile'))} <select id="ch-reffile" data-keep>
+                    <option value="">—</option>${books()}</select></label>
+                <label>${esc(t('chat.parts'))} <input id="ch-parts" data-keep type="number" min="1" placeholder="${esc(t('chat.auto'))}" style="width:70px"></label>
+                <label title="${esc(t('chat.withBookTitle'))}"><input id="ch-book" data-keep type="checkbox"> ${esc(t('chat.withBook'))}</label>
+                <label title="${esc(t('chat.separateTitle'))}"><input id="ch-separate" data-keep type="checkbox"> ${esc(t('chat.separate'))}</label>
+                <label><input id="ch-replace" data-keep type="checkbox"> ${esc(t('chat.replaceFindings'))}</label>`,
+            'c.prune': `<label>${esc(t('chat.target'))} <input id="ch-target" data-keep type="number" min="1" placeholder="800" style="width:80px"></label>
+                <label><input id="ch-replace" data-keep type="checkbox"> ${esc(t('chat.replaceFindings'))}</label>`,
+        }[stage];
+        const built = x?.build
+            ? t('chat.builtAt', { at: fmtDate(x.build.createdAt), n: x.prompts.length }) + (x.build.reference ? ` · ${x.build.reference}` : '')
+            : t('chat.notBuilt');
+        const firstOpen = (x?.prompts || []).findIndex(p => !p.answered);
+        const rows = (x?.prompts || []).map((p, k) => promptRow(tool, p, k, x.prompts.length, k === firstOpen)).join('');
+        const hint = tool === 'reference' && x?.build?.separate ? t('chat.manualHint.separate') : t('chat.manualHint.' + tool);
+        return `<div class="cfg-hint">${esc(t('chat.purpose.' + tool))}</div>
+            <div class="chat-row">${opts}</div>
+            <div class="chat-row">
+                <span class="cfg-hint">${esc(built)}</span>
+                ${x?.agy ? `<span class="cfg-hint">· ${esc(t('chat.agyUsed', { model: x.agy.model || '?', turns: x.agy.turns, context: fmtNum(x.agy.context || 0) }))}</span>` : ''}
+                <span class="spacer"></span>
+                <button data-ch="build">${esc(t(x?.build ? 'chat.rebuild' : 'chat.build'))}</button>
+                ${agy?.installed && x?.prompts?.length && !allAnswered(x) ? `<button data-ch="run">${esc(t('chat.sendAgy'))}</button>` : ''}
+                ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}
+            </div>
+            ${stage === 'c.prep' && x?.report ? reportHtml(x.report) : ''}
+            ${rows ? `<details class="usage-details" id="ch-manual" ${manualOpen || !agy?.installed ? 'open' : ''}>
+                <summary>${esc(t('chat.manualHeading'))}</summary>
+                <div class="cfg-hint">${esc(hint)}</div>${rows}</details>` : ''}`;
+    }
+
+    function batchHtml(kind) {
+        const b = chat.batch;
+        const s = ctx.summary();
+        const turns = b?.turns || [];
+        const last = turns.at(-1);
+        const pending = last && !last.importedAt ? last : null;
+        const lastDone = [...turns].reverse().find(tr => tr.importedAt);
+        const chatLine = b?.epoch
+            ? t('chat.chatLine', { n: b.epoch, k: fmtNum(b.chat.estimate || 0), limit: fmtNum(b.chat.limit), how: t(b.chat.measured ? 'chat.measured' : 'chat.assumed') })
+                + ' · ' + t(b.chat.viaAgy ? 'chat.viaAgy' : 'chat.byHand')
+                + (b.summaries.length ? ' · ' + t('chat.summaries', { list: b.summaries.join(', ') }) : '')
+                + (b.chat.closed ? ' · ' + t('chat.closed') : '')
+            : t('chat.noChatYet');
+        const full = b?.epoch && !b.chat.closed && (b.chat.estimate || 0) >= b.chat.limit * 0.9;
+        const queued = queuedCount(s);
+
+        const opts = `<label>${esc(t('chat.size'))} <input id="ch-size" data-keep type="number" min="1" value="${chat.defaults.size}" style="width:56px"></label>
+            ${kind === 'next' ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:90px"></label>` : ''}
+            <label title="${esc(t('chat.newChatTitle'))}"><input id="ch-newchat" data-keep type="checkbox"> ${esc(t('chat.newChat'))}</label>
+            <label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`;
+
+        const refused = lastDone?.refused?.length ? ': ' + lastDone.refused.map(r => `${r.id} (${r.code})`).join(', ') : '';
+        const lastHtml = lastDone ? `<div class="cfg-hint">${esc(t('chat.lastTurn', {
+            n: lastDone.n, chunks: lastDone.chunks, accepted: lastDone.accepted ?? '—', refused: lastDone.refused.length,
+        }) + refused)}</div>` : '';
+
+        let manual;
+        if (pending) {
+            const turnLabel = t(pending.kind === 'fix' ? 'chat.fixTurnN' : 'chat.turnN', { n: pending.n, chunks: pending.chunks });
+            manual = `<div class="chat-prompt" data-dir="batch" data-name="${esc(pending.file || '')}" data-answer="answer_${pad(pending.n)}.txt" data-kind="${pending.kind}">
+                <div class="rev-head">
+                    <strong>${esc(turnLabel)}</strong>
+                    ${pending.tokens ? `<span class="cfg-hint">~${esc(fmtNum(pending.tokens))}</span>` : ''}
+                    <span class="badge ${pending.newChat ? 'b-blocked' : 'b-success'}">${esc(t(pending.newChat ? 'chat.pasteNew' : 'chat.pasteSame', { n: pending.epoch }))}</span>
+                    <span class="spacer"></span>
+                    ${pending.file ? `<button data-ch="copy">${esc(t('rev.copy'))}</button>
+                    <a class="btn" href="/api/projects/${P}/chat/file?dir=batch&name=${pending.file}&download=1">${esc(t('rev.download'))}</a>` : ''}
+                </div>
+                ${pending.answers.length
+                    ? `<div class="chat-row"><span class="cfg-hint">${esc(t('chat.answerSaved', { files: pending.answers.join(', ') }))}</span>
+                        <span class="spacer"></span><button data-ch="import" class="primary">${esc(t('chat.import'))}</button></div>`
+                    : `<textarea id="ch-answer-batch-${pending.n}" data-keep rows="5" placeholder="${esc(t('chat.pasteAnswer'))}"></textarea>
+                        <div class="chat-row">
+                            <label title="${esc(t('chat.chatTokensTitle'))}">${esc(t('chat.chatTokens'))}
+                                <input id="ch-chattokens" data-keep type="number" min="1" style="width:110px"></label>
+                            <span class="spacer"></span>
+                            <button data-ch="rebuild-turn">${esc(t('chat.rebuildTurn'))}</button>
+                            <button data-ch="save-import" class="primary">${esc(t('chat.saveImport'))}</button>
+                        </div>`}
+            </div>`;
+        } else {
+            const summaryWaiting = b?.summaryPrompt && !b.chat.closed;
+            manual = `<div class="chat-row">
+                    <button data-ch="next" data-kind="${kind}" ${kind === 'fix' && !queued ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.buildFixTurn' : 'chat.buildTurn'))}</button>
+                    ${b?.epoch && !b.chat.closed ? `<button data-ch="summary" title="${esc(t('chat.askSummaryTitle'))}">${esc(t('chat.askSummary'))}</button>` : ''}
+                </div>
+                ${summaryWaiting ? promptRow('batch', { name: b.summaryPrompt, answer: `summary_${b.epoch}.txt`, chars: 0 }, 0, 1, true, t('chat.summaryPrompt', { n: b.epoch })).replace('data-ch="save"', 'data-ch="save-summary"') : ''}`;
+        }
+
+        return `<div class="cfg-hint">${esc(t(kind === 'fix' ? 'chat.purpose.fix' : 'chat.purpose.batch'))}</div>
+            <div class="chat-line ${full ? 'chat-low' : ''}">${esc(chatLine)}${full ? ' — ' + esc(t('chat.nearlyFull')) : ''}</div>
+            ${kind === 'fix' ? `<div class="cfg-hint">${esc(queued ? t('chat.fixQueued', { n: queued }) : t('chat.fixNothing'))}</div>` : ''}
+            ${lastHtml}
+            ${b?.redo ? `<div class="cfg-hint">${esc(t('chat.redo', { list: b.redo }))}</div>` : ''}
+            <div class="chat-row">${opts}
+                <span class="spacer"></span>
+                ${agy?.installed ? `<button data-ch="run" class="primary">${esc(t('chat.sendAgy'))}</button>` : ''}
+            </div>
+            <details class="usage-details" id="ch-manual" ${manualOpen || pending || !agy?.installed ? 'open' : ''}>
+                <summary>${esc(t('chat.manualTurns'))}</summary>
+                <div class="cfg-hint">${esc(t('chat.manualHint.batch'))}</div>
+                ${manual}
+            </details>`;
+    }
+
+    function draw() {
+        if (!chat || mode() !== 'chat') { el.innerHTML = ''; return; }
+        // The card is redrawn when a job ends; what was typed into it stays.
+        const keep = {};
+        el.querySelectorAll('[data-keep]').forEach(i => { keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+        const stage = ctx.selected();
+        const body = {
+            'c.project': projectHtml,
+            'c.prep': () => exchangeHtml('c.prep'),
+            'c.reference': () => exchangeHtml('c.reference'),
+            'c.prune': () => exchangeHtml('c.prune'),
+            'c.batch': () => batchHtml('next'),
+            'c.fix': () => batchHtml('fix'),
+        }[stage];
+        el.innerHTML = `<div class="card chat-card">
+            ${agyLine()}
+            ${body ? body() : `<div class="cfg-hint">${esc(t('chat.pipelineStep'))}</div>`}
+        </div>`;
+        for (const [id, v] of Object.entries(keep)) {
+            const i = el.querySelector('#' + CSS.escape(id));
+            if (!i) continue;
+            if (i.type === 'checkbox') i.checked = v; else if (v !== '') i.value = v;
+        }
+    }
+
+    el.addEventListener('toggle', (e) => { if (e.target.id === 'ch-manual') manualOpen = e.target.open; }, true);
+
+    el.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-ch]');
+        if (!btn) return;
+        const stage = ctx.selected();
+        const v = values();
+        const row = btn.closest('.chat-prompt');
+        const action = btn.dataset.ch;
+
+        if (action === 'copy') {
+            try {
+                const res = await api(`/api/projects/${P}/chat/file?dir=${row.dataset.dir}&name=${encodeURIComponent(row.dataset.name)}`);
+                await navigator.clipboard.writeText(res.text);
+                btn.textContent = t('rev.copied');
+            } catch (err) { toast(t('rev.copyFailed') + ' ' + err.message, 'error'); }
+            return;
+        }
+
+        if (action === 'save' || action === 'save-import' || action === 'save-summary') {
+            const area = row.querySelector('textarea');
+            if (!area?.value.trim()) return;
+            btn.disabled = true;
+            try {
+                await api(`/api/projects/${P}/chat/answer`, {
+                    method: 'POST', body: { dir: row.dataset.dir, name: row.dataset.answer, text: area.value },
+                });
+                area.value = '';
+                if (action === 'save-import') {
+                    await runCommand({ tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } });
+                } else {
+                    toast(t(action === 'save-summary' ? 'chat.summarySaved' : 'chat.answerTaken'), 'ok');
+                }
+                await load();
+                draw();
+                ctx.onChange();
+                const x = chat?.[CHAT_TOOL[stage]];
+                if (action === 'save' && allAnswered(x)) toast(t('chat.allAnswered'), 'ok');
+            } catch (err) {
+                toast(err.message, 'error');
+            }
+            btn.disabled = false;
+            return;
+        }
+
+        let cmd = null;
+        if (action === 'build') {
+            const x = chat?.[CHAT_TOOL[stage]];
+            if (x?.prompts?.some(p => p.answered) && !confirm(t('chat.rebuildConfirm'))) return;
+            cmd = buildCommand(stage, v);
+        }
+        if (action === 'run') cmd = (stage === 'c.batch' || stage === 'c.fix') ? nextCommand(stage) : sendCommand(stage, v);
+        if (action === 'apply') cmd = applyCommand(stage, v);
+        if (action === 'import') cmd = { tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } };
+        if (action === 'next') cmd = { tool: 'batch', command: btn.dataset.kind === 'fix' ? 'fix' : 'next', options: { size: v.size, 'new-chat': v.newChat } };
+        if (action === 'rebuild-turn') {
+            if (!confirm(t('chat.rebuildTurnConfirm'))) return;
+            cmd = { tool: 'batch', command: row.dataset.kind === 'fix' ? 'fix' : 'next', options: { size: v.size, 'new-chat': v.newChat, force: true } };
+        }
+        if (action === 'summary') cmd = { tool: 'batch', command: 'summary', options: {} };
+        if (!cmd) return;
+        if (cmd.error) { toast(cmd.error, 'error'); return; }
+        if (cmd.manual) { openManual(); toast(t('chat.agyMissingStart'), 'error'); return; }
+        if (cmd.confirm && !confirm(cmd.confirm)) { if (cmd.cancelToManual) openManual(); return; }
+        // Sending through agy carries on into the import and the next turns by
+        // itself; the other buttons do the one thing they say.
+        chain = action === 'run' ? { stage, last: cmd.command } : null;
+        await runCommand(cmd);
+    });
+
+    return {
+        load, loadAgy, draw, steps, recommend, start, onJobEnd, openManual,
+        mode,
+        setMode(m) { if (chat) chat.mode = m; },
+        hasManual: stage => !!CHAT_TOOL[stage],
+    };
+}
+
+// ============================================================
 // Monitor
 // ============================================================
 
@@ -1952,6 +2482,12 @@ async function renderMonitor(prefix) {
         <div class="mon-head">
             <h2>${esc(t('mon.heading'))}: ${esc(prefix)}</h2>
             <span id="m-status" class="badge"></span>
+            <!-- How this book is translated. Both ways write the same chunks,
+                 glossary and passport, so the switch can be made at any point. -->
+            <span id="m-mode" class="mode-switch" title="${esc(t('chat.modeTitle'))}">
+                <button data-mode="chat">${esc(t('chat.modeChat'))}</button>
+                <button data-mode="chunks">${esc(t('chat.modeChunks'))}</button>
+            </span>
             <span class="spacer"></span>
             <a class="btn" href="#/glossary/${encodeURIComponent(prefix)}">${esc(t('dash.glossary'))}</a>
             <a class="btn" href="#/passport/${encodeURIComponent(prefix)}">${esc(t('dash.passport'))}</a>
@@ -1978,6 +2514,7 @@ async function renderMonitor(prefix) {
                 <button id="m-stop" class="danger" disabled>${esc(t('mon.stop'))}</button>
             </div>
         </div>
+        <div id="m-chat"></div>
         <div class="card params-card">
             <label id="m-lang-wrap" title="${esc(t('mon.langHint'))}">${esc(t('mon.targetLangLabel'))}
                 <input id="m-lang" type="text" placeholder="${esc(t('mon.targetLangPlaceholder'))}" style="width:130px">
@@ -2002,7 +2539,7 @@ async function renderMonitor(prefix) {
                      groups also show the rule the corners follow: the top two
                      belong to Extraction, the bottom two to what came after. -->
                 <div class="legend">
-                    <fieldset class="legend-group">
+                    <fieldset class="legend-group" id="m-legend-extract">
                         <legend>${esc(t('mon.stepExtract'))}</legend>
                         <span><span class="dot blocked-dot"></span>${esc(t('legend.blocked'))}</span>
                         <span><span class="dot noterms-dot"></span>${esc(t('legend.noTerms'))}</span>
@@ -2050,6 +2587,17 @@ async function renderMonitor(prefix) {
     const hintEl = document.getElementById('m-hint');
     const langInput = document.getElementById('m-lang');
     const suffixInput = document.getElementById('m-suffix');
+    const modeEl = document.getElementById('m-mode');
+
+    const chatRoute = createChatRoute(prefix, {
+        el: document.getElementById('m-chat'),
+        summary: () => summary,
+        selected: () => selectedStage,
+        appendSeparator: (text) => appendSeparator(text),
+        langInput, suffixInput,
+        onChange: () => applyRecommendation(),
+    });
+    const isChat = () => chatRoute.mode() === 'chat';
 
     // Size the console to end just above the footer instead of a fixed height:
     // measure its document position so the page itself doesn't grow a scrollbar.
@@ -2101,9 +2649,12 @@ async function renderMonitor(prefix) {
 
     // Where is the project in the pipeline? Drives the recommended next stage.
     function recommend(s) {
+        if (isChat()) return chatRoute.recommend(s);
         if (!s || s.total === 0)
             return { stage: '1', text: t('rec.notCreated') };
-        if (s.extracted < s.total)
+        // A glossary made another way — in one chat, from the whole book — is
+        // what extraction would have produced; the step is not owed then.
+        if (s.extracted < s.total && !s.glossaryCount)
             return { stage: '1', text: t('rec.stage1Incomplete', { done: s.extracted, total: s.total }) };
         const done = s.statuses.success + s.statuses.best_effort;
         // Advice accepted from the review is work the person has already agreed
@@ -2154,7 +2705,7 @@ async function renderMonitor(prefix) {
         if (stage !== '2') return null;
         if (!s || s.total === 0)
             return t('pre.notCreated');
-        if (s.extracted < s.total)
+        if (s.extracted < s.total && !s.glossaryCount)
             return t('pre.stage1Incomplete', { done: s.extracted, total: s.total });
         if (!s.glossaryCount)
             return t('pre.glossaryEmpty');
@@ -2196,7 +2747,7 @@ async function renderMonitor(prefix) {
             // make it better and can be skipped, and seven identical circles gave
             // no way to tell which was which — a person reading them saw seven
             // obligations.
-            { stage: '1', spine: true, name: t('mon.stepExtract'), sub: total ? `${s.extracted}/${total}` : '—', done: total > 0 && s.extracted >= total },
+            { stage: '1', spine: !(s?.glossaryCount && s.extracted < total), name: t('mon.stepExtract'), sub: total ? `${s.extracted}/${total}` : '—', done: total > 0 && s.extracted >= total },
             { stage: null, spine: true, name: t('mon.stepGlossary'), sub: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : '—', done: !!s?.glossaryCount },
             // The review is optional but sits before translation on purpose: its
             // whole value is fixing the cheat sheet before it has been used on
@@ -2227,8 +2778,10 @@ async function renderMonitor(prefix) {
               sub: s?.exported ? (s.exported.stale ? t('mon.exportStale') : t('mon.exportFresh')) : '—',
               done: !!(s?.exported && !s.exported.stale) },
         ].filter(st => withBook || !['passport', 'glossary', 'review'].includes(st.stage));
-        stepsEl.innerHTML = steps.map((st, i) => {
-            const active = !!(summary?.runningStage && st.stage === summary.runningStage);
+        const shown = isChat() ? chatRoute.steps(s, steps) : steps;
+        const runningStep = chatJobStep(summary?.runningStage) || summary?.runningStage;
+        stepsEl.innerHTML = shown.map((st, i) => {
+            const active = !!(runningStep && st.stage === runningStep);
             const cls = ['pipe-step',
                 st.done ? 'done' : '',
                 st.spine ? 'spine' : 'optional',
@@ -2240,7 +2793,7 @@ async function renderMonitor(prefix) {
                 : st.stage === rec ? t('mon.recommendedTag', { base: st.name })
                 : st.spine ? st.name : t('mon.stepOptional', { base: st.name });
             const star = st.stage === rec && !active ? ' <span class="pipe-star">★</span>' : '';
-            const line = i < steps.length - 1 ? `<div class="pipe-line ${st.done ? 'done' : ''}"></div>` : '';
+            const line = i < shown.length - 1 ? `<div class="pipe-line ${st.done ? 'done' : ''}"></div>` : '';
             return `<div class="${cls}" ${st.stage ? `data-stage="${st.stage}"` : ''} title="${esc(title)}">
                 <span class="pipe-dot">${active ? '' : st.done ? '✓' : ''}</span>
                 <span class="pipe-name">${esc(st.name)}${star}</span>
@@ -2261,19 +2814,55 @@ async function renderMonitor(prefix) {
         stageChosen = true; // explicit user choice — stop following the recommendation
         drawSteps();
         syncManual();
+        chatRoute.draw();
+    });
+
+    /** Whether a step belongs to the roadmap of the mode on screen. */
+    function validStage(stage) {
+        return isChat() ? (CHAT_STAGES.has(stage) || stage === 'review' || stage === 'export') : !CHAT_STAGES.has(stage);
+    }
+
+    function drawMode() {
+        const m = chatRoute.mode();
+        modeEl.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+        document.getElementById('m-reset').hidden = m === 'chat';
+        document.getElementById('m-legend-extract').hidden = m === 'chat';
+        const hint = t(m === 'chat' ? 'chat.langHint' : 'mon.langHint');
+        document.querySelector('.lang-row-hint').textContent = hint;
+        document.getElementById('m-lang-wrap').title = hint;
+    }
+
+    modeEl.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-mode]');
+        if (!b || b.dataset.mode === chatRoute.mode()) return;
+        // A book not created yet has nothing to record the mode in: the step
+        // that creates it does.
+        if (summary?.total) {
+            try { await api(`/api/projects/${encodeURIComponent(prefix)}/mode`, { method: 'POST', body: { mode: b.dataset.mode } }); }
+            catch (err) { toast(err.message, 'error'); return; }
+        }
+        chatRoute.setMode(b.dataset.mode);
+        stageChosen = false;
+        drawMode();
+        drawGrid();
+        applyRecommendation();
+        chatRoute.draw();
+        if (isChat()) chatRoute.loadAgy();
     });
 
     function applyRecommendation() {
         const rec = recommend(summary);
+        const before = selectedStage;
         // Not while a stage runs: the button is disabled anyway, and re-aiming it
         // under a person's hand is what the previous behaviour was guarding against.
-        if (!stageChosen && !running) selectedStage = rec.stage;
+        if ((!stageChosen || !validStage(selectedStage)) && !running) selectedStage = rec.stage;
         drawSteps();
         syncManual();
         hintEl.hidden = false;
         hintEl.textContent = t('mon.recommendPrefix', { text: rec.text });
         syncLangControls();
         fitLog();
+        if (selectedStage !== before) chatRoute.draw();
     }
 
     function setRunning(v) {
@@ -2402,7 +2991,9 @@ async function renderMonitor(prefix) {
                 : '';
             const corners = (c.fixed ? '<span class="c-fixed"></span>' : '')
                 + (c.disputed ? '<span class="c-disputed"></span>' : '');
-            return `<a class="chunk-cell s-${c.status} ${c.extracted ? '' : 'no-terms'} ${c.blocked ? 'blocked' : ''} ${c.advice ? 'advice' : ''} ${c.i === activeChunk && running ? 'active' : ''}"
+            // In a chat no chunk is extracted on its own, and the corner would
+            // mark every one of them.
+            return `<a class="chunk-cell s-${c.status} ${c.extracted || isChat() ? '' : 'no-terms'} ${c.blocked ? 'blocked' : ''} ${c.advice ? 'advice' : ''} ${c.i === activeChunk && running ? 'active' : ''}"
                 ${scored ? `style="${cellTint(c.score)}"` : ''}
                 href="#/chunk/${encodeURIComponent(prefix)}/${c.i}" title="${esc(title)}">${c.i + 1}${scoreHtml}${corners}</a>`;
         }).join('');
@@ -2437,7 +3028,11 @@ async function renderMonitor(prefix) {
     function syncManual() {
         const kind = STAGE_BOOK_CALL[selectedStage];
         if (kind && kind !== manualKind) { manualKind = kind; drawReview(); }
-        if (manualBtn) manualBtn.hidden = !kind;
+        const chatManual = isChat() && chatRoute.hasManual(selectedStage);
+        if (manualBtn) {
+            manualBtn.hidden = !(kind || chatManual);
+            manualBtn.textContent = t(chatManual ? 'chat.manualHeading' : 'mon.buildPrompt');
+        }
     }
 
     function manualRunBox() {
@@ -2724,8 +3319,12 @@ async function renderMonitor(prefix) {
 
     // Initial load: summary + job backlog
     try { summary = await api(`/api/projects/${encodeURIComponent(prefix)}/summary`); } catch { summary = null; }
+    await chatRoute.load();
+    drawMode();
     drawGrid();
     applyRecommendation();
+    chatRoute.draw();
+    if (isChat()) chatRoute.loadAgy();
 
     try {
         const job = await api(`/api/projects/${encodeURIComponent(prefix)}/job`);
@@ -2744,11 +3343,13 @@ async function renderMonitor(prefix) {
         if (j.running === false && j.exitCode !== undefined) {
             appendLog(t('mon.processFinished', { code: j.exitCode }));
             refreshGrid();
+            if (isChat()) chatRoute.onJobEnd(j.exitCode);
         }
     });
 
     startBtn.addEventListener('click', async () => {
         const stage = selectedStage;
+        if (isChat() && CHAT_STAGES.has(stage)) { await chatRoute.start(stage); return; }
 
         const warning = preflight(stage, summary);
         if (warning && !confirm(warning)) return;
@@ -2793,6 +3394,7 @@ async function renderMonitor(prefix) {
     });
 
     manualBtn.addEventListener('click', () => {
+        if (isChat() && chatRoute.hasManual(selectedStage)) { chatRoute.openManual(); return; }
         manualKind = STAGE_BOOK_CALL[selectedStage] || manualKind;
         manualOpen = true;
         drawReview();

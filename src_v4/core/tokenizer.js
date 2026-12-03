@@ -2,8 +2,35 @@ import { fromPreTrained } from "@lenml/tokenizer-gemma3";
 import config from '../config.js';
 import { isHeading } from './book_assembler.js';
 
-const TOKENS_LIMIT_1 = config.pipeline.chunkBaseTokens;
-const TOKENS_LIMIT_2 = config.pipeline.chunkOverflowTokens;
+/**
+ * The chunk size a project was cut at, or the settings' size for a project that
+ * never recorded one. A book prepared in one chat is cut far larger than one
+ * translated chunk by chunk, and every later re-cut (the point-of-view map,
+ * tools/rechunk.js) has to keep the size the project was made with rather than
+ * fall back to whatever the settings say today.
+ *
+ * @param {object} [metadata] the project's state.metadata
+ * @returns {{base: number, overflow: number}}
+ */
+export function chunkSizeOf(metadata) {
+    const own = metadata?.chunkSize;
+    if (own && Number(own.base) > 0 && Number(own.overflow) > 0) {
+        return { base: Number(own.base), overflow: Number(own.overflow) };
+    }
+    return { base: Number(config.pipeline.chunkBaseTokens), overflow: Number(config.pipeline.chunkOverflowTokens) };
+}
+
+/**
+ * The base and overflow for chunks of about `tokens` each. A chunk takes the
+ * base and then most of the overflow before it finds a paragraph end to close
+ * on — measured, the median lands near base + 0.85 × overflow — so these put
+ * the median at about `tokens`, with chapter ends and the paragraph search
+ * scattering the rest from about 0.6 to 1.3 of it.
+ */
+export function chunkSizeFor(tokens) {
+    const n = Math.max(200, Math.round(Number(tokens) || 0));
+    return { base: Math.round(n * 0.6), overflow: Math.round(n * 0.5) };
+}
 
 let tokenizer = null;
 
@@ -137,7 +164,9 @@ export function stripInvisibleRuns(text) {
  *   buried mid-chunk (measured: 28 of 36), and each such chunk carries two
  *   narrators into one translation request.
  */
-export function splitTextIntoChunks(text, extraBreakOffsets = []) {
+export function splitTextIntoChunks(text, extraBreakOffsets = [], size = chunkSizeOf()) {
+    const TOKENS_LIMIT_1 = size.base;
+    const TOKENS_LIMIT_2 = size.overflow;
     console.log('[Tokenizer] Splitting text into chunks...');
 
     // Normalize line endings
@@ -162,10 +191,20 @@ export function splitTextIntoChunks(text, extraBreakOffsets = []) {
     // otherwise pile onto the same chunk and blow it up several times over.
     const MAX_MERGED_TOKENS = TOKENS_LIMIT_1 + TOKENS_LIMIT_2 + MIN_TAIL_TOKENS;
 
+    // Running counts, a line at a time. Counting the whole fragment again on
+    // every line made the split quadratic in the chunk size: unnoticed at 1,000
+    // tokens a chunk, over a minute for a 400 KB book at 5,000. A sum of the
+    // lines' counts can differ from the count of their concatenation by a token
+    // where two lines meet, which moves a threshold by as much — nothing.
+    let base_tokens = 0;
+    let additional_tokens = 0;
+
     const flush = () => {
         const pending = base_fragment + raw_additional_fragment;
         base_fragment = '';
         raw_additional_fragment = '';
+        base_tokens = 0;
+        additional_tokens = 0;
         if (!pending.trim()) return;
 
         const tokens = countTokens(pending);
@@ -192,14 +231,16 @@ export function splitTextIntoChunks(text, extraBreakOffsets = []) {
         if (chapterBreaks.has(i)) flush();
 
         // If base is empty or small, add to base
-        if (countTokens(base_fragment) < TOKENS_LIMIT_1) {
+        if (base_tokens < TOKENS_LIMIT_1) {
             base_fragment += line;
+            base_tokens += countTokens(line);
         } else {
             // Base is full, start adding to additional
             raw_additional_fragment += line;
+            additional_tokens += countTokens(line);
 
             // Check if additional is full
-            if (countTokens(raw_additional_fragment) >= TOKENS_LIMIT_2) {
+            if (additional_tokens >= TOKENS_LIMIT_2) {
                 // Split the additional fragment smartly
                 const split = splitFragment(raw_additional_fragment);
 
@@ -213,7 +254,9 @@ export function splitTextIntoChunks(text, extraBreakOffsets = []) {
 
                 // Reset for next iteration
                 base_fragment = split.additional_fragment;
+                base_tokens = countTokens(base_fragment);
                 raw_additional_fragment = '';
+                additional_tokens = 0;
             }
         }
     }
