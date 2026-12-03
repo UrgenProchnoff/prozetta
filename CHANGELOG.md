@@ -11,6 +11,12 @@ predates the practice and carries none.
 
 **2026-12-03**
 
+- `66f3226` — agy can be the large model's provider (Settings → the large model
+  → Provider → agy): the passport, the glossary review and the translation
+  review then go through the Antigravity subscription, with no API key, and a
+  request may be up to 900,000 tokens instead of a free tier's 200,000. The
+  model is named from `agy models`, such as `gemini-4-neon-high`.
+
 - `cfb04a8` — The monitor's console fills the window again in a chat project: the
   chat card above the chunk grid had left it at its smallest height or taller
   than the window, changing as the card redrew.
