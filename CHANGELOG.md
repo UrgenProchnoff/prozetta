@@ -9,6 +9,28 @@ predates the practice and carries none.
 
 ## 1.1.0 — 2026-08-28
 
+**2026-12-03**
+
+- `6db9385` — A message longer than agy can take now reaches the model whole.
+  agy keeps only the first ~192 KB of a message and drops the rest without a
+  word, while reporting success: a new chat's seed, a long turn, a whole book
+  for the preparation arrived cut. Such a message now goes as files the agent
+  reads in order, and a turn that left one of them unread is failed instead of
+  taken. The thresholds are `agy.inlineBytes`, `agy.partBytes`,
+  `agy.partLines`.
+
+- `69a1006` — The chat route in the monitor. A project has a mode, "in a chat"
+  or "chunk by chunk", switched in the monitor's header at any time; a new book
+  starts in a chat. Its roadmap runs from creating the project through the
+  preparation, the reference check, pruning and batch translation to fixes,
+  and Start does what the step needs next, through agy. Under the roadmap a
+  card holds the step's options, agy's quota, the chat's size and the last
+  turn's result, and the way by hand: each request to copy or download, its
+  answer pasted back, batch turns built and imported. The chunk size is kept
+  with the project (`prep.js init --tokens`, 5,000 by default; `rechunk.js
+  --tokens`), cutting a book at that size takes seconds instead of minutes,
+  and a batch turn holds 10 chunks by default.
+
 **2026-12-02**
 
 - `3fe6d71` — A help article on translating in a chat (`docs/CHAT.en.md`, last
