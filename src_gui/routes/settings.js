@@ -333,7 +333,9 @@ app.post('/api/config/test', async (req, res) => {
         if (coerced !== null) conf[key] = coerced;
     }
 
-    const TEST_TIMEOUT_MS = 20000;
+    // agy starts an agent and signs in before it answers: ten to twenty seconds
+    // for "OK" is its normal, not a failure.
+    const TEST_TIMEOUT_MS = isBook && bookProvider === 'agy' ? 90000 : 20000;
     const started = Date.now();
     try {
         const client = createRawClient(isBook ? bookProvider : provider, conf);

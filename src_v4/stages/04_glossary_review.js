@@ -13,7 +13,7 @@
 
 import fs from 'fs';
 import { HumanMessage } from '@langchain/core/messages';
-import { llmManager, bookModelEnabled, explainCallFailure } from '../core/llm_client.js';
+import { llmManager, bookModelEnabled, explainCallFailure, bookCallBudget } from '../core/llm_client.js';
 import { usageTracker } from '../core/usage_tracker.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
@@ -30,7 +30,7 @@ import { getPrompts } from '../prompts.js';
 // truncating.
 // Read when used, not when loaded: the GUI server loads this once and keeps it
 // for days, while the setting can change under it (see reloadConfig).
-const tokenBudget = () => config.pipeline.bookCallTokenBudget;
+const tokenBudget = () => bookCallBudget();
 
 /**
  * Everything the reviewer is to be given, and what it adds up to.

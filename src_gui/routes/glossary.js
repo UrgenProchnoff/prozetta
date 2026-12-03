@@ -2,7 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import { jobManager } from '../jobs.js';
-import { createRawClient, PROVIDER_CONFIG_KEY } from '../../src_v4/core/llm_client.js';
+import { createRawClient, PROVIDER_CONFIG_KEY, bookCallBudget } from '../../src_v4/core/llm_client.js';
 import { planImport } from '../../src_v4/core/glossary_import.js';
 import { glossaryFindings } from '../../src_v4/tools/glossary_hygiene.js';
 import { personGroups, MAX_NOTE_CHARS } from '../../src_v4/core/glossary_links.js';
@@ -193,7 +193,7 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
         // whether it may: a stage already running, or an estimate that will not
         // fit one call.
         running: jobManager.isRunning(prefix),
-        estimate: { bookTokens, glossaryTokens, budget: config.pipeline.bookCallTokenBudget },
+        estimate: { bookTokens, glossaryTokens, budget: bookCallBudget() },
         bookModel: await bookModelInfo(),
     });
 });

@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { jobManager, clockTime } from './jobs.js';
-import { PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER } from '../src_v4/core/llm_client.js';
+import { PROVIDER_CONFIG_KEY, BOOK_ONLY_PROVIDERS } from '../src_v4/core/llm_client.js';
 import { projectPaths, exportFileName } from '../src_v4/core/paths.js';
 import { handEdited } from '../src_v4/core/passport.js';
 import { dominantMarker, deviatingChunks, adherence } from '../src_v4/core/dialogue.js';
@@ -483,10 +483,10 @@ export function passageWithBreaks(text, f) {
 export function bookEffective(cfg, pending = {}) {
     const book = { ...(cfg.book_model || {}), ...pending };
     const provider = String(book.provider || cfg.activeProvider || 'local');
-    if (!PROVIDER_CONFIG_KEY[provider] && provider !== BOOK_OWN_PROVIDER) {
+    if (!PROVIDER_CONFIG_KEY[provider] && !BOOK_ONLY_PROVIDERS.includes(provider)) {
         return { effective: null, provider };
     }
-    const base = provider === BOOK_OWN_PROVIDER ? {} : (cfg[PROVIDER_CONFIG_KEY[provider]] || {});
+    const base = BOOK_ONLY_PROVIDERS.includes(provider) ? {} : (cfg[PROVIDER_CONFIG_KEY[provider]] || {});
     const effective = { ...base };
     for (const [key, value] of Object.entries(book)) {
         if (key === 'provider' || key === 'enabled') continue;

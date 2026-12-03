@@ -255,6 +255,12 @@ How `run` works:
   summary of the book instead of the book. So the compaction threshold is
   raised to 950,000 (`agy.compactAt`).
 
+agy can also be the large model's provider: in the settings, on the large
+model's card, the provider "agy". The passport, the glossary review and the
+translation review then go through the subscription as well, the model named
+there from `agy models`. Such a request may be up to 900,000 tokens
+(`agy.bookTokenBudget`) rather than a free API's per-minute quota.
+
 The default model is `gemini-4-neon-high`; the suffix is the reasoning level.
 `--model` or the `agy.model` setting picks another. The agent's own prompt adds
 about 10,000 tokens to every turn.

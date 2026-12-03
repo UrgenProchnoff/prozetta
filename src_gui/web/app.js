@@ -4988,7 +4988,10 @@ async function renderSettings() {
             // arrives only when a book pass is run, long after the mistake.
             const opts = BOOK_PROVIDERS.map(v =>
                 `<option value="${esc(v)}" ${f.value === v ? 'selected' : ''}>${esc(providerName(v))}</option>`).join('');
-            input = `<select id="${id}" data-type="string" data-orig="${esc(f.value)}">${opts}</select>${hint}`;
+            // agy is a subscription Google does not support wrapping, and the
+            // place to say so is where it is chosen, not a page nobody opens.
+            input = `<select id="${id}" data-type="string" data-orig="${esc(f.value)}">${opts}</select>${hint}
+                <div class="cfg-hint cfg-agy-note" hidden>${esc(t('cfg.agyNote'))}</div>`;
         } else if (groupId === 'book_model' && f.key === 'thinkingLevel') {
             const opts = ['', 'low', 'medium', 'high'].map(v =>
                 `<option value="${v}" ${(f.value || '') === v ? 'selected' : ''}>${esc(t('cfg.thinking.' + (v || 'default')))}</option>`).join('');
@@ -5034,7 +5037,8 @@ async function renderSettings() {
     const PRESET_GROUP = 'groq_model';
     // 'openai' exists only here: the large model's own OpenAI-compatible
     // endpoint, with no card of its own to inherit an address from.
-    const BOOK_PROVIDERS = ['google', 'local', 'groq', 'openai'];
+    // 'agy' too: the agy CLI on its subscription, with no address or key.
+    const BOOK_PROVIDERS = ['google', 'local', 'groq', 'openai', 'agy'];
     const providerName = (p) => {
         const gid = Object.keys(groupProvider).find(k => groupProvider[k] === p);
         return gid ? t('cfg.group.' + gid) : t('cfg.provider.' + p);
@@ -5311,14 +5315,21 @@ async function renderSettings() {
     // silently means "inherited" invites filling it in.
     function updateBookOwnFields() {
         const own = bookProvider === 'openai';
+        const agy = bookProvider === 'agy';
         for (const key of ['baseUrl', 'apiKey']) {
             const el = document.getElementById(fieldId('book_model', key));
             const field = el?.closest('.cfg-field');
             if (!field) continue;
             field.classList.toggle('cfg-inherited', !own);
             const note = field.querySelector('.cfg-inherit-note');
-            if (note) note.textContent = own ? '' : t('settings.inherited', { from: providerName(bookProvider) });
+            if (note) note.textContent = own ? '' : agy ? t('cfg.agyNoConnection') : t('settings.inherited', { from: providerName(bookProvider) });
         }
+        document.querySelectorAll('.cfg-agy-note').forEach(n => { n.hidden = !agy; });
+        // agy's reasoning level is part of the model's name; the field is not read.
+        const think = document.getElementById(fieldId('book_model', 'thinkingLevel'))?.closest('.cfg-field');
+        think?.classList.toggle('cfg-inherited', agy);
+        const model = document.getElementById(fieldId('book_model', 'modelName'));
+        if (model) model.placeholder = agy ? 'gemini-4-neon-high' : '';
     }
     updateBookOwnFields();
 

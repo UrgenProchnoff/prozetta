@@ -14,7 +14,7 @@
 
 import fs from 'fs';
 import { HumanMessage } from '@langchain/core/messages';
-import { llmManager, bookModelEnabled, explainCallFailure } from '../core/llm_client.js';
+import { llmManager, bookModelEnabled, explainCallFailure, bookCallBudget } from '../core/llm_client.js';
 import { usageTracker } from '../core/usage_tracker.js';
 import { extractJson } from '../utils/parsers.js';
 import { nameRegex } from '../core/text_stats.js';
@@ -35,7 +35,7 @@ import { getPrompts } from '../prompts.js';
 // would have stayed quiet through a refusal.
 // Read when used, not when loaded: the GUI server loads this once and keeps it
 // for days, while the setting can change under it (see reloadConfig).
-const largeBookTokens = () => config.pipeline.bookCallTokenBudget;
+const largeBookTokens = () => bookCallBudget();
 
 function normalizeGender(value) {
     const s = String(value || '').trim().toLowerCase();

@@ -108,12 +108,16 @@ const defaults = {
         // needs no large model, and should not be nagged about one it has not
         // configured.
         enabled: true,
-        // 'local' | 'google' | 'groq' | 'openai'. The first three inherit their
+        // 'local' | 'google' | 'groq' | 'openai' | 'agy'. The first three inherit their
         // connection from that provider's own block above, so a key entered once
         // does not have to be entered twice. 'openai' is this profile's own
         // OpenAI-compatible endpoint: it inherits nothing and uses the baseUrl
         // and apiKey below, so a rented large-context server can be pointed at
         // without disturbing the model that does the chunk-by-chunk work.
+        // 'agy' runs these calls through the agy CLI on its subscription
+        // (block agy below): no address, no key, and modelName is an agy model
+        // such as gemini-4-neon-high. Google does not support wrapping agy on
+        // consumer plans: use at your own risk.
         provider: 'google',
         // Only for provider 'openai'; empty on the others means "inherit".
         baseUrl: '',
@@ -256,6 +260,11 @@ const defaults = {
         // longer message is put into files the agent reads instead — its
         // read_file gives at most 800 lines and ~46 KB a call, so each part is
         // kept under both and is read whole in one call (core/agy_chat.js).
+        // The largest whole-book call (passport, glossary review, translation
+        // review) when book_model.provider is 'agy': its window less the
+        // agent's own prompt and room for the answer, not a free tier's
+        // per-minute quota (pipeline.bookCallTokenBudget).
+        bookTokenBudget: 900000,
         inlineBytes: 150000,
         partBytes: 40000,
         partLines: 700,

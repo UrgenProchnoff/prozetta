@@ -14,6 +14,7 @@ const GEMINI_SAFETY_SETTINGS = [
 ].map(category => ({ category, threshold: HarmBlockThreshold.BLOCK_NONE }));
 import { RateLimiter } from '../utils/rate_limiter.js';
 import { usageTracker } from './usage_tracker.js';
+import { agyChat } from './agy_chat.js';
 
 /**
  * Pull token counts out of an LLM response across the shapes the different
@@ -387,6 +388,53 @@ export const PROVIDER_CONFIG_KEY = {
  */
 export const BOOK_OWN_PROVIDER = 'openai';
 
+/**
+ * The other provider that exists only inside book_model: the agy CLI, on its
+ * subscription (core/agy_chat.js). It takes no address and no key — agy is
+ * signed in on its own — and its model is book_model.modelName, an agy model
+ * such as gemini-4-neon-high (`agy models`), whose suffix is the reasoning
+ * level. Google does not support wrapping agy on consumer plans.
+ */
+export const BOOK_AGY_PROVIDER = 'agy';
+
+/** The providers book_model may name that no other block can. */
+export const BOOK_ONLY_PROVIDERS = [BOOK_OWN_PROVIDER, BOOK_AGY_PROVIDER];
+
+/**
+ * How large one whole-book call may be. pipeline.bookCallTokenBudget is what a
+ * free API tier takes in a minute; agy has no such quota, only its window,
+ * which the agent's own ~10k a turn shares (agy.bookTokenBudget).
+ */
+export function bookCallBudget() {
+    return config.book_model?.provider === BOOK_AGY_PROVIDER
+        ? Number(config.agy?.bookTokenBudget) || 900000
+        : config.pipeline.bookCallTokenBudget;
+}
+
+/**
+ * The agy CLI behind the same `invoke` the API clients have, so every
+ * whole-book stage runs through it unchanged. Each call is a conversation of
+ * its own: these calls are single questions, not chats. The messages are sent
+ * as one, system first, as they are carried to a web console by hand.
+ */
+class AgyBookClient {
+    constructor(conf) {
+        this.model = conf.modelName || config.agy?.model;
+    }
+
+    async invoke(messages) {
+        const text = (Array.isArray(messages) ? messages : [messages]).map(m => {
+            const content = typeof m === 'string' ? m : m?.content;
+            return Array.isArray(content) ? content.map(p => p?.text || '').join('') : String(content ?? '');
+        }).join('\n\n');
+        const { turns } = await agyChat([text], { model: this.model, log: (line) => console.log(`[agy] ${line}`) });
+        const { response, usage } = turns[0];
+        const input = (usage.input_tokens || 0) + (usage.cache_read_tokens || 0);
+        const output = usage.output_tokens || 0;
+        return { content: response, usage_metadata: { input_tokens: input, output_tokens: output, total_tokens: input + output } };
+    }
+}
+
 /** Is the whole-book profile turned on at all? */
 export function bookModelEnabled() {
     return config.book_model?.enabled !== false;
@@ -428,6 +476,7 @@ export function explainCallFailure(error, provider, conf) {
 const THINKING_LEVELS = new Set(['low', 'medium', 'high']);
 
 export function createRawClient(provider, conf) {
+    if (provider === BOOK_AGY_PROVIDER) return new AgyBookClient(conf);
     if (provider === 'google') {
         return new ChatGoogleGenerativeAIWithDiagnostics({
             apiKey: conf.apiKey,
@@ -525,13 +574,14 @@ class LLMClient {
     getBookSettings() {
         const book = config.book_model || {};
         const provider = book.provider || this.provider;
-        if (!PROVIDER_CONFIG_KEY[provider] && provider !== BOOK_OWN_PROVIDER) {
+        if (!PROVIDER_CONFIG_KEY[provider] && !BOOK_ONLY_PROVIDERS.includes(provider)) {
             throw new Error(`Invalid provider in book_model: "${provider}". ` +
-                `Expected one of: ${[...Object.keys(PROVIDER_CONFIG_KEY), BOOK_OWN_PROVIDER].join(', ')}.`);
+                `Expected one of: ${[...Object.keys(PROVIDER_CONFIG_KEY), ...BOOK_ONLY_PROVIDERS].join(', ')}.`);
         }
         // The book profile's own endpoint inherits nothing: its whole point is to
         // be a different machine from the one doing the chunk-by-chunk work.
-        const base = provider === BOOK_OWN_PROVIDER ? {} : (config[PROVIDER_CONFIG_KEY[provider]] || {});
+        // Nor does agy, which has no connection settings to inherit.
+        const base = BOOK_ONLY_PROVIDERS.includes(provider) ? {} : (config[PROVIDER_CONFIG_KEY[provider]] || {});
         const conf = { ...base };
         for (const [key, value] of Object.entries(book)) {
             if (key === 'provider') continue;

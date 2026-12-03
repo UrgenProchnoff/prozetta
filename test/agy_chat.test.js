@@ -163,3 +163,15 @@ test('a message over the inline limit goes as files, and a turn that leaves one 
     t.after(() => { delete process.env.FAKE_SKIP_LAST; });
     await assert.rejects(agyChat([message], { bin }), /1 were not read whole/);
 });
+
+test('agy as the large model: the same invoke as an API client, the messages sent as one', async (t) => {
+    const config = (await import('../src_v4/config.js')).default;
+    const { createRawClient, extractUsage } = await import('../src_v4/core/llm_client.js');
+    const saved = config.agy.bin;
+    config.agy.bin = fakeAgy();
+    t.after(() => { config.agy.bin = saved; });
+    const client = createRawClient('agy', { modelName: 'gemini-4-neon-low' });
+    const response = await client.invoke([{ content: 'system part' }, { content: 'user part' }]);
+    assert.match(response.content, /^answer to system part\n\nuser part/);
+    assert.deepEqual(extractUsage(response), { inputTokens: 100, outputTokens: 10, totalTokens: 110 });
+});
