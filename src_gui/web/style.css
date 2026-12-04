@@ -1517,3 +1517,21 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .cfg-agy-bar > span { display: block; height: 100%; background: var(--green); }
 .cfg-agy-low { color: var(--yellow); }
 .cfg-agy-low .cfg-agy-bar > span { background: var(--yellow); }
+
+/* A marking call running on the server: as visible as the step that runs on
+   the monitor, since it can take minutes and the page is otherwise still. */
+.busy-line {
+    display: flex; align-items: center; gap: 10px;
+    margin: 10px 0; padding: 10px 12px;
+    border: 1px solid var(--accent); border-radius: 8px;
+    background: rgba(79, 140, 255, 0.08);
+    font-size: 14px;
+}
+.busy-line::before {
+    content: ""; flex: none;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1.2s ease-in-out infinite;
+}
+.busy-line.failed { border-color: var(--yellow); background: rgba(217, 161, 59, 0.1); }
+.busy-line.failed::before { background: var(--yellow); animation: none; }

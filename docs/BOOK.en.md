@@ -35,6 +35,13 @@ contents are shown under the button: a wrong mark is better caught there than in
 reader. If the translation is edited after marking, the card says how many lines
 the model has not seen.
 
+Marking can take a few minutes. While it runs, the card shows a line with the
+model, the provider and a running clock; if the service answered "busy" (503),
+the line says in how many seconds it retries and which attempt that is. You can
+leave the page: the marking carries on, and on return you see the same line or
+the finished contents. If marking fails, the reason stays in the card until the
+next run.
+
 **Corrected by hand** — the "✎ Edit" button under the contents. You edit the
 contents themselves:
 

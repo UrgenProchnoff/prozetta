@@ -3694,6 +3694,48 @@ async function renderBook(prefix) {
     // Unsaved corrections to the outline, or null when it is only being shown.
     let editing = null;
     guardLeaving(() => !!editing?.dirty, t('book.structureLeave'));
+
+    // A marking call runs on the server for minutes. While it does, the card
+    // says so with a running clock, and asks the server every few seconds what
+    // it is doing — which is also how a page left and come back to finds it.
+    // `posting` is this page's own press: its answer draws the result and says
+    // done, so the poll only redraws for a call started from an earlier visit.
+    let tick = null, poll = null, posting = false;
+    const stopStructureTimers = () => { clearInterval(tick); clearInterval(poll); tick = poll = null; };
+    cleanup = stopStructureTimers;
+    const clock = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const runningLine = (run) => {
+        const viaKey = { agy: 'cfg.provider.agy', google: 'cfg.group.google_model', local: 'cfg.group.logic_model',
+            groq: 'cfg.group.groq_model', openai: 'cfg.provider.openai' }[run.provider];
+        const parts = [run.model, viaKey ? t('book.structureVia', { via: t(viaKey) }) : ''].filter(Boolean);
+        const who = parts.length ? ' — ' + parts.join(' ') : '';
+        const now = Date.now();
+        let text = t('book.structureRunningLine', { who, elapsed: clock(now - Date.parse(run.startedAt)) });
+        if (run.retryAt) {
+            text += ' · ' + t('book.structureRetry', { reason: run.retryReason || '', wait: Math.max(0, Math.ceil((Date.parse(run.retryAt) - now) / 1000)), n: run.attempt + 1, of: run.attempts });
+        } else if (run.attempt > 1) {
+            text += ' · ' + t('book.structureAttempt', { n: run.attempt, of: run.attempts });
+        }
+        return text;
+    };
+    const watchStructure = (rep) => {
+        stopStructureTimers();
+        if (!rep.running) return;
+        let run = rep.running;
+        const line = () => document.getElementById('b-structure-running');
+        tick = setInterval(() => { const el = line(); if (el) el.textContent = runningLine(run); }, 1000);
+        poll = setInterval(async () => {
+            let next;
+            try { next = await api(`/api/projects/${encodeURIComponent(prefix)}/structure`); } catch { return; }
+            if (next.running) { run = next.running; return; }
+            stopStructureTimers();
+            if (posting || editing) return;
+            drawStructure(next);
+            const failedNow = next.failure && Date.parse(next.failure.at) >= Date.parse(run.startedAt);
+            toast(t(failedNow ? 'book.structureFailed' : 'book.structureDone'), failedNow ? 'error' : 'ok');
+        }, 3000);
+    };
+
     const drawStructure = (rep) => {
         editing = null;
         const status = !rep.candidates ? t('book.structureEmpty')
@@ -3707,11 +3749,18 @@ async function renderBook(prefix) {
         const rows = rep.outline.map(r => `<div class="outline-row" style="padding-left:${(r.level - 1) * 20}px">`
             + `${esc(r.title.join(' '))} <span class="cfg-hint">#${r.chunk + 1}</span>`
             + `${r.hand ? ` <span class="cfg-hint" title="${esc(t('book.structureHandHint'))}">✎</span>` : ''}</div>`).join('');
+        // A failure stays in the card until the next run — unless the outline
+        // has been made since, by hand or by a pasted answer.
+        const madeAt = Math.max(Date.parse(rep.generatedAt || 0) || 0, Date.parse(rep.editedAt || 0) || 0);
+        const failed = !rep.running && rep.failure && Date.parse(rep.failure.at) > madeAt
+            ? `<div class="busy-line failed">${esc(t('book.structureFailedAt', { date: fmtDate(rep.failure.at), error: rep.failure.error }))}</div>` : '';
+        const running = rep.running
+            ? `<div class="busy-line" id="b-structure-running">${esc(runningLine(rep.running))}</div>` : '';
         structureBody.innerHTML = `
-            <div class="cfg-hint" style="margin:8px 0">${esc(status)}</div>${edited}${stale}
+            <div class="cfg-hint" style="margin:8px 0">${esc(status)}</div>${edited}${stale}${running}${failed}
             ${rep.candidates ? `<div class="row" style="margin:8px 0">
-                <button id="b-structure-run" class="primary">${esc(t(rep.marked ? 'book.structureRerun' : 'book.structureRun'))}</button>
-                <button id="b-structure-edit">${esc(t('book.structureEdit'))}</button>
+                <button id="b-structure-run" class="primary" ${rep.running ? 'disabled' : ''}>${esc(t(rep.running ? 'book.structureRunning' : rep.marked ? 'book.structureRerun' : 'book.structureRun'))}</button>
+                <button id="b-structure-edit" ${rep.running ? 'disabled' : ''}>${esc(t('book.structureEdit'))}</button>
                 <span class="cfg-hint">${esc(t('book.structureCost', { n: rep.candidates, tokens: fmtNum(rep.tokens) }))}</span>
             </div>` : ''}
             ${rep.hand && rep.marked ? `<div class="cfg-hint">${esc(t('book.structureRerunKeeps'))}</div>` : ''}
@@ -3721,15 +3770,30 @@ async function renderBook(prefix) {
             const btn = e.currentTarget;
             btn.disabled = true;
             btn.textContent = t('book.structureRunning');
+            posting = true;
+            const call = api(`/api/projects/${encodeURIComponent(prefix)}/structure`, { method: 'POST' });
+            // The call answers only when it is over; what it is doing meanwhile
+            // is asked separately, a moment after it has been registered.
+            setTimeout(() => {
+                if (!posting) return;
+                api(`/api/projects/${encodeURIComponent(prefix)}/structure`)
+                    .then(r => { if (posting && r.running) drawStructure(r); })
+                    .catch(() => {});
+            }, 400);
             try {
-                drawStructure(await api(`/api/projects/${encodeURIComponent(prefix)}/structure`, { method: 'POST' }));
+                const done = await call;
+                posting = false;
+                drawStructure(done);
                 toast(t('book.structureDone'), 'ok');
             } catch (err) {
+                posting = false;
                 toast(err.message, 'error');
-                btn.disabled = false;
-                btn.textContent = t(rep.marked ? 'book.structureRerun' : 'book.structureRun');
+                // The card keeps the failure; redraw from the server's record.
+                try { drawStructure(await api(`/api/projects/${encodeURIComponent(prefix)}/structure`)); }
+                catch { btn.disabled = false; btn.textContent = t(rep.marked ? 'book.structureRerun' : 'book.structureRun'); }
             }
         });
+        watchStructure(rep);
     };
     // Correcting the outline. The marks are held flat, one per line, in book
     // order; a title of two lines is the second marked joinPrev. Everything is

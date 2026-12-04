@@ -110,6 +110,14 @@ app.delete('/api/projects/:prefix/cover', (req, res) => {
 
 const STRUCTURE_ATTEMPTS = 4;
 
+// A call in flight, per project, and the last one that failed. The call runs
+// inside this server for minutes — through agy, or waiting out a 503 between
+// attempts — and the page that started it may be left and come back, so what
+// it is doing is kept here for the page to ask, not only told to the request
+// that started it. In memory on purpose: a restart ends the call too.
+const structureRuns = new Map();      // prefix → { startedAt, model, provider, attempt, attempts, retryAt, retryReason }
+const structureFailures = new Map();  // prefix → { at, error }
+
 function structureReport(prefix, chunks) {
     const structure = loadStructure(structurePath(prefix));
     const candidates = structureLines(chunks, structure);
@@ -128,6 +136,8 @@ function structureReport(prefix, chunks) {
         // Only meaningful once a model was asked: before that every line is new.
         unmarked: structure?.model ? unmarked : 0,
         outline: outlined,
+        running: structureRuns.get(prefix) || null,
+        failure: structureFailures.get(prefix) || null,
     };
 }
 
@@ -162,6 +172,8 @@ app.put('/api/projects/:prefix/structure', (req, res) => {
     if (jobManager.isRunning(prefix)) {
         return res.status(409).json({ error: 'Этап выполняется — разметка заблокирована' });
     }
+    // The model's answer is about to be written over the same file.
+    if (structureRuns.has(prefix)) return res.status(409).json({ error: 'The model is marking the structure right now' });
     let state;
     try { state = readJson(statePath(prefix)); } catch { return res.status(404).json({ error: 'Project not found' }); }
     const chunks = state.chunks || [];
@@ -184,6 +196,7 @@ app.post('/api/projects/:prefix/structure', async (req, res) => {
     if (jobManager.isRunning(prefix)) {
         return res.status(409).json({ error: 'Этап выполняется — разметка заблокирована' });
     }
+    if (structureRuns.has(prefix)) return res.status(409).json({ error: 'The model is marking the structure already' });
     let state;
     try { state = readJson(statePath(prefix)); } catch { return res.status(404).json({ error: 'Project not found' }); }
     const chunks = state.chunks || [];
@@ -198,6 +211,10 @@ app.post('/api/projects/:prefix/structure', async (req, res) => {
     if (!effective) return res.status(400).json({ error: `Invalid provider in book_model: ${provider}` });
     const built = buildStructurePrompt(chunks, getPrompts(cfg.translation?.promptLang));
 
+    const run = { startedAt: new Date().toISOString(), model: effective.modelName || null, provider,
+        attempt: 1, attempts: STRUCTURE_ATTEMPTS, retryAt: null, retryReason: null };
+    structureRuns.set(prefix, run);
+    structureFailures.delete(prefix);
     try {
         // Picking headings out of a list is light work. At the book profile's
         // usual "high" even "Reply with just: OK" took 217 s, and the longer a
@@ -215,11 +232,15 @@ app.post('/api/projects/:prefix/structure', async (req, res) => {
         // press, the key was fine and Google was simply busy.
         let result;
         for (let attempt = 1; ; attempt++) {
+            run.attempt = attempt;
             try { result = await ask(); break; }
             catch (e) {
                 if (attempt >= STRUCTURE_ATTEMPTS || !isTransientServerError(e)) throw e;
                 console.warn(`[GUI] Structure for "${prefix}": ${failureSummary(e)} — retrying in ${attempt * 20}s (${attempt}/${STRUCTURE_ATTEMPTS - 1}).`);
+                run.retryAt = new Date(Date.now() + attempt * 20000).toISOString();
+                run.retryReason = failureSummary(e) || String(e);
                 await new Promise(r => setTimeout(r, attempt * 20000));
+                run.retryAt = null;
             }
         }
         const content = result?.content;
@@ -229,9 +250,13 @@ app.post('/api/projects/:prefix/structure', async (req, res) => {
             model: effective.modelName, fingerprint: built.fingerprint,
         });
         console.log(`[GUI] Structure for "${prefix}": ${marks.length} heading(s) among ${built.candidates.length} candidate line(s), by ${effective.modelName}.`);
+        structureRuns.delete(prefix);
         res.json(structureReport(prefix, chunks));
     } catch (e) {
-        res.status(502).json({ error: failureSummary(e) || String(e) });
+        const error = failureSummary(e) || String(e);
+        structureRuns.delete(prefix);
+        structureFailures.set(prefix, { at: new Date().toISOString(), error });
+        res.status(502).json({ error });
     }
 });
 
