@@ -2265,13 +2265,18 @@ function createChatRoute(prefix, ctx) {
         const x = chat[tool];
         const s = ctx.summary();
         const prepRef = x?.build?.reference ? x.build.reference.replace(/^txt\//, '') : '';
+        // The earlier book's translation is picked from txt/, and a file not
+        // there yet is uploaded into it from beside the list.
+        const upload = target => `<button data-ch="upload" data-for="${target}" title="${esc(t('chat.uploadTitle'))}">${esc(t('chat.upload'))}</button>`;
         const opts = {
             'c.prep': `<label>${esc(t('chat.reference'))} <select id="ch-reference" data-keep>
                     <option value="">${esc(t('chat.noReference'))}</option>${books(prepRef)}</select></label>
+                ${upload('ch-reference')}
                 <label title="${esc(t('chat.minChunksTitle'))}">${esc(t('chat.minChunks'))} <input id="ch-minchunks" data-keep type="number" min="1" placeholder="2" style="width:56px"></label>
                 ${s?.glossaryCount ? `<label><input id="ch-replace" data-keep type="checkbox"> ${esc(t('chat.replaceGlossary', { n: s.glossaryCount }))}</label>` : ''}`,
             'c.reference': `<label>${esc(t('chat.referenceFile'))} <select id="ch-reffile" data-keep>
                     <option value="">—</option>${books()}</select></label>
+                ${upload('ch-reffile')}
                 <label>${esc(t('chat.parts'))} <input id="ch-parts" data-keep type="number" min="1" placeholder="${esc(t('chat.auto'))}" style="width:70px"></label>
                 <label title="${esc(t('chat.withBookTitle'))}"><input id="ch-book" data-keep type="checkbox"> ${esc(t('chat.withBook'))}</label>
                 <label title="${esc(t('chat.separateTitle'))}"><input id="ch-separate" data-keep type="checkbox"> ${esc(t('chat.separate'))}</label>
@@ -2418,6 +2423,46 @@ function createChatRoute(prefix, ctx) {
 
     el.addEventListener('toggle', (e) => { if (e.target.id === 'ch-manual') manualOpen = e.target.open; }, true);
 
+    // Uploading the earlier book's translation into txt/. The input lives
+    // outside the card, which is redrawn whenever a job ends.
+    let uploadFor = null;
+    const uploadInput = document.createElement('input');
+    uploadInput.type = 'file';
+    uploadInput.accept = '.txt,text/plain';
+    uploadInput.hidden = true;
+    el.after(uploadInput);
+    const pick = (target, file) => {
+        const select = el.querySelector('#' + CSS.escape(target));
+        if (select && [...select.options].some(o => o.value === file)) select.value = file;
+    };
+    uploadInput.addEventListener('change', async () => {
+        const file = uploadInput.files[0];
+        const target = uploadFor;
+        uploadInput.value = '';
+        if (!file || !target) return;
+        try {
+            // Raw body, as the book upload sends it.
+            const r = await fetch(`/api/txt-upload?name=${encodeURIComponent(file.name)}`, {
+                method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+            });
+            const data = await r.json().catch(() => ({}));
+            // A file of that name already in txt/ is most likely this one,
+            // uploaded before: it is chosen rather than replaced.
+            const existed = r.status === 409 && data.code === 'txt_exists';
+            if (!r.ok && !existed) {
+                const localized = data.code ? t(`upload.err.${data.code}`) : null;
+                throw new Error((localized && localized !== `upload.err.${data.code}` ? localized : data.error) || `HTTP ${r.status}`);
+            }
+            await load();
+            draw();
+            pick(target, data.file);
+            if (!existed && data.encoding !== 'utf-8') toast(t('dash.uploadRecoded', { encoding: data.encoding }), 'ok');
+            toast(t(existed ? 'chat.uploadExists' : 'chat.uploadDone', { file: data.file }), 'ok');
+        } catch (err) {
+            toast(err.message, 'error');
+        }
+    });
+
     el.addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-ch]');
         if (!btn) return;
@@ -2425,6 +2470,12 @@ function createChatRoute(prefix, ctx) {
         const v = values();
         const row = btn.closest('.chat-prompt');
         const action = btn.dataset.ch;
+
+        if (action === 'upload') {
+            uploadFor = btn.dataset.for;
+            uploadInput.click();
+            return;
+        }
 
         if (action === 'copy') {
             try {

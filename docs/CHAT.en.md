@@ -74,8 +74,10 @@ passport.
 
 - **"Previous book’s translation"** is the published translation of the
   series' previous book, if there is one. The series' names are then taken from
-  it. The list is made of the files in the program's `txt/` folder; put the
-  translation there.
+  it. The list is made of the files in the program's `txt/` folder. The
+  **"Upload…"** button beside it puts a `.txt` file from your computer there and
+  selects it at once; no project is made from it, and it stays off the front
+  page's list of books once a request has been built from it.
 - **"At least, chunks"**: a word found in fewer chunks is dropped (2 by
   default). The translator sees every use of it anyway.
 - **"replace the current glossary"** appears if the project already has a
@@ -111,7 +113,8 @@ page.
 Needed when the previous book's translation is published but was not given to
 the preparation. The glossary goes in parts of about 400 entries each.
 
-- **"Previous book’s translation"**: a file from `txt/`.
+- **"Previous book’s translation"**: a file from `txt/`, or one uploaded with
+  "Upload…".
 - **"Parts"**: how many parts to cut the glossary into. Empty lets the program
   decide.
 - **"with the original"**: the first part also carries this book's original.

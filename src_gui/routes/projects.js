@@ -30,10 +30,21 @@ app.get('/api/projects', (req, res) => {
     // _rus.txt safety net for any output whose project state is unreadable.
     const known = new Set(projects.map(p => p.prefix));
     const outputs = new Set(projects.map(p => outputFileName(p.prefix, p.metadata || {})));
+    // An earlier book's translation that a project's preparation or reference
+    // check was built from is that project's material, not a book to start.
+    const references = new Set();
+    for (const p of projects) {
+        for (const step of ['prep', 'reference']) {
+            try {
+                const ref = readJson(path.join(projectDir(ROOT, p.prefix), step, 'build.json')).reference;
+                if (ref) references.add(path.basename(ref));
+            } catch { /* not built */ }
+        }
+    }
     const newBooks = [];
     if (fs.existsSync(TXT_DIR)) {
         for (const f of fs.readdirSync(TXT_DIR)) {
-            if (!f.endsWith('.txt') || f.endsWith('_rus.txt') || outputs.has(f)) continue;
+            if (!f.endsWith('.txt') || f.endsWith('_rus.txt') || outputs.has(f) || references.has(f)) continue;
             const prefix = path.basename(f, '.txt');
             if (!known.has(prefix)) newBooks.push({ file: path.join('txt', f), prefix });
         }
@@ -89,6 +100,36 @@ app.post('/api/upload', express.raw({ type: () => true, limit: '100mb' }), (req,
     fs.mkdirSync(TXT_DIR, { recursive: true });
     writeFileAtomic(target, decoded.text.replace(/^\uFEFF/, ''));
     res.json({ ok: true, prefix, file: path.join('txt', `${prefix}.txt`), encoding: decoded.encoding });
+});
+
+// --- API: put a text into txt/ without making a project of it ---
+// The published translation of a series' earlier book: the chat route's
+// preparation and reference check pick it from txt/, and it is no book to
+// translate. Decoded and checked like a book; a file of that name already in
+// txt/ is refused rather than replaced, since it may be a book in work.
+app.post('/api/txt-upload', express.raw({ type: () => true, limit: '100mb' }), (req, res) => {
+    const base = path.basename(String(req.query.name || ''));
+    if (!/\.txt$/i.test(base)) {
+        return res.status(400).json({ code: 'not_txt', error: 'Only .txt files are supported' });
+    }
+    const name = base.replace(new RegExp(PREFIX_FORBIDDEN_RE.source, 'g'), '_').trim();
+    if (!isValidPrefix(name.slice(0, -4))) {
+        return res.status(400).json({ code: 'bad_name', error: 'Invalid file name' });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ code: 'empty', error: 'The file is empty' });
+    }
+    const decoded = decodeBookBuffer(req.body);
+    if (!decoded) {
+        return res.status(400).json({ code: 'binary', error: 'The file does not look like plain text' });
+    }
+    const target = path.join(TXT_DIR, name);
+    if (fs.existsSync(target)) {
+        return res.status(409).json({ code: 'txt_exists', error: 'txt/ already has a file of this name', file: name });
+    }
+    fs.mkdirSync(TXT_DIR, { recursive: true });
+    writeFileAtomic(target, decoded.text.replace(/^﻿/, ''));
+    res.json({ ok: true, file: name, encoding: decoded.encoding });
 });
 
 app.get('/api/projects/:prefix/summary', async (req, res) => {
