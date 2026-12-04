@@ -11,6 +11,14 @@ predates the practice and carries none.
 
 **2026-12-04**
 
+- `51caf34` — The large model's card shows only what works with the provider
+  chosen. With Google, your own computer or another service, the empty address
+  and key boxes give way to one line naming the card they come from and saying
+  whether the key or address is set there. The thinking level shows only with
+  Google, and with Google the card loads Google's model list and warns when a
+  model's window is smaller than the whole-book request limit. A large model
+  turned off keeps only its switch.
+
 - `5656dc0` — The reference check against the earlier book's translation and
   the pruning of the glossary are run with the "Reference check" and "Pruning"
   buttons in the glossary editor, whichever way the book is translated. The
