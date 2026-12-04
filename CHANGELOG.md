@@ -11,6 +11,14 @@ predates the practice and carries none.
 
 **2026-12-04**
 
+- `5656dc0` — The reference check against the earlier book's translation and
+  the pruning of the glossary are run with the "Reference check" and "Pruning"
+  buttons in the glossary editor, whichever way the book is translated. The
+  same card the monitor's steps had opens under the toolbar: through agy the
+  work is carried on to "Apply", and the findings appear in the list at once.
+  The card is unavailable while the glossary has unsaved edits. The monitor's
+  chat route no longer has these two steps.
+
 - `9ddca64` — The series' earlier book's translation can be uploaded straight
   from the "Preparation" and "Reference check" cards with the "Upload…" button:
   the file goes into `txt/` with no project and is selected at once, and a file
