@@ -13,7 +13,7 @@ import { entryRegex } from '../../src_v4/core/text_stats.js';
 import { extractFromTags } from '../../src_v4/utils/parsers.js';
 import config from '../../src_v4/config.js';
 import { ROOT, app } from '../app.js';
-import { isValidPrefix, statePath, glossaryPath, reviewPath, readJson, writeJsonAtomic, validPrefix, formGroups, resolveSourceFile, bookModelInfo, loadEffectiveConfig, projectMode } from '../helpers.js';
+import { isValidPrefix, statePath, glossaryPath, reviewPath, readJson, writeJsonAtomic, validPrefix, formGroups, resolveSourceFile, bookModelInfo, loadEffectiveConfig } from '../helpers.js';
 
 // --- API: glossary ---
 
@@ -103,11 +103,8 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
     // The source itself, needed twice below and so read once here rather than
     // hidden inside the branch that first wanted it.
     let source = '';
-    let metadata = null;
     if (fs.existsSync(statePath(prefix))) {
-        const state = readJson(statePath(prefix));
-        metadata = state.metadata || null;
-        const chunks = state.chunks || [];
+        const chunks = readJson(statePath(prefix)).chunks || [];
         bookTokens = chunks.reduce((n, c) => n + (c.tokens || Math.round((c.original || '').length / 4)), 0);
         // Counted the way the cheat sheet finds an entry (entryRegex): whole
         // words, a name with its case, any whitespace between the words of a
@@ -210,9 +207,6 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
         noteLimit: MAX_NOTE_CHARS,
         review: reviewMeta,
         unconfirmed,
-        // In the chat route the check against an earlier book and the pruning
-        // are steps of the monitor, and the editor points there.
-        mode: projectMode(prefix, metadata),
         // The editor offers to run the review itself, and both of these decide
         // whether it may: a stage already running, or an estimate that will not
         // fit one call.

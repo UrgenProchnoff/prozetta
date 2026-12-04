@@ -37,10 +37,12 @@ help.
 
 In a chat the monitor has steps of its own:
 
-**Project → Preparation → Reference check → Pruning → Batch translation →
-Assess translation → Fixes → Export**
+**Project → Preparation → Batch translation → Assess translation → Fixes →
+Export**
 
-The reference check and the pruning are optional. The line under the steps
+Between preparation and translation the glossary can be checked against the
+series' previous book and thinned out. Those buttons, "Reference check" and
+"Pruning", are in the glossary editor (below). The line under the steps
 names the next one, and the **"▶ Start"** button does it. Below the steps is the
 card of the selected step, with its settings and buttons.
 
@@ -110,8 +112,16 @@ page.
 
 ### Reference check against the series' previous book
 
-Needed when the previous book's translation is published but was not given to
-the preparation. The glossary goes in parts of about 400 entries each.
+The **"Reference check"** button on the glossary editor's toolbar. It opens,
+under the toolbar, the same card the monitor's steps have: options, "Build the
+requests", "Send through agy", the manual panel, "Apply". While the glossary has
+unsaved edits the card is unavailable: the requests are built from the saved
+file. The reference check and the pruning also work for a book translated chunk
+by chunk.
+
+The check is needed when the previous book's translation is published but was
+not given to the preparation. The glossary goes in parts of about 400 entries
+each.
 
 - **"Previous book’s translation"**: a file from `txt/`, or one uploaded with
   "Upload…".
@@ -130,7 +140,9 @@ reaches the glossary only when you accept it.
 
 ### Pruning
 
-If the glossary has grown too large, the model proposes what to delete. **"Keep
+The **"Pruning"** button in the glossary editor, with the same kind of card as
+the reference check. If the glossary has grown too large, the model proposes
+what to delete. **"Keep
 entries"** is how many entries should remain, 800 by default. The deletions
 become findings in the glossary editor too, and nothing is deleted by itself.
 Pruning leaves entries marked "checked" alone. The forms of one word are deleted

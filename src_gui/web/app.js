@@ -887,7 +887,7 @@ async function renderGlossary(prefix) {
     setCrumbs(`${crumbHome()} / ${crumbBook(prefix)} / ${esc(t('gloss.heading'))}`);
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
-    let terms, counts, findings, forms, people, noteLimit, review, estimate, running, bookModel, unconfirmed, mode;
+    let terms, counts, findings, forms, people, noteLimit, review, estimate, running, bookModel, unconfirmed;
     try {
         const data = await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`);
         terms = data.terms;
@@ -901,7 +901,6 @@ async function renderGlossary(prefix) {
         running = !!data.running;
         bookModel = data.bookModel || { enabled: true };
         unconfirmed = new Set(data.unconfirmed || []);
-        mode = data.mode || 'chunks';
     } catch (e) {
         app.innerHTML = `<div class="loading">${esc(t('common.error', { msg: e.message }))}</div>`;
         return;
@@ -953,6 +952,8 @@ async function renderGlossary(prefix) {
             <input id="g-search" type="search" placeholder="${esc(t('gloss.search'))}" style="width:220px">
             <button id="g-add">${esc(t('gloss.addTerm'))}</button>
             <button id="g-import">${esc(t('gloss.import'))}</button>
+            <button id="g-reference" data-chat-stage="c.reference" title="${esc(t('gloss.referenceTitle'))}">${esc(t('chat.stepReference'))}</button>
+            <button id="g-prune" data-chat-stage="c.prune" title="${esc(t('gloss.pruneTitle'))}">${esc(t('chat.stepPrune'))}</button>
             <span id="g-count" class="badge"></span>
             <span class="badge" title="${esc(t('gloss.junkHintTitle'))}">${esc(t('gloss.junkHint'))}</span>
             <select id="g-issues" class="issues-select" title="${esc(t('gloss.issuesTitle'))}"></select>
@@ -967,8 +968,11 @@ async function renderGlossary(prefix) {
             <button id="g-save" class="primary">${esc(t('common.save'))}</button>
         </div>
         <div id="g-import-panel" class="card" hidden></div>
-        ${mode === 'chat' ? `<div class="cfg-hint">${esc(t('gloss.chatSteps'))}
-            <a href="#/monitor/${encodeURIComponent(prefix)}">${esc(t('gloss.chatStepsLink'))}</a></div>` : ''}
+        <div id="g-chat-panel" hidden>
+            <div class="rev-head"><strong id="g-chat-title"></strong><span id="g-chat-note" class="ask-note"></span>
+                <span class="spacer"></span><button id="g-chat-close">${esc(t('common.close'))}</button></div>
+            <div id="g-chat-card"></div>
+        </div>
         <div id="g-review"></div>
         <div id="g-bookcall">${bookCallCard('glossary', { runId: 'g-ask' })}</div>
         <table class="glossary">
@@ -1000,9 +1004,13 @@ async function renderGlossary(prefix) {
     // wrong moment, and the reason is stated on the button rather than left for
     // the user to discover from a confusing result.
     let asking = false;
+    // The reference check or the pruning: which card is open under the
+    // toolbar, and whether a job of theirs is running.
+    let chatStage = null;
+    let chatBusy = false;
 
     function askState() {
-        if (asking || running) return { ok: false, why: t('gloss.askBusyTitle') };
+        if (asking || running || chatBusy) return { ok: false, why: t('gloss.askBusyTitle') };
         if (dirty) return { ok: false, why: t('gloss.askDirtyTitle') };
         const pending = countOutstanding();
         if (pending > 0) return { ok: false, why: t('gloss.askPendingTitle', { n: pending }) };
@@ -1014,6 +1022,7 @@ async function renderGlossary(prefix) {
     }
 
     function updateAsk() {
+        updateChatButtons();
         const btn = document.getElementById('g-ask');
         if (!btn) return;
         const { ok, why } = askState();
@@ -1807,6 +1816,91 @@ async function renderGlossary(prefix) {
         cleanupTimers.push(() => clearInterval(timer));
     }
 
+    // --- The reference check and the pruning ---
+    //
+    // The monitor's chat card, run from here: they work on the glossary, so
+    // their findings land in this editor and the editor is where they belong,
+    // whichever way the book is translated. Both read the saved glossary when
+    // their requests are built, so the card is shut while there are unsaved
+    // edits, as the review's button is.
+    const chatPanel = document.getElementById('g-chat-panel');
+    const chatCard = document.getElementById('g-chat-card');
+    const chatNote = document.getElementById('g-chat-note');
+    const chatRoute = createChatRoute(prefix, {
+        el: chatCard,
+        summary: () => null,
+        selected: () => chatStage,
+        appendSeparator: () => {},
+        onChange: () => {},
+        anyMode: true,
+        onJobStarted: () => watchChat(),
+    });
+
+    // Looked up rather than taken from the constants above: the rows are drawn,
+    // and updateAsk called, before this part of the page is wired.
+    function updateChatButtons() {
+        const busy = asking || running || chatBusy;
+        document.querySelectorAll('[data-chat-stage]').forEach(b => {
+            b.disabled = busy && b.dataset.chatStage !== chatStage;
+            b.classList.toggle('primary', b.dataset.chatStage === chatStage);
+        });
+        const card = document.getElementById('g-chat-card');
+        const note = document.getElementById('g-chat-note');
+        if (card) card.inert = dirty;
+        if (note && !chatBusy) note.textContent = dirty ? t('gloss.askDirtyTitle') : '';
+    }
+
+    function closeChat() {
+        chatStage = null;
+        chatPanel.hidden = true;
+        chatCard.innerHTML = '';
+        updateAsk();
+    }
+
+    document.querySelectorAll('[data-chat-stage]').forEach(b => b.addEventListener('click', async () => {
+        const stage = b.dataset.chatStage;
+        if (chatStage === stage) { closeChat(); return; }
+        chatStage = stage;
+        chatPanel.hidden = false;
+        document.getElementById('g-chat-title').textContent = t(STAGE_LABEL[stage]);
+        chatCard.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
+        updateAsk();
+        await chatRoute.load();
+        chatRoute.draw();
+        chatRoute.loadAgy();
+    }));
+    document.getElementById('g-chat-close').addEventListener('click', closeChat);
+
+    // The tools run as detached jobs; the card carries Start on (build, send,
+    // apply) once told each one has ended, and the findings are read back
+    // after the last.
+    let chatTimer = null;
+    function watchChat() {
+        if (chatTimer) return;
+        chatBusy = true;
+        updateAsk();
+        chatTimer = setInterval(async () => {
+            let job;
+            try { job = await api(`/api/projects/${encodeURIComponent(prefix)}/job`); }
+            catch { return; }   // a hiccup in polling is not a failed run
+            const last = (job.log || []).filter(Boolean).slice(-1)[0] || '';
+            const line = last.replace(/^\d\d:\d\d:\d\d /, '').replace(/^\[[^\]]+\]\s*/, '').slice(0, 140);
+            chatNote.textContent = line;
+            if (job.running) return;
+
+            clearInterval(chatTimer);
+            chatTimer = null;
+            chatBusy = false;
+            // A failed command says why on its last line; that stays in view.
+            if (!job.exitCode) chatNote.textContent = '';
+            else toast(t('gloss.chatFailed', { msg: line }), 'error');
+            await chatRoute.onJobEnd(job.exitCode ?? 0);
+            await reloadReview();
+            updateAsk();
+        }, 2000);
+        cleanupTimers.push(() => { clearInterval(chatTimer); chatTimer = null; });
+    }
+
     document.getElementById('g-add').addEventListener('click', () => {
         terms.unshift({ original: '', translation: '', type: 'name', gender: null, notes: '' });
         counts.unshift(null);
@@ -1955,8 +2049,10 @@ async function renderGlossary(prefix) {
 /**
  * The monitor's steps for a book translated in one chat. Assessment and export
  * are the pipeline's own and keep their names; the rest run the chat tools.
+ * The reference check and the pruning are not among them: they work on the
+ * glossary and are run from its editor, in either mode.
  */
-const CHAT_STAGES = new Set(['c.project', 'c.prep', 'c.reference', 'c.prune', 'c.batch', 'c.fix']);
+const CHAT_STAGES = new Set(['c.project', 'c.prep', 'c.batch', 'c.fix']);
 Object.assign(STAGE_LABEL, {
     'c.project': 'chat.stepProject', 'c.prep': 'chat.stepPrep', 'c.reference': 'chat.stepReference',
     'c.prune': 'chat.stepPrune', 'c.batch': 'chat.stepBatch', 'c.fix': 'chat.stepFix',
@@ -1969,7 +2065,7 @@ function chatJobStep(job) {
     if (!job) return null;
     if (job === 'prep.init') return 'c.project';
     if (job === 'batch.fix') return 'c.fix';
-    return { prep: 'c.prep', reference: 'c.reference', prune: 'c.prune', batch: 'c.batch' }[String(job).split('.')[0]] || null;
+    return { prep: 'c.prep', batch: 'c.batch' }[String(job).split('.')[0]] || null;
 }
 
 /**
@@ -1983,7 +2079,12 @@ function chatJobStep(job) {
  * they go out and the answers come back, written under the names the tools
  * read, so the command line and the page can take turns on one project.
  *
- * @param {object} ctx  el, summary(), selected(), appendSeparator(), langInput, suffixInput, onChange()
+ * The glossary uses the same card for the reference check and the pruning,
+ * with `anyMode` (it shows them whatever the book's mode) and `onJobStarted`
+ * (it has no event stream and watches the job it started).
+ *
+ * @param {object} ctx  el, summary(), selected(), appendSeparator(), langInput, suffixInput, onChange(),
+ *                      [anyMode], [onJobStarted()]
  */
 function createChatRoute(prefix, ctx) {
     const P = encodeURIComponent(prefix);
@@ -2035,8 +2136,6 @@ function createChatRoute(prefix, ctx) {
             { stage: 'c.project', spine: true, name: t('chat.stepProject'), sub: total ? t('chat.chunksN', { n: total }) : '—', done: total > 0 },
             { stage: 'c.prep', spine: true, name: t('chat.stepPrep'),
               sub: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : exch(chat?.prep), done: !!s?.glossaryCount },
-            { stage: 'c.reference', name: t('chat.stepReference'), sub: exch(chat?.reference), done: allAnswered(chat?.reference) },
-            { stage: 'c.prune', name: t('chat.stepPrune'), sub: exch(chat?.prune), done: allAnswered(chat?.prune) },
             { stage: 'c.batch', spine: true, name: t('chat.stepBatch'), sub: total ? `${done}/${total}` : '—', done: total > 0 && done >= total },
             from('review'),
             { stage: 'c.fix', name: t('chat.stepFix'), sub: queued ? t('chat.queuedSub', { n: queued }) : '—', done: !!s?.translationReview && !queued },
@@ -2128,6 +2227,9 @@ function createChatRoute(prefix, ctx) {
             await api(`/api/projects/${P}/chat/run`, { method: 'POST', body: { tool: cmd.tool, command: cmd.command, options: cleanOptions(cmd.options) } });
             ctx.appendSeparator(t('mon.logRunSeparator', { stage: t(`chat.cmd.${cmd.tool}.${cmd.command}`) }));
             toast(t('mon.stageStarted', { stage: t(`chat.cmd.${cmd.tool}.${cmd.command}`) }), 'ok');
+            // The monitor hears the job end through its event stream; a page
+            // without one is told the job started and watches it itself.
+            ctx.onJobStarted?.();
             return true;
         } catch (e) {
             chain = null;
@@ -2382,7 +2484,9 @@ function createChatRoute(prefix, ctx) {
     }
 
     function draw() {
-        if (!chat || mode() !== 'chat') { el.innerHTML = ''; return; }
+        // The glossary shows the reference check and the pruning cards in
+        // either mode: they work on the glossary, not on how it is translated.
+        if (!chat || (!ctx.anyMode && mode() !== 'chat')) { el.innerHTML = ''; return; }
         // The card is redrawn when a job ends; what was typed into it stays.
         const keep = {};
         el.querySelectorAll('[data-keep]').forEach(i => { keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });

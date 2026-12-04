@@ -58,6 +58,8 @@ undone by simply leaving the page.
 
 - **Search** — across original, translation and notes at once.
 - **+ Term** — add a row by hand.
+- **Reference check**, **Pruning** — check the glossary against the series'
+  previous book's translation, and thin it out; described below.
 - **Counter** — how many rows are shown out of how many.
 - **Filter** — show one group of rows rather than all. Options appear only when
   they have something in them: "model review", "errors", "forms of one word",
@@ -277,23 +279,38 @@ away. The program first shows how many of each it is about to do. Nothing reache
 the glossary file until you press Save, so you can still change your mind by
 leaving the page without saving.
 
-## A book translated in a chat
+## Reference check and pruning
+
+Two buttons on the toolbar, whichever way the book is translated:
+
+- **"Reference check"**: check the glossary against the published translation of
+  the series' previous book, so names and terms sound the way they did there.
+  The model sees the glossary and the previous book's translation; every change
+  it proposes has its quote looked for in the previous book, and a change whose
+  quote is not found is dropped.
+- **"Pruning"**: if the glossary has grown too large, the model proposes what to
+  delete. It leaves entries marked "checked" alone.
+
+A button opens a card under the toolbar: options, "Build the requests", "Send
+through agy" and a manual panel for a web console, "Apply". All of it is
+described in the [help on translating in a chat](CHAT.en.md). No API key is
+involved here: the requests are large and go through agy or by hand, into the
+chat of a model with a million-token window. While the glossary has unsaved edits the card is
+unavailable: the requests are built from the saved file.
+
+The findings join the same list as the review's and are accepted the same way.
+The line above the findings says where they came from: "Checked against the
+earlier book’s translation "…"", "Pruning", or the glossary review.
+
+## Not confirmed by the earlier book
 
 In a chat, the glossary is made by the [preparation](CHAT.en.md): the model
-reads the whole book and names the names and terms at once, with no chunk-by-chunk
-extraction. The check against the series' previous book and the pruning of an
-overgrown glossary are the monitor's "Reference check" and "Pruning" steps. A
-line above the table says so.
-
-Their findings join the same list as the review's and are accepted the same way.
-The line above the findings says where they came from: "Checked against the
-earlier book’s translation "…"" or "Pruning". Every change from the reference
-check carries a quote from the previous book, and the program found it there.
-
-If the preparation took translations from the previous book, it may not have
-found some of their quotes there. The filter **"not confirmed by the earlier
-book"** gathers those entries. Check each one's translation and mark the entry
-checked: it then leaves the filter.
+reads the whole book and names the names and terms at once, with no
+chunk-by-chunk extraction. If it was given the previous book's translation, it
+takes some translations from there and looks for each one's quote there. The
+filter **"not confirmed by the earlier book"** gathers the entries whose quote
+could not be found. Check each one's translation and mark the entry checked: it
+then leaves the filter.
 
 ## Import from another book of the series
 
