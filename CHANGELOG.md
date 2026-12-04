@@ -9,6 +9,15 @@ predates the practice and carries none.
 
 ## 1.1.0 — 2026-08-28
 
+**2026-12-04**
+
+- `9ddca64` — The series' earlier book's translation can be uploaded straight
+  from the "Preparation" and "Reference check" cards with the "Upload…" button:
+  the file goes into `txt/` with no project and is selected at once, and a file
+  of the same name is selected rather than replaced. The front page no longer
+  offers as a new book a file a project's preparation or reference check was
+  built from.
+
 **2026-12-03**
 
 - `c54b490` — The help on translating in a chat is rewritten around the
