@@ -41,6 +41,15 @@ models. agy has to be installed and signed in to once in a terminal. Google does
 not support such use on consumer plans: at your own risk. More in the
 [help on translating in a chat](CHAT.en.md).
 
+The book model's card shows only what works with the provider chosen. With
+Google, "Your own computer" and "Another service" the address and key come from
+their cards, and instead of empty boxes one line names the card and says
+whether the key or address is set there. Only "OpenAI-compatible (own address)"
+has an address and key of its own. The thinking level shows only with Google.
+With Google there is also **"↓ Load models"** under the model field, as on the
+Google card; if the chosen model's window is smaller than the whole-book request
+limit, the card says so. A book model turned off leaves the switch alone.
+
 Each job picks a provider from the cards below. The same card can serve both.
 
 ## Providers

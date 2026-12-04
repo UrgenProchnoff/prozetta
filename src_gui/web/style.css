@@ -277,10 +277,6 @@ h3 { margin: 24px 0 10px; font-size: 15px; color: var(--muted); }
 }
 .cfg-group.cfg-uses-book { border-left: 3px solid var(--blue); }
 
-/* A field the large model inherits rather than owns: shown, but visibly not
-   in play, so an empty box does not read as "unset". */
-.cfg-field.cfg-inherited input { opacity: 0.45; }
-.cfg-inherit-note:empty { display: none; }
 
 .card {
     background: var(--panel);

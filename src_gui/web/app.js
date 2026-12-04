@@ -5191,10 +5191,6 @@ async function renderSettings() {
         } else {
             input = `<input type="text" id="${id}" data-type="string" data-orig="${esc(f.value)}" value="${esc(f.value)}">${hint}`;
         }
-        // Where the large model borrows a field instead of owning it, say so in
-        // the field itself rather than leaving an empty box to be guessed at.
-        const inherit = groupId === 'book_model' && (f.key === 'baseUrl' || f.key === 'apiKey')
-            ? '<span class="cfg-hint cfg-inherit-note"></span>' : '';
         // A field is named in the reader's language and explained in a sentence.
         // The config key stays visible, small: it is what support requests are
         // written in ("set consolidationBatchSize to 20"), and it is the only
@@ -5211,7 +5207,7 @@ async function renderSettings() {
                 <span class="cfg-name">${esc(name)}</span>
                 <span class="cfg-key">${esc(f.key)}</span>${ovr}
             </label>
-            <div class="cfg-input">${input}${inherit}</div>
+            <div class="cfg-input">${input}</div>
             ${desc ? `<div class="cfg-desc">${esc(desc)}</div>` : ''}
             ${when ? `<div class="cfg-effect cfg-effect-${esc(EFFECT[f.key])}">${esc(when)}</div>` : ''}
         </div>`;
@@ -5233,8 +5229,11 @@ async function renderSettings() {
     // field from the live ListModels API. Token limits come live from the API;
     // Free-tier RPM/TPM/RPD are overlaid from the server's curated table (the API
     // has no rate limits). The dashboard link covers authoritative rate/usage.
+    //
+    // The large model's card has one too, shown while its provider is Google:
+    // the models are Google's, the key is the Google card's.
     function modelsPickerHtml(g) {
-        if (g.id !== 'google_model') return '';
+        if (g.id !== 'google_model' && g.id !== 'book_model') return '';
         return `<div class="cfg-models" data-group="${esc(g.id)}">
             <div class="cfg-models-bar">
                 <button class="btn cfg-load-models" type="button">${esc(t('settings.loadModels'))}</button>
@@ -5295,9 +5294,19 @@ async function renderSettings() {
             <div class="title">${title}</div>
             ${groupDesc.startsWith('cfg.') ? '' : `<div class="cfg-groupdesc">${esc(groupDesc)}</div>`}
             ${presetsHtml(g)}
-            ${g.fields.map(f => fieldHtml(g.id, f)).join('')}
+            ${g.fields.map(f => fieldHtml(g.id, f) + (isBook && f.key === 'provider' ? bookConnHtml() : '')).join('')}
             ${modelsPickerHtml(g)}
             ${isBook ? agyPanelHtml() : ''}
+        </div>`;
+    }
+
+    // Where the large model borrows its connection from another card, that card
+    // is named here, with what it holds, in place of an address and a key that
+    // would be ignored — two empty boxes that invite filling in.
+    function bookConnHtml() {
+        return `<div class="cfg-field cfg-book-conn" hidden>
+            <label><span class="cfg-name">${esc(t('cfg.bookConn'))}</span></label>
+            <div class="cfg-input"><span class="cfg-hint" id="cfg-book-conn-text"></span></div>
         </div>`;
     }
 
@@ -5516,29 +5525,68 @@ async function renderSettings() {
         updateBookOwnFields();
     });
 
-    // baseUrl and apiKey belong to the large model only when it has its own
-    // endpoint; on the other providers they are inherited, and an empty box that
-    // silently means "inherited" invites filling it in.
+    // The card shows what works for the provider chosen, and hides the rest —
+    // hidden, not dropped, so switching back brings the rows as they were.
+    //   off:            the switch alone; nothing else is used.
+    //   agy:            its own panel (model from agy's list, quota).
+    //   'openai':       its own address and key.
+    //   the three cards: the connection is borrowed, and named in one line.
+    //   thinking level: Google only — the others never receive it.
+    // The Google card's model list appears while the provider is Google.
     function updateBookOwnFields() {
-        const own = bookProvider === 'openai';
+        const enabledEl = document.getElementById(fieldId('book_model', 'enabled'));
+        const on = !enabledEl || enabledEl.checked;
         const agy = bookProvider === 'agy';
-        for (const key of ['baseUrl', 'apiKey']) {
-            const el = document.getElementById(fieldId('book_model', key));
-            const field = el?.closest('.cfg-field');
-            if (!field) continue;
-            field.classList.toggle('cfg-inherited', !own);
-            const note = field.querySelector('.cfg-inherit-note');
-            if (note) note.textContent = own ? '' : agy ? t('cfg.agyNoConnection') : t('settings.inherited', { from: providerName(bookProvider) });
-        }
-        // With agy only the switch and the provider stay; the panel says the rest.
+        const own = bookProvider === 'openai';
+        const google = bookProvider === 'google';
+        const shows = key => {
+            if (key === 'enabled') return true;
+            if (!on) return false;
+            if (key === 'provider') return true;
+            if (agy) return false;
+            if (key === 'baseUrl' || key === 'apiKey') return own;
+            if (key === 'thinkingLevel') return google;
+            return true;
+        };
         for (const f of bookGroups[0]?.fields || []) {
             const row = document.getElementById(fieldId('book_model', f.key))?.closest('.cfg-field');
-            if (row) row.hidden = agy && !['enabled', 'provider'].includes(f.key);
+            if (row) row.hidden = !shows(f.key);
         }
-        const panel = app.querySelector('.cfg-agy-panel');
-        if (panel) panel.hidden = !agy;
-        if (agy) loadAgyPanel();
+        const card = app.querySelector('.cfg-group[data-group="book_model"]');
+        if (!card) return;
+        const conn = card.querySelector('.cfg-book-conn');
+        if (conn) conn.hidden = !on || agy || own;
+        drawBookConn();
+        const picker = card.querySelector('.cfg-models');
+        if (picker) picker.hidden = !on || !google;
+        const panel = card.querySelector('.cfg-agy-panel');
+        if (panel) panel.hidden = !on || !agy;
+        if (on && agy) loadAgyPanel();
     }
+
+    /** "From the Google card · key set": where the connection comes from, and whether it is there. */
+    function drawBookConn() {
+        const el = document.getElementById('cfg-book-conn-text');
+        const gid = Object.keys(groupProvider).find(k => groupProvider[k] === bookProvider);
+        if (!el || !gid) return;
+        const field = key => groups.find(g => g.id === gid)?.fields.find(f => f.key === key);
+        const input = key => document.getElementById(fieldId(gid, key));
+        const from = t('cfg.bookConnFrom', { card: t('cfg.group.' + gid) });
+        let what;
+        if (bookProvider === 'google') {
+            const set = !!input('apiKey')?.value.trim() || !!field('apiKey')?.set;
+            what = `<span class="${set ? '' : 'cfg-agy-low'}">${esc(t(set ? 'cfg.bookConnKeySet' : 'cfg.bookConnKeyUnset'))}</span>`;
+        } else {
+            const url = (input('baseUrl')?.value ?? field('baseUrl')?.value ?? '').trim();
+            what = url ? esc(t('cfg.bookConnUrl', { url })) : `<span class="cfg-agy-low">${esc(t('cfg.bookConnNoUrl'))}</span>`;
+        }
+        el.innerHTML = `${esc(from)} · ${what}`;
+    }
+    // The line follows the card it names while that card is being edited.
+    for (const gid of Object.keys(groupProvider)) {
+        for (const key of ['apiKey', 'baseUrl']) document.getElementById(fieldId(gid, key))?.addEventListener('input', drawBookConn);
+    }
+    document.getElementById(fieldId('book_model', 'enabled'))?.addEventListener('change', updateBookOwnFields);
 
     let agyLoaded = false;
     let agyStatus = null;
@@ -5800,7 +5848,14 @@ async function renderSettings() {
                     rpm: fl.rpm, tpm: fmtNum(fl.tpm), rpd: fl.rpd, asOf: freeAsOf,
                 }))}</span>`
                 : `<span class="mdl-free mdl-free-unknown">${esc(t('settings.freeUnknown'))}</span>`;
+            // For the large model, the window against what one call may send:
+            // a model whose window is smaller cannot take the request the
+            // budget allows, and that is better learnt here than mid-book.
+            const budget = Number(pipeline?.fields.find(f => f.key === 'bookCallTokenBudget')?.value) || 0;
+            const small = groupId === 'book_model' && budget && m.inputTokenLimit && m.inputTokenLimit < budget
+                ? `<span class="mdl-free cfg-agy-low">${esc(t('settings.windowBelowBudget', { budget: budget.toLocaleString() }))}</span>` : '';
             infoEl.innerHTML =
+                small +
                 (badges.length ? `<span class="mdl-badges">${badges.join('')}</span>` : '') +
                 `<span class="mdl-limits">${esc(limits)}</span>` +
                 freeLine +
@@ -5840,7 +5895,8 @@ async function renderSettings() {
             statusEl.className = 'cfg-models-status cfg-hint';
             statusEl.textContent = t('settings.loadingModels');
             try {
-                const keyEl = document.getElementById(fieldId(groupId, 'apiKey'));
+                // The large model's list is Google's, asked with the Google card's key.
+                const keyEl = document.getElementById(fieldId(groupId === 'book_model' ? 'google_model' : groupId, 'apiKey'));
                 const apiKey = keyEl ? keyEl.value.trim() : '';
                 const r = await api('/api/config/google/models', { method: 'POST', body: { apiKey } });
                 loaded = r.models || [];
