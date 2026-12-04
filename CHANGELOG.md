@@ -7,7 +7,18 @@ Entries from 1.1.0 onward open with the fingerprint of their commit: a link in
 the interface, an argument to `git show 5bba425` in a terminal. The 1.0.0 section
 predates the practice and carries none.
 
-## 1.1.0 — 2026-08-28
+## 1.2.0 — 2026-12-04
+
+Three months of work after 1.1.0. The biggest change is a second way to
+translate a book: in a chat, where a model with a million-token window holds the
+whole book, prepares the glossary and the passport from it, and translates in
+batches with the book so far in view — by hand in a web console or through the
+agy agent, which can also serve as the large model. Around it, the glossary
+learnt that one person goes by several names, takes a series' earlier book into
+account and can be thinned; the passport gained notes for the translator and
+point-of-view boundaries; the translation review's findings can be carried into
+the glossary and the passport and fixed by hand across many chunks; and the FB2
+gets its structure from the large model, correctable on the outline.
 
 **2026-12-04**
 
@@ -772,6 +783,11 @@ predates the practice and carries none.
 - `b8126a9` — The README is written around the interface now, with the command
   line in a section of its own: eight screens described and linked to their help
   articles, and all seven pipeline steps instead of the two it still claimed.
+
+## 1.1.0 — 2026-08-28
+
+**2026-08-28**
+
 - `9010fbb` — Help for every screen, not just the monitor: eight articles in both
   languages, a **? Help** button on each screen, and an index at `#/help`.
 - `688ca69` — A help article for the monitor — what every part of the screen is,
