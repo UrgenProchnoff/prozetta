@@ -22,6 +22,13 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-04**
 
+- `e47f868` — Marking the FB2 structure is visible while it runs: the card shows
+  a banner with the model, the provider and a running clock, and after a "busy"
+  answer, in how many seconds it retries and which attempt that is. You can
+  leave the page and come back: the banner is there again, and the outline
+  appears as soon as the call ends. A failure stays in the card until the next
+  run. A second run, or a hand edit of the outline, is refused while one runs.
+
 - `51caf34` — The large model's card shows only what works with the provider
   chosen. With Google, your own computer or another service, the empty address
   and key boxes give way to one line naming the card they come from and saying
