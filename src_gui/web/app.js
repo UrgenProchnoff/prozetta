@@ -344,8 +344,8 @@ async function renderUpdateBadge() {
 /**
  * The changelog, rendered from Markdown.
  *
- * A deliberately small subset — headings, lists, bold, code, links — because
- * that is all a changelog uses and the GUI carries no dependencies. Text is
+ * A deliberately small subset — headings, lists, bold, code, links, and the
+ * pipe tables some help articles use — because that is all they use and the GUI carries no dependencies. Text is
  * escaped before any of it is applied, so the file cannot inject markup into
  * the page whatever it contains.
  */
@@ -406,7 +406,7 @@ function renderMarkdown(src, commits = {}, repository = null, base = '') {
     // the text was folded, not where it ends. Buffering also means the inline
     // pass sees whole sentences, so bold or code spanning a fold still works.
     const out = [];
-    let list = null, item = null, para = [], quote = null, fence = null;
+    let list = null, item = null, para = [], quote = null, fence = null, table = null;
     const flushItem = () => { if (item !== null) { out.push(`<li>${inline(item)}</li>`); item = null; } };
     const closeList = () => { flushItem(); if (list) { out.push(`</${list}>`); list = null; } };
     const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; } };
@@ -417,6 +417,18 @@ function renderMarkdown(src, commits = {}, repository = null, base = '') {
         if (!quote) return;
         out.push(`<blockquote>${renderMarkdown(quote.join('\n'), commits, repository, base)}</blockquote>`);
         quote = null;
+    };
+    // A pipe table: a header row, a |---| rule, then rows. Without the rule the
+    // lines were never a table and are read as the text they are.
+    const cells = row => row.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+    const flushTable = () => {
+        if (!table) return;
+        const rows = table;
+        table = null;
+        if (rows.length < 2 || !/^\|?\s*:?-{3,}/.test(rows[1])) { para.push(...rows); flushPara(); return; }
+        const head = cells(rows[0]).map(c => `<th>${inline(c)}</th>`).join('');
+        const body = rows.slice(2).map(r => `<tr>${cells(r).map(c => `<td>${inline(c)}</td>`).join('')}</tr>`).join('');
+        out.push(`<table class="md-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`);
     };
 
     for (const raw of String(src).split('\n')) {
@@ -430,7 +442,10 @@ function renderMarkdown(src, commits = {}, repository = null, base = '') {
             else fence.push(raw);
             continue;
         }
-        if (fenced) { flushPara(); closeList(); flushQuote(); fence = []; continue; }
+        if (fenced) { flushPara(); closeList(); flushQuote(); flushTable(); fence = []; continue; }
+
+        if (line.startsWith('|')) { flushPara(); closeList(); flushQuote(); (table ||= []).push(line); continue; }
+        flushTable();
 
         const quoted = line.match(/^>\s?(.*)$/);
         if (quoted) { flushPara(); closeList(); (quote ||= []).push(quoted[1]); continue; }
@@ -470,6 +485,7 @@ function renderMarkdown(src, commits = {}, repository = null, base = '') {
     flushPara();
     closeList();
     flushQuote();
+    flushTable();
     if (fence) out.push(`<pre class="md-code">${esc(fence.join('\n'))}</pre>`);
     return out.join('\n');
 }

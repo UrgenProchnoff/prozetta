@@ -238,6 +238,16 @@ footer a:hover { color: var(--accent); }
     font-size: 12.5px;
 }
 .changelog hr { margin: 22px 0; border: none; border-top: 1px solid var(--border); }
+.changelog table.md-table { margin: 10px 0 14px; border-collapse: collapse; font-size: 13.5px; }
+.changelog .md-table th, .changelog .md-table td {
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+}
+.changelog .md-table th { background: var(--panel2); }
+.changelog .md-table td { color: var(--muted); }
+.changelog .md-table td:first-child { white-space: nowrap; color: var(--text); }
 
 .loading { color: var(--muted); padding: 40px; text-align: center; }
 
