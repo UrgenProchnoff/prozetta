@@ -1,10 +1,22 @@
 # prozetta
 
-prozetta translates fiction with language models. The text is translated in
-parts. Decisions that must hold for the whole book are made once and passed to
-every part: how names and terms are spelled, the narrative person, forms of
-address, the gender of each character. The program runs locally, through a web
-interface in the browser, with a cloud or a local model.
+prozetta translates fiction with language models. Decisions that must hold for
+the whole book are made once: how names and terms are spelled, the narrative
+person, forms of address, the gender of each character. The program runs
+locally, through a web interface in the browser.
+
+A book can be translated in two ways:
+
+- **chunk by chunk**: each part is translated by a call of its own and goes
+  through a review. A free Google key or a local model is enough;
+- **in a chat**: a model with a million-token window holds the whole book in one
+  chat and translates it in batches, with what it has translated so far in view.
+  The translation comes out more consistent, but it needs a strong model:
+  through the agy command-line agent on a subscription, or by hand, through a
+  web console such as Google AI Studio.
+
+The mode is chosen per book and can be switched at any time: both write into
+the same parts, glossary and passport.
 
 [Русская версия](README.ru.md)
 
@@ -23,7 +35,7 @@ informal address turns formal, a minor character changes gender. None of this
 can be resolved from inside a single part: the information needed lies in other
 parts of the book.
 
-## The approach
+## The approach: chunk by chunk
 
 The work is split into two levels.
 
@@ -55,6 +67,50 @@ Some of the work is done without a model:
   chapters;
 - checking how direct speech is set.
 
+## The approach: in a chat
+
+The glossary excerpt and the passport give a part the decisions made in advance.
+But much is decided along the way: how to translate a word the glossary does
+not have, who says "ty" to whom, how a character's voice sounds. Parts
+translated separately each decide this their own way. In a chat the model sees
+everything it has translated so far and keeps to its own decisions.
+
+1. **Preparation.** The model reads the whole book in one chat and answers three
+   requests: names, terms, the passport. The program checks the answer against
+   the text: every form of a word must be found in it, and a word that occurs in
+   a single part is dropped. If the series' previous book has a published
+   translation, the names are taken from it, and each one's quote is looked for
+   there.
+2. **Batch translation.** Each turn sends a batch of parts, ten by default, into
+   the same chat. The answer is checked, accepted parts are written into the
+   project, refused ones go into the next turn.
+3. **Changing chats.** When a chat nears the limit of its window, the old chat
+   sums up its decisions: names outside the glossary, forms of address, voices.
+   The new chat opens with that summary and with the text translated so far.
+4. **Assessment and fixes.** The translation review is the same as in
+   chunk-by-chunk translation. Parts with accepted findings go back into the
+   chat with the advice and their current translation.
+
+On the first twenty parts of Halting State, with the same model (Gemma 4 31B),
+a blind assessment found half as many notable inconsistencies between parts in
+the chat translation as in the chunk-by-chunk one: 3 against 6. But a small
+model's prose suffers in batches, so the chat is meant for strong models: in the
+same check, Gemini 4 Neon made 2 notable errors in 20 parts against 18 for
+chunk-by-chunk translation on Gemma.
+
+Requests travel two ways. Through [agy](docs/CHAT.en.md#through-agy),
+Antigravity's command-line agent, the program sends them itself. agy silently
+truncates a message longer than about 190 KB, so long requests go as files, and
+the program checks that the model read every one. Without agy a request is
+copied into a web console, and the answer is pasted back into the program and
+goes through the same checks. Details: [docs/CHAT.en.md](docs/CHAT.en.md).
+
+![The monitor in chat mode: steps, the chunk map and the translation review findings](docs/img/monitor-chat.en.png)
+
+*Jules Verne's "Around the World in Eighty Days" (public domain), translated from
+French into Russian through agy. The book is translated in batches; the review
+found 14 places to fix.*
+
 ## Installation and start
 
 You need [Node.js](https://nodejs.org). The program starts with one script:
@@ -70,7 +126,8 @@ and opens `http://127.0.0.1:3457` in the browser. The port is set by the
 only.
 
 For newcomers there is a [step-by-step guide](docs/GUIDE.en.md), from
-installation and a free Google key to a finished FB2 book. The same guide opens
+installation and a free Google key to a finished FB2 book, translated chunk by
+chunk. The same guide opens
 in the program under Help.
 
 ## Models
@@ -91,14 +148,25 @@ You can connect:
   model can translate parts a cloud model refuses.
 - **Any service with an OpenAI-compatible interface,** such as OpenRouter or
   Mistral. The address, key and model name are saved as a preset.
+- **agy**, Antigravity's command-line agent, on a subscription, with no API key.
+  It carries the requests of translation in a chat and can serve as the book
+  model: a whole-book request may then take up to 800,000 tokens instead of the
+  free API's 200,000. Google does not support using agy from other programs on
+  consumer plans, so this is at your own risk.
 
-The book model can use a service of its own. For Google models, a thinking level
-can be set.
+The book model can use a service of its own. Its card in the settings shows only
+what works with the provider chosen: agy's models and quota, Google's model
+list, the thinking level for Google.
 
 Keys are entered on the settings page. They are stored in
 `src_v4/config.overrides.json`, which git does not track.
 
 ## How a book is translated
+
+In a chat, the monitor's steps are: project, preparation, batch translation,
+translation review, fixes, export. They are described above and in
+[docs/CHAT.en.md](docs/CHAT.en.md). What follows are the steps of
+chunk-by-chunk translation.
 
 1. **Extraction.** The program reads the book part by part and records names,
    places and terms.
@@ -189,20 +257,21 @@ are in `docs/`.
 - [Projects](docs/PROJECTS.en.md): the loaded books. The encoding of a `.txt`
   file is detected automatically. Translating the same book into another
   language reuses the chunking and extraction already done.
-- [Monitor](docs/MONITOR.en.md): the state of the book, a recommended next step,
-  the chunk map, translation review findings, the correction queue, the run log,
-  token spend.
+- [Monitor](docs/MONITOR.en.md): the "In a chat" / "Chunk by chunk" switch, the
+  state of the book, a recommended next step, the chunk map, translation review
+  findings, the correction queue, the run log, token spend.
 - [Glossary](docs/GLOSSARY.en.md): the term table with search, filters and the
-  review.
+  review; a check against the series' previous book's translation, and pruning
+  of an overgrown glossary.
 - [Passport](docs/PASSPORT.en.md): the book-level decisions, open to editing.
 - [Chunk editor](docs/CHUNK.en.md): original and translation side by side, the
   review findings for that part, search and replace across the book.
 - [History](docs/HISTORY.en.md): every change to the translation, with the
   difference shown and an undo.
-- [Book](docs/BOOK.en.md): FB2 assembly.
-- [Translating in a chat](docs/CHAT.en.md): the whole book in a model with a
-  million-token window — preparation, batch translation and fixes from the command
-  line, by hand or through agy.
+- [Book](docs/BOOK.en.md): FB2 assembly. The book model marks the headings of
+  parts and chapters, and the outline can be corrected by hand.
+- [Translating in a chat](docs/CHAT.en.md): the monitor's steps in that mode,
+  agy, and carrying requests by hand.
 
 ![The projects screen: a translated book and its copy for German](docs/img/projects.en.png)
 
@@ -225,38 +294,76 @@ empty count as a result.
 
 ## Command line
 
-The interface runs the same commands that are available from the command line:
+The interface runs the same commands that are available from the command line,
+and the monitor's log shows which one. Several books can be processed at the
+same time.
+
+### Translation in chunks
 
 ```bash
 node src_v4/main.js --stage=<stage> --file=txt/My_Book.txt [--model=google|local|custom]
 ```
 
-Stages: `extract`, `glossary`, `passport`, `translate`, `review`, `export`.
-`--file` is required: it identifies the project. Several books can be processed
-at the same time.
+`--file` is required: it identifies the project. `--model` picks the main
+model's provider for this run; without it, the one chosen in the settings is
+used.
 
 ```bash
 node src_v4/main.js --stage=extract   --file=txt/My_Book.txt --lang=German --suffix=de
 node src_v4/main.js --stage=glossary  --file=txt/My_Book.txt   # glossary review
 node src_v4/main.js --stage=passport  --file=txt/My_Book.txt
+node src_v4/main.js --stage=povmap    --file=txt/My_Book.txt   # where the narrator changes
 node src_v4/main.js --stage=translate --file=txt/My_Book.txt
 node src_v4/main.js --stage=review    --file=txt/My_Book.txt   # translation review
 node src_v4/main.js --stage=export    --file=txt/My_Book.txt   # → txt/My_Book_de.txt
 ```
 
-The target language is set at extraction and stays with the project. When
-running from the command line, cloud keys can be passed in the environment
-variables `GOOGLE_API_KEY` and `CUSTOM_API_KEY`.
+The target language is set on the first run and stays with the project.
+`povmap` is needed only when the passport found several narrators in the book:
+the model marks where the point of view changes, and the program re-cuts the
+text while nothing is translated. The reviews (`glossary`, `review`) change
+nothing by themselves: their findings are accepted in the interface.
 
-Translating the whole book in the chat of a model with a million-token window —
-preparation, batches, fixes, by hand or through agy — is described in
-[docs/CHAT.en.md](docs/CHAT.en.md).
+Cloud keys can be passed in the environment variables `GOOGLE_API_KEY` and
+`CUSTOM_API_KEY`.
 
-Utility commands:
+### Translation in a chat
+
+The chat commands take the project name, that is the book's file name without
+the extension. Each has `run`, which sends the requests through agy, and
+`build`/`apply` for working by hand: the requests are written into the
+project's files, the answers are saved beside them and checked on `apply`.
+
+```bash
+node src_v4/tools/prep.js init  txt/My_Book.txt --lang German --suffix de   # the project, no model called
+node src_v4/tools/prep.js build My_Book [--reference txt/Book1_de.txt]     # preparation requests
+node src_v4/tools/prep.js run   My_Book                                    # through agy
+node src_v4/tools/prep.js apply My_Book                                    # glossary and passport into the project
+
+node src_v4/tools/batch.js run    My_Book [--size 10] [--turns N]   # batches through agy
+node src_v4/tools/batch.js run    My_Book --fix                     # fixes from the findings
+node src_v4/tools/batch.js next   My_Book                           # the next batch, by hand
+node src_v4/tools/batch.js import My_Book                           # take in the answer
+node src_v4/tools/batch.js status My_Book
+
+node src_v4/tools/reference.js      build My_Book txt/Book1_de.txt  # check against the earlier book
+node src_v4/tools/glossary_prune.js build My_Book [--target 800]    # prune the glossary
+
+node src_v4/main.js --stage=review --file=txt/My_Book.txt   # translation review, shared by both modes
+node src_v4/main.js --stage=export --file=txt/My_Book.txt
+```
+
+Every option, and which of them exist only on the command line:
+[docs/CHAT.en.md](docs/CHAT.en.md#from-the-command-line).
+
+### Utility commands
 
 ```bash
 node src_v4/tools/reset_to_stage1.js --file=txt/My_Book.txt   # drop the translation, keep the extraction
-node src_v4/tools/glossary_hygiene.js --file=txt/My_Book.txt  # a report on the glossary's state
+node src_v4/tools/glossary_hygiene.js --file=txt/My_Book.txt  # a report on the glossary; --apply fixes what cannot be wrong
+node src_v4/tools/rechunk.js My_Book [--tokens N] [--dry-run]  # re-cut while nothing is translated
+npm run migrate     # move old-style projects into projects/<book>/; -- --apply carries it out
+npm run gui         # the interface server without the start script
 npm test            # tests: parsing model answers, classifying failures, the translation loop on a scripted model
 npm run i18n        # interface strings: both languages present, none unused
 npm run routes      # every interface request has a handler on the server
@@ -293,8 +400,9 @@ src_v4/                 the pipeline
   core/                 models, project state, chunking, the glossary and links
                         between forms, the passport and narrators, direct speech,
                         reviews, the correction queue, history, book assembly,
-                        token accounting
-  tools/                utility commands and checks
+                        token accounting, chat translation turns, the agy chat
+  tools/                translation in a chat (prep, batch, reference, prune),
+                        utility commands and checks
 src_gui/                the web interface over the same pipeline
   routes/               the server's routes, one file per part of the interface
 test/                   tests (npm test)
