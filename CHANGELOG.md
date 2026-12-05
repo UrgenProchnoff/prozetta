@@ -20,6 +20,27 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-05**
+
+- `23056be` — The README describes both ways to translate: translating in a chat
+  has its own section beside chunk by chunk, with a screenshot of the monitor on
+  Jules Verne's "Around the World in Eighty Days" (public domain). The command
+  line section lists every stage, including `povmap`, the chat tools with
+  examples, `rechunk.js` and `npm run migrate`.
+
+- `61edaf7` — The help inside the program shows tables. CHAT's list of project
+  files is one, and its rows used to run together into a single paragraph.
+
+- `ca5e2f5` — The monitor in chat mode. The agy model on the chat card is picked
+  from the list agy offers, as on the large model's card, instead of typed by
+  hand; the one from the settings is marked ★, and the quota shown follows the
+  chosen model's family. The main model's line is hidden, since in a chat it
+  translates nothing. While the translation review has findings nobody has
+  accepted or dismissed, the monitor no longer recommends export, in either
+  mode: Start is hidden, the line points to the review with a "To the findings
+  ↓" button, and the Fixes step is not marked done. Export stays a click away
+  on the roadmap. The Russian interface says «кусок» throughout, never «чанк».
+
 **2026-12-04**
 
 - `e47f868` — Marking the FB2 structure is visible while it runs: the card shows
