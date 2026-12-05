@@ -47,7 +47,9 @@ names the next one, and the **"▶ Start"** button does it. Below the steps is t
 card of the selected step, with its settings and buttons.
 
 At the top of the card is the agy line: its version, the quota left, and a
-**"model"** field. Empty means the model from the settings.
+**"model"** list — the same agy models as the large model's settings. The one
+from the settings is chosen first and marked ★; the quota shown is for the
+chosen model's family.
 
 Through agy, Start carries a step all the way: it builds the requests, sends
 them and applies the answers. Without agy it builds the requests and opens the
@@ -230,7 +232,7 @@ found, the card says so, and everything goes by hand.
 > plans. Use this at your own risk.
 
 The default model is `gemini-4-neon-high`. The large model's settings (see
-below) or the card's "model" field change it. The suffix in the name sets the
+below) or the card's "model" list change it. The suffix in the name sets the
 reasoning level. The agent's harness adds about 10 thousand tokens to each turn.
 
 Gemini is the better choice for translating in a chat. Claude and GPT models

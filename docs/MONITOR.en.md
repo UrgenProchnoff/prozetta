@@ -76,6 +76,10 @@ does it. The sentence follows the state of the book:
   before translating."
 - "Advice queued from the review: 7. Run Translation — it fixes only the marked
   chunks."
+- "The review found places to fix: 14 — accept or dismiss them in the review
+  below." Start is hidden here: what comes next is your decision, not a run.
+  **"To the findings ↓"** leads to "Review of the finished translation". To
+  assemble the book as it is, pick Export on the roadmap.
 - "Every chunk is translated. You can assemble the book (export) or open a chunk
   to edit by hand."
 

@@ -2086,11 +2086,23 @@ function chatJobStep(job) {
  * @param {object} ctx  el, summary(), selected(), appendSeparator(), langInput, suffixInput, onChange(),
  *                      [anyMode], [onJobStarted()]
  */
+/**
+ * Findings of the translation review nobody has decided on yet: neither queued
+ * for a fix nor dismissed. While there are any, the book is not done, whatever
+ * the chunk statuses say — "assemble the book" arrived just when the review had
+ * found fourteen places to fix.
+ */
+function undecidedFindings(s) {
+    const r = s?.translationReview;
+    return r && !r.broken ? r.open.filter(f => !f.queued).length : 0;
+}
+
 function createChatRoute(prefix, ctx) {
     const P = encodeURIComponent(prefix);
     const el = ctx.el;
     let chat = null;   // GET /api/projects/:p/chat
     let agy = null;    // GET /api/agy
+    let agyModels = [];  // GET /api/agy/models — what the model list offers
     let chain = null;  // { stage, last } — what Start is carrying on through
     let manualOpen = false;
 
@@ -2106,6 +2118,11 @@ function createChatRoute(prefix, ctx) {
     }
     async function loadAgy(fresh = false) {
         try { agy = await api(fresh ? '/api/agy?fresh=1' : '/api/agy'); } catch { agy = { installed: false }; }
+        draw();
+        // The list comes after: `agy models` takes a few seconds the first time,
+        // and the card need not wait for it.
+        if (!agy.installed) return;
+        try { agyModels = (await api('/api/agy/models')).models || []; } catch { return; }
         draw();
     }
 
@@ -2138,7 +2155,9 @@ function createChatRoute(prefix, ctx) {
               sub: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : exch(chat?.prep), done: !!s?.glossaryCount },
             { stage: 'c.batch', spine: true, name: t('chat.stepBatch'), sub: total ? `${done}/${total}` : '—', done: total > 0 && done >= total },
             from('review'),
-            { stage: 'c.fix', name: t('chat.stepFix'), sub: queued ? t('chat.queuedSub', { n: queued }) : '—', done: !!s?.translationReview && !queued },
+            { stage: 'c.fix', name: t('chat.stepFix'),
+              sub: queued ? t('chat.queuedSub', { n: queued }) : undecidedFindings(s) ? t('chat.undecidedSub', { n: undecidedFindings(s) }) : '—',
+              done: !!s?.translationReview && !queued && !undecidedFindings(s) },
             from('export'),
         ].filter(Boolean);
     }
@@ -2154,6 +2173,7 @@ function createChatRoute(prefix, ctx) {
         if (queued) return { stage: 'c.fix', text: t('chat.rec.fix', { n: queued }) };
         const done = s.statuses.success + s.statuses.best_effort;
         if (done < total) return { stage: 'c.batch', text: t('chat.rec.batch', { done, total }) };
+        if (undecidedFindings(s)) return { stage: null, findings: true, text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
         return { stage: 'export', text: t('rec.allDone') };
     }
 
@@ -2306,10 +2326,23 @@ function createChatRoute(prefix, ctx) {
             <span class="cfg-hint">agy ${esc(agy.version || '')}</span>
             ${quota ? `<span class="cfg-hint">${esc(t('chat.quota'))}: ${quota}</span>` : ''}
             <span class="spacer"></span>
-            <label class="cfg-hint">${esc(t('chat.model'))}
-                <input id="ch-model" data-keep type="text" placeholder="${esc(agy.model || '')}" style="width:190px"></label>
+            <label class="cfg-hint">${esc(t('chat.model'))} ${modelSelect()}</label>
         </div>
         <div class="chat-low chat-claude" hidden>${esc(t('chat.claudeWarn'))}</div>`;
+    }
+
+    /**
+     * agy's models to pick from, as the large model's card offers them: a name
+     * typed by hand is easy to get wrong. The first is the one in the settings;
+     * one agy no longer offers stays listed, marked, rather than swapped.
+     */
+    function modelSelect() {
+        const current = el.querySelector('#ch-model')?.value || agy.model || '';
+        const list = agyModels.some(m => m.id === current) || !current
+            ? agyModels : [{ id: current, name: agyModels.length ? t('cfg.agyGone') : current }, ...agyModels];
+        const options = (list.length ? list : [{ id: '', name: '—' }])
+            .map(m => `<option value="${esc(m.id)}" title="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.name)}${m.id === agy.model ? ' ★' : ''}</option>`).join('');
+        return `<select id="ch-model" data-keep>${options}</select>`;
     }
 
     function books(selected = '') {
@@ -2425,7 +2458,7 @@ function createChatRoute(prefix, ctx) {
         const queued = queuedCount(s);
 
         const opts = `<label>${esc(t('chat.size'))} <input id="ch-size" data-keep type="number" min="1" value="${chat.defaults.size}" style="width:56px"></label>
-            ${kind === 'next' ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:90px"></label>` : ''}
+            ${kind === 'next' ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:110px"></label>` : ''}
             <label title="${esc(t('chat.newChatTitle'))}"><input id="ch-newchat" data-keep type="checkbox"> ${esc(t('chat.newChat'))}</label>
             <label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`;
 
@@ -2487,6 +2520,8 @@ function createChatRoute(prefix, ctx) {
         // The glossary shows the reference check and the pruning cards in
         // either mode: they work on the glossary, not on how it is translated.
         if (!chat || (!ctx.anyMode && mode() !== 'chat')) { el.innerHTML = ''; return; }
+        // No step chosen: the monitor is pointing at the review's findings.
+        if (!ctx.selected()) { el.innerHTML = ''; return; }
         // The card is redrawn when a job ends; what was typed into it stays.
         const keep = {};
         el.querySelectorAll('[data-keep]').forEach(i => { keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
@@ -2523,7 +2558,8 @@ function createChatRoute(prefix, ctx) {
         const model = values().model || agy?.model || '';
         box.hidden = !/^(claude|gpt)/i.test(model) || !CHAT_TOOL[ctx.selected()];
     }
-    el.addEventListener('input', (e) => { if (e.target.id === 'ch-model') claudeWarning(); });
+    // The quota shown is the chosen model's family.
+    el.addEventListener('change', (e) => { if (e.target.id === 'ch-model') draw(); });
 
     el.addEventListener('toggle', (e) => { if (e.target.id === 'ch-manual') manualOpen = e.target.open; }, true);
 
@@ -2709,7 +2745,7 @@ async function renderMonitor(prefix) {
             </label>
             <span class="lang-row-hint">${esc(t('mon.langHint'))}</span>
             <span class="spacer"></span>
-            <span class="mon-model">${esc(t('mon.modelLabel'))}:
+            <span class="mon-model" id="m-model">${esc(t('mon.modelLabel'))}:
                 <strong>${esc(activeProviderLabel)}</strong>
                 <a href="#/settings" class="cfg-hint">(${esc(t('mon.modelInSettings'))})</a>
             </span>
@@ -2854,6 +2890,10 @@ async function renderMonitor(prefix) {
         const queued = (s.adviceQueue || []).reduce((n, q) => n + q.items.length, 0);
         if (queued)
             return { stage: '2', text: t('rec.adviceQueued', { n: queued }) };
+        // What is next is a person's decision, not a run: nothing for Start to
+        // aim at. Export stays a click away on the roadmap.
+        if (done >= s.total && undecidedFindings(s))
+            return { stage: null, findings: true, text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
         if (done >= s.total)
             return { stage: 'export', text: t('rec.allDone') };
         if (!s.glossaryCount)
@@ -2994,6 +3034,7 @@ async function renderMonitor(prefix) {
         // control on the screen that could not be checked before pressing it —
         // the roadmap showed the selection, but only to somebody who knew to look.
         startBtn.textContent = t('mon.start', { stage: stageLabel(selectedStage) });
+        startBtn.hidden = !selectedStage;
     }
 
     stepsEl.addEventListener('click', (e) => {
@@ -3016,6 +3057,9 @@ async function renderMonitor(prefix) {
         modeEl.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
         document.getElementById('m-reset').hidden = m === 'chat';
         document.getElementById('m-legend-extract').hidden = m === 'chat';
+        // The main model translates chunk by chunk; in a chat agy or the
+        // person's console does, and the review uses the large model.
+        document.getElementById('m-model').hidden = m === 'chat';
         const hint = t(m === 'chat' ? 'chat.langHint' : 'mon.langHint');
         document.querySelector('.lang-row-hint').textContent = hint;
         document.getElementById('m-lang-wrap').title = hint;
@@ -3052,6 +3096,13 @@ async function renderMonitor(prefix) {
         syncManual();
         hintEl.hidden = false;
         hintEl.textContent = t('mon.recommendPrefix', { text: rec.text });
+        if (rec.findings) {
+            const go = document.createElement('button');
+            go.className = 'btn-inline';
+            go.textContent = t('rec.toFindings');
+            go.addEventListener('click', () => reviewEl.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+            hintEl.append(' ', go);
+        }
         syncLangControls();
         fitLog();
         if (selectedStage !== before) chatRoute.draw();

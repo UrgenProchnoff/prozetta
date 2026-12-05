@@ -273,7 +273,7 @@ app.get('/api/projects/:prefix/output', async (req, res) => {
     try { state = readJson(statePath(prefix)); } catch { return res.status(404).json({ error: 'Project not found' }); }
     const chunks = state.chunks || [];
     if (!chunks.some(c => c && c.translation)) {
-        return res.status(409).json({ error: 'Нет переведённых чанков — переводить нечего' });
+        return res.status(409).json({ error: 'Нет переведённых кусков — переводить нечего' });
     }
 
     let modelName = '—';
