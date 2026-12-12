@@ -22,6 +22,11 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-12**
 
+- `a373c12` — A turn can go into the current chat even when the estimate says
+  it is full: a "same chat" box on the batch and fix cards, `--same-chat` for
+  `batch.js`. For when the console's own count shows room still. A chat that
+  has written its summary cannot be gone on with this way.
+
 - `252eeb1` — A chat remembers how many chunks go into a turn, for translation
   and for fixes apart. The monitor's field no longer falls back to 10 when the
   page is reloaded, and `batch.js` takes the last `--size` it was given until
