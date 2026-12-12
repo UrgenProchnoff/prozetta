@@ -477,6 +477,8 @@ const ru = {
         terms: () => `ЗАДАНИЕ 2 - ТЕРМИНЫ. Придуманные слова и понятия мира книги, технологии, звания, жаргон, выражения с неочевидным переводом. Обычные слова, которые любой переводчик переведёт так же без подсказки, не нужны. Имена из задания 1 не повторяй. Термин ищется без учёта регистра, но каждая форма отдельно: перечисли формы так же. "gender" не нужен. Ответь по всей книге.`,
         passport: (instructions, evidence) => `ЗАДАНИЕ 3 - ПАСПОРТ КНИГИ. Книга - та же, выше.\n${instructions}`
             + (Object.keys(evidence || {}).length ? `\n\n<evidence>${JSON.stringify(evidence, null, 1)}</evidence>` : ''),
+        // Задаётся, только когда паспорт назвал нескольких рассказчиков (stages/03_passport.js, prepPovPrompt).
+        pov: (instructions, cast) => `ЗАДАНИЕ 4 - ГРАНИЦЫ ТОЧЕК ЗРЕНИЯ. Книга - та же, выше; в <cast> - рассказчики из твоего паспорта.\n${instructions}\n\n<cast>${JSON.stringify(cast, null, 1)}</cast>`,
     },
 
     // --- Оценка готового перевода: один вызов на книгу (05_translation_review.js) ---
@@ -1173,6 +1175,8 @@ The answer to tasks 1 and 2 is JSON in a \`\`\`json block:
         terms: () => `TASK 2 - TERMS. Invented words and concepts of the book's world, technologies, ranks, jargon, expressions with a non-obvious translation. Ordinary words any translator would render the same way without a hint are not needed. Do not repeat the names from task 1. A term is found in any case, but each form separately: list the forms the same way. No "gender". Answer for the whole book.`,
         passport: (instructions, evidence) => `TASK 3 - THE BOOK'S PASSPORT. The book is the same one, above.\n${instructions}`
             + (Object.keys(evidence || {}).length ? `\n\n<evidence>${JSON.stringify(evidence, null, 1)}</evidence>` : ''),
+        // Asked only when the passport named several narrators (stages/03_passport.js, prepPovPrompt).
+        pov: (instructions, cast) => `TASK 4 - POINT-OF-VIEW BOUNDARIES. The book is the same one, above; <cast> holds the narrators from your passport.\n${instructions}\n\n<cast>${JSON.stringify(cast, null, 1)}</cast>`,
     },
 
     // --- Reviewing a finished translation: one call per book (05_translation_review.js) ---

@@ -2171,6 +2171,14 @@ function createChatRoute(prefix, ctx) {
         ].filter(Boolean);
     }
 
+    /**
+     * Several narrators tell the book in the first or second person, and nobody
+     * has said who tells which chunk: every chunk is then "undetermined", and the
+     * translator is told to avoid gendered forms around "I".
+     */
+    const mapMissing = (p) => p && !p.broken && p.kind !== 'nonfiction'
+        && (p.person === 'first' || p.person === 'second') && p.characters > 1 && !p.spans;
+
     function recommend(s) {
         const total = s?.total || 0;
         if (!total) return { stage: 'c.project', text: t('chat.rec.project') };
@@ -2181,6 +2189,10 @@ function createChatRoute(prefix, ctx) {
         const queued = queuedCount(s);
         if (queued) return { stage: 'c.fix', text: t('chat.rec.fix', { n: queuedChunks(s) }) };
         const done = s.statuses.success + s.statuses.best_effort;
+        // Start still translates: going on without the map is the person's call.
+        if (done < total && mapMissing(s.passport)) {
+            return { stage: 'c.batch', passport: true, text: t(done ? 'chat.rec.povMapLate' : 'chat.rec.povMap', { n: s.passport.characters }) };
+        }
         if (done < total) return { stage: 'c.batch', text: t('chat.rec.batch', { done, total }) };
         if (undecidedFindings(s)) return { stage: null, findings: true, text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
         return { stage: 'export', text: t('rec.allDone') };
@@ -2650,14 +2662,14 @@ function createChatRoute(prefix, ctx) {
             if (!area?.value.trim()) return;
             btn.disabled = true;
             try {
-                await api(`/api/projects/${P}/chat/answer`, {
+                const saved = await api(`/api/projects/${P}/chat/answer`, {
                     method: 'POST', body: { dir: row.dataset.dir, name: row.dataset.answer, text: area.value },
                 });
                 area.value = '';
                 if (action === 'save-import') {
                     await runCommand({ tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } });
                 } else {
-                    toast(t(action === 'save-summary' ? 'chat.summarySaved' : 'chat.answerTaken'), 'ok');
+                    toast(t(saved.added ? 'chat.povAdded' : action === 'save-summary' ? 'chat.summarySaved' : 'chat.answerTaken'), 'ok');
                 }
                 await load();
                 draw();
@@ -3121,6 +3133,13 @@ async function renderMonitor(prefix) {
             go.className = 'btn-inline';
             go.textContent = t('rec.toFindings');
             go.addEventListener('click', () => reviewEl.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+            hintEl.append(' ', go);
+        }
+        if (rec.passport) {
+            const go = document.createElement('a');
+            go.className = 'btn btn-inline';
+            go.href = `#/passport/${encodeURIComponent(prefix)}`;
+            go.textContent = t('chat.toPassport');
             hintEl.append(' ', go);
         }
         syncLangControls();

@@ -13,6 +13,7 @@
  */
 
 import fs from 'fs';
+import path from 'path';
 import { HumanMessage } from '@langchain/core/messages';
 import { llmManager, bookModelEnabled, explainCallFailure, bookCallBudget } from '../core/llm_client.js';
 import { usageTracker } from '../core/usage_tracker.js';
@@ -43,6 +44,10 @@ function normalizeGender(value) {
     if (['f', 'female', 'ж', 'жен'].includes(s)) return 'f';
     if (['n', 'neuter', 'с', 'ср'].includes(s)) return 'n';
     return null;
+}
+
+function normalizeKind(value) {
+    return /non-?fiction|нехудож|документ|публицист/.test(String(value || '').trim().toLowerCase()) ? 'nonfiction' : 'fiction';
 }
 
 function normalizePerson(value) {
@@ -271,8 +276,7 @@ export function applyPassportAnswer(state, answer, meta) {
     // Non-fiction is the answer that changes behaviour, so it has to be stated;
     // anything unrecognized falls back to fiction, which is what the pipeline
     // did before this field existed.
-    const kindRaw = String(answer?.kind || '').trim().toLowerCase();
-    passport.kind = /non-?fiction|нехудож|документ|публицист/.test(kindRaw) ? 'nonfiction' : 'fiction';
+    passport.kind = normalizeKind(answer?.kind);
     // A register is substituted into the prompt as a value: keep it a phrase.
     const registerRaw = String(answer?.register || '').trim();
     passport.register = registerRaw ? registerRaw.split(/[.;\n]/)[0].trim().slice(0, 80) : null;
@@ -574,6 +578,61 @@ export function applyPovMapAnswer(state, answer, meta) {
         `Saved to ${passportPath.split(/[\\/]/).pop()}`);
     console.log('--- SYSTEM: Point-of-view map completed ---');
     return { passport, chunks };
+}
+
+/**
+ * The fourth request of a chat preparation (tools/prep.js): the point-of-view
+ * boundaries, asked in the chat that has just written the passport, where the
+ * book already is — not a whole-book call of its own. Asked only when the
+ * passport's answer calls for a map: a story told in the first or second person
+ * by more than one narrator, the one case a translation prompt reads the map
+ * (focalCharacter in core/passport.js).
+ *
+ * @param {object} answer  the passport answer, parsed
+ * @returns {string|null}  the request, or null when there is no map to draw
+ */
+export function prepPovPrompt(answer, promptLang = config.translation.promptLang) {
+    if (normalizeKind(answer?.kind) === 'nonfiction') return null;
+    const person = normalizePerson(answer?.narration?.person);
+    if (person !== 'first' && person !== 'second') return null;
+    // As applyPassportAnswer will save them, since the answer is matched against those.
+    const cast = (Array.isArray(answer?.povCharacters) ? answer.povCharacters : [])
+        .filter(c => c && String(c.name || '').trim())
+        .map(c => ({ name: String(c.name).trim(), gender: normalizeGender(c.gender) || undefined }));
+    if (cast.length < 2) return null;
+    const prompts = getPrompts(promptLang);
+    return prompts.prep.pov(prompts.povMap.system().trim(), cast);
+}
+
+/**
+ * Bring a preparation's prompt_4.txt in line with its answer_3.txt: write it
+ * when the passport calls for a map, take it away when it no longer does. An
+ * answer to a request that changed is moved aside, as it answers another cast.
+ *
+ * @param {string} dir  the project's prep folder
+ * @returns {boolean}   whether the fourth request is there now
+ */
+export function syncPrepPovPrompt(dir) {
+    const file = (name) => path.join(dir, name);
+    const promptFile = file('prompt_4.txt');
+    const answerFile = file('answer_4.txt');
+    if (!fs.existsSync(file('answer_3.txt'))) return fs.existsSync(promptFile);
+    let text;
+    try {
+        text = prepPovPrompt(extractJson(fs.readFileSync(file('answer_3.txt'), 'utf-8')));
+    } catch {
+        // An answer that does not read is apply's to report.
+        return fs.existsSync(promptFile);
+    }
+    const had = fs.existsSync(promptFile) ? fs.readFileSync(promptFile, 'utf-8') : null;
+    if (had === text) return Boolean(text);
+    // With no request before it, an answer was put there for this one.
+    if (had !== null && fs.existsSync(answerFile)) {
+        fs.renameSync(answerFile, file(`answer_4.old-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.txt`));
+    }
+    if (text) fs.writeFileSync(promptFile, text);
+    else if (had !== null) fs.unlinkSync(promptFile);
+    return Boolean(text);
 }
 
 export async function runPovMapStage(state) {

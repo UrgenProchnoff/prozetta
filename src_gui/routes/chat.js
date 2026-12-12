@@ -17,6 +17,7 @@ import { projectPaths } from '../../src_v4/core/paths.js';
 import { chatEstimate, compressRange } from '../../src_v4/core/batch_turns.js';
 import { VIAS, batchSettings } from '../../src_v4/core/chat_send.js';
 import { ownTokenLimit } from '../../src_v4/core/api_chat.js';
+import { syncPrepPovPrompt } from '../../src_v4/stages/03_passport.js';
 import { llmManager, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER } from '../../src_v4/core/llm_client.js';
 import config from '../../src_v4/config.js';
 import { ROOT, TXT_DIR, app } from '../app.js';
@@ -36,7 +37,7 @@ const TOOLS = {
         commands: {
             build: { reference: 'txt' },
             run: { via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
-            apply: { replace: 'flag', 'min-chunks': 'int', only: ['glossary', 'passport'] },
+            apply: { replace: 'flag', 'min-chunks': 'int', only: ['glossary', 'passport', 'pov'] },
         },
     },
     reference: {
@@ -401,7 +402,9 @@ app.post('/api/projects/:prefix/chat/answer', (req, res) => {
     if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'The answer is empty' });
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, name), text.replace(/\r\n/g, '\n'));
-    res.json({ ok: true, name });
+    // The passport may call for a fourth request: where the narrators change.
+    const more = dirName === 'prep' && name === 'answer_3.txt' && syncPrepPovPrompt(dir);
+    res.json({ ok: true, name, ...(more ? { added: 'prompt_4.txt' } : {}) });
 });
 
 // --- agy ---

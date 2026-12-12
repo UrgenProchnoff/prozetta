@@ -19,13 +19,19 @@
  *       passport. Without --reference the earlier book can still be brought in
  *       later by tools/reference.js.
  *
+ *       A fourth, prompt_4.txt, appears once answer_3.txt is in — written by `run`,
+ *       `apply`, or the interface that took the answer — when that passport tells
+ *       a story in the first or second person by several narrators: it asks the
+ *       same chat where the point of view changes. Otherwise there is none.
+ *
  *   node src_v4/tools/prep.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]
  *       Send the prompts instead of carrying them by hand: through the agy CLI,
  *       or with --via api to the large model's provider (core/chat_send.js),
- *       saving each answer as its turn ends. Run again after a failure, it asks
- *       only for the answers still missing, in the same conversation.
+ *       saving each answer as its turn ends, the fourth request included when
+ *       the passport calls for it. Run again after a failure, it asks only for
+ *       the answers still missing, in the same conversation.
  *
- *   node src_v4/tools/prep.js apply <project> [--only glossary|passport]
+ *   node src_v4/tools/prep.js apply <project> [--only glossary|passport|pov]
  *                                   [--min-chunks N] [--model NAME] [--replace]
  *       Read prep/answer_1.txt (names), answer_2.txt (terms) and answer_3.txt
  *       (passport). The glossary is written straight away — hundreds of entries
@@ -34,7 +40,10 @@
  *       sheet will find it, and a word found in fewer than --min-chunks chunks
  *       (2) is dropped (core/glossary_prep.js). An existing glossary is replaced
  *       only with --replace, and kept as glossary.before-prep.json. The passport
- *       goes through the passport stage's own checks.
+ *       goes through the passport stage's own checks. answer_4.txt puts the
+ *       point-of-view map into the passport and re-cuts the chunks on its
+ *       boundaries, as nothing is translated yet (the passport stage's own
+ *       applyPovMapAnswer).
  */
 import fs from 'fs';
 import path from 'path';
@@ -44,7 +53,7 @@ import { countTokens, stripInvisibleRuns, splitTextIntoChunks, chunkSizeFor } fr
 import { fingerprint } from '../core/book_call.js';
 import { prepGlossary } from '../core/glossary_prep.js';
 import { sendPromptFiles, sendOptions, saveChatUsage } from '../core/chat_send.js';
-import { buildPassportPrompt, applyPassportAnswer } from '../stages/03_passport.js';
+import { buildPassportPrompt, applyPassportAnswer, applyPovMapAnswer, syncPrepPovPrompt } from '../stages/03_passport.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import config from '../config.js';
@@ -71,7 +80,7 @@ if (!['init', 'build', 'run', 'apply'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE] [--tokens N]\n' +
         '       node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]\n' +
         '       node src_v4/tools/prep.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]\n' +
-        '       node src_v4/tools/prep.js apply <project> [--only glossary|passport] [--min-chunks N] [--model NAME] [--replace]');
+        '       node src_v4/tools/prep.js apply <project> [--only glossary|passport|pov] [--min-chunks N] [--model NAME] [--replace]');
 }
 if (command === 'init') {
     const file = prefix;
@@ -168,13 +177,18 @@ if (command === 'run') {
     if (!fs.existsSync(buildFile)) die(`Nothing built: run "build" first (${buildFile}).`);
     const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
     if (fingerprint(bookText) !== build.bookFingerprint) die('The book changed after the request was built (re-chunked or edited): build it again.');
-    const prompts = fs.readdirSync(dir).filter(f => /^prompt_\d+\.txt$/.test(f))
-        .sort((a, b) => parseInt(a.slice(7)) - parseInt(b.slice(7)));
+    const items = () => fs.readdirSync(dir).filter(f => /^prompt_\d+\.txt$/.test(f))
+        .sort((a, b) => parseInt(a.slice(7)) - parseInt(b.slice(7)))
+        .map(f => ({ prompt: path.join(dir, f), answer: path.join(dir, f.replace(/^prompt/, 'answer')) }));
+    const opts = { chatFile, builtAt: build.createdAt, ...sendOptions(option), stage: 'chat_prep', log: (line) => console.log(line) };
     try {
-        await sendPromptFiles(prompts.map((f, k) => ({ prompt: path.join(dir, f), answer: path.join(dir, `answer_${k + 1}.txt`) })), {
-            chatFile, builtAt: build.createdAt, ...sendOptions(option), stage: 'chat_prep',
-            log: (line) => console.log(line),
-        });
+        // The passport may be answered already, and its fourth request not yet written.
+        syncPrepPovPrompt(dir);
+        await sendPromptFiles(items(), opts);
+        if (syncPrepPovPrompt(dir) && !fs.existsSync(path.join(dir, 'answer_4.txt'))) {
+            console.log('The passport names several narrators: asking the same chat where the point of view changes.');
+            await sendPromptFiles(items(), opts);
+        }
     } catch (e) {
         saveChatUsage(ROOT, prefix);
         die(e.message);
@@ -204,8 +218,8 @@ if (command === 'apply') {
         }
     };
 
-    if (only && !['glossary', 'passport'].includes(only)) die('--only takes "glossary" or "passport".');
-    if (only !== 'passport') {
+    if (only && !['glossary', 'passport', 'pov'].includes(only)) die('--only takes "glossary", "passport" or "pov".');
+    if (!only || only === 'glossary') {
         const names = answer(1);
         const terms = answer(2);
         if (!names || !terms) die(`Both glossary answers are needed: ${path.join(dir, 'answer_1.txt')} (names) and answer_2.txt (terms).`);
@@ -258,7 +272,7 @@ if (command === 'apply') {
         }
     }
 
-    if (only !== 'glossary') {
+    if (!only || only === 'passport') {
         const passport = answer(3);
         if (!passport) {
             if (only) die(`No passport answer: save it as ${path.join(dir, 'answer_3.txt')}.`);
@@ -271,6 +285,33 @@ if (command === 'apply') {
                 });
             } catch (e) {
                 die(`Passport: ${e.message}`);
+            }
+        }
+    }
+
+    if (!only || only === 'pov') {
+        if (!syncPrepPovPrompt(dir)) {
+            if (only) die('The passport answer calls for no point-of-view map: one narrator, or a story told in the third person.');
+        } else {
+            const pov = answer(4);
+            if (!pov) {
+                const how = `Send it (node src_v4/tools/prep.js run ${prefix}), or paste it into the same chat and save the answer as ` +
+                    `${path.join(dir, 'answer_4.txt')}; then: node src_v4/tools/prep.js apply ${prefix} --only pov`;
+                if (only) die(`No answer to ${path.join(dir, 'prompt_4.txt')} yet. ${how}`);
+                console.log(`The passport names several narrators, and where each one tells the story is asked by ` +
+                    `${path.join(dir, 'prompt_4.txt')}. ${how}`);
+            } else {
+                try {
+                    applyPovMapAnswer(state, pov.raw, { model: model || 'unnamed (run by hand)', fingerprint: build.bookFingerprint });
+                } catch (e) {
+                    die(`Point-of-view map: ${e.message}`);
+                }
+                // Re-cut on the boundaries, the book is the same text in other
+                // chunks: the build still holds for it, and is told so.
+                const now = fingerprint(state.getChunks().map(c => c.original).join('\n'));
+                if (now !== build.bookFingerprint) {
+                    writeFileAtomic(buildFile, JSON.stringify({ ...build, bookFingerprint: now, recutAt: new Date().toISOString() }, null, 2));
+                }
             }
         }
     }

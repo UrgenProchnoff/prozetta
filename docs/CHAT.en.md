@@ -92,6 +92,15 @@ The model reads the whole book and answers three requests in **one** chat:
 names (characters, places, ships, organisations), terms, and the book's
 passport.
 
+If the passport says several narrators tell the book in the first or second
+person, a **fourth request** appears after its answer: where the point of view
+changes. It goes to the same chat, where the book already is. Sent through agy
+or by API, the program asks it by itself; by hand, paste it into the same chat
+as the first three. Without such a map every chunk is marked "narrator
+undetermined", and the translator is told to avoid gendered forms around "I".
+A story told in the third person, or by one narrator, needs no map, and there is
+no fourth request.
+
 - **"Previous book’s translation"** is the published translation of the
   series' previous book, if there is one. The series' names are then taken from
   it. The list is made of the files in the program's `txt/` folder. The
@@ -115,6 +124,11 @@ hundreds. Before that it checks every entry:
 - a form an earlier entry has already named is dropped;
 - if the translation came from the previous book, its quote is looked for there.
 
+The answer to the fourth request goes into the passport as the point-of-view
+map, and the chunks are cut anew on its boundaries: nothing is translated yet,
+so nothing is lost. A chunk across a change of narrator would otherwise get one
+of the two.
+
 A report stays under the step: how many entries there are and what was dropped,
 with reasons. Entries whose quote could not be found in the previous book need a
 check by hand. In the glossary editor the filter **"not confirmed by the earlier
@@ -125,8 +139,11 @@ become separate entries with the same translation. The passport goes through the
 same checks as the usual passport stage.
 
 After preparation, open the glossary and the passport and look them over. If
-the passport has several narrators, ask for the point-of-view boundaries on its
-page.
+there is still no point-of-view map where one is needed (the passport was
+corrected by hand, say, or prepared before the fourth request existed), the
+monitor says so before translation and offers a **"To the passport"** button:
+the boundaries are asked for there, by a request of their own. Translating
+without the map is possible too.
 
 ### Reference check against the series' previous book
 
@@ -342,7 +359,7 @@ the log on the right shows which.
 node src_v4/tools/prep.js init txt/Book.txt [--lang LANGUAGE] [--suffix CODE] [--tokens N]
 node src_v4/tools/prep.js build Book [--reference txt/Book1_rus.txt]
 node src_v4/tools/prep.js run   Book [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]
-node src_v4/tools/prep.js apply Book [--only glossary|passport] [--min-chunks N] [--replace]
+node src_v4/tools/prep.js apply Book [--only glossary|passport|pov] [--min-chunks N] [--replace]
 
 node src_v4/tools/reference.js build Book txt/Book1_rus.txt [--parts N] [--book] [--separate]
 node src_v4/tools/reference.js run   Book
@@ -372,8 +389,8 @@ provider for the API; `groq` is "Another service", `openai` the large model's ow
 address. The tab chosen in the interface does not affect the commands. What the
 interface does not have:
 
-- `prep.js apply --only glossary|passport` applies only the glossary or only the
-  passport;
+- `prep.js apply --only glossary|passport|pov` applies only the glossary, only
+  the passport, or only the point-of-view map;
 - `batch.js next --from N` starts at chunk N;
 - `batch.js next --file` asks the model to write its answer to a file through
   code execution, and `import` picks it up from the downloads folder;
