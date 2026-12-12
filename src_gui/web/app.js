@@ -1883,7 +1883,7 @@ async function renderGlossary(prefix) {
         updateAsk();
         await chatRoute.load();
         chatRoute.draw();
-        chatRoute.loadAgy();
+        chatRoute.loadDelivery();
     }));
     document.getElementById('g-chat-close').addEventListener('click', closeChat);
 
@@ -2085,24 +2085,6 @@ function chatJobStep(job) {
 }
 
 /**
- * Everything the monitor shows of the chat route: its steps, what Start does on
- * each, and the card under the roadmap where a step's options are and where a
- * request is carried by hand.
- *
- * Start does the next thing the step needs — build the requests, send them
- * through agy, apply the answers — and carries on to the one after while the
- * page is open. Without agy it stops at the requests, and the card is where
- * they go out and the answers come back, written under the names the tools
- * read, so the command line and the page can take turns on one project.
- *
- * The glossary uses the same card for the reference check and the pruning,
- * with `anyMode` (it shows them whatever the book's mode) and `onJobStarted`
- * (it has no event stream and watches the job it started).
- *
- * @param {object} ctx  el, summary(), selected(), appendSeparator(), langInput, suffixInput, onChange(),
- *                      [anyMode], [onJobStarted()]
- */
-/**
  * Findings of the translation review nobody has decided on yet: neither queued
  * for a fix nor dismissed. While there are any, the book is not done, whatever
  * the chunk statuses say — "assemble the book" arrived just when the review had
@@ -2113,33 +2095,44 @@ function undecidedFindings(s) {
     return r && !r.broken ? r.open.filter(f => !f.queued).length : 0;
 }
 
+/**
+ * Everything the monitor shows of the chat route: its steps, what Start does on
+ * each, and the card under the roadmap where a step's options are and where a
+ * request is carried by hand.
+ *
+ * Start does the next thing the step needs — build the requests, send them,
+ * apply the answers — and carries on to the one after while the page is open.
+ * How they are sent is the tabs' business (delivery.js). By hand it stops at
+ * the requests, and the card is where they go out and the answers come back,
+ * written under the names the tools read, so the command line and the page can
+ * take turns on one project.
+ *
+ * The glossary uses the same card for the reference check and the pruning,
+ * with `anyMode` (it shows them whatever the book's mode) and `onJobStarted`
+ * (it has no event stream and watches the job it started).
+ *
+ * @param {object} ctx  el, summary(), selected(), appendSeparator(), langInput, suffixInput, onChange(),
+ *                      [anyMode], [onJobStarted()]
+ */
 function createChatRoute(prefix, ctx) {
     const P = encodeURIComponent(prefix);
     const el = ctx.el;
     let chat = null;   // GET /api/projects/:p/chat
-    let agy = null;    // GET /api/agy
-    let agyModels = [];  // GET /api/agy/models — what the model list offers
     let chain = null;  // { stage, last } — what Start is carrying on through
-    let manualOpen = false;
+    let agentRan = false;  // the job under way is agy's
+    const delivery = createDelivery(prefix, { el, chat: () => chat, redraw: () => draw() });
 
     const answered = x => (x?.prompts || []).filter(p => p.answered).length;
     const allAnswered = x => !!x && x.prompts.length > 0 && answered(x) === x.prompts.length;
     const queuedCount = s => (s?.adviceQueue || []).reduce((n, q) => n + q.items.length, 0);
+    // A fix turn is made of chunks, however much advice each has.
+    const queuedChunks = s => (s?.adviceQueue || []).filter(q => q.items.length).length;
     const pad = n => String(n).padStart(3, '0');
     const mb = chars => t('chat.mb', { mb: (chars / 1048576).toFixed(2) });
 
     async function load() {
         try { chat = await api(`/api/projects/${P}/chat`); } catch { /* keep what was there */ }
         return chat;
-    }
-    async function loadAgy(fresh = false) {
-        try { agy = await api(fresh ? '/api/agy?fresh=1' : '/api/agy'); } catch { agy = { installed: false }; }
-        draw();
-        // The list comes after: `agy models` takes a few seconds the first time,
-        // and the card need not wait for it.
-        if (!agy.installed) return;
-        try { agyModels = (await api('/api/agy/models')).models || []; } catch { return; }
-        draw();
     }
 
     const mode = () => chat?.mode || 'chunks';
@@ -2150,7 +2143,7 @@ function createChatRoute(prefix, ctx) {
         const num = id => { const v = q(id)?.value; return v && Number(v) > 0 ? Number(v) : undefined; };
         const box = id => !!q(id)?.checked;
         return {
-            tokens: num('ch-tokens'), model: q('ch-model')?.value.trim() || undefined,
+            tokens: num('ch-tokens'),
             reference: q('ch-reference')?.value || undefined, refFile: q('ch-reffile')?.value || undefined,
             replace: box('ch-replace'), minChunks: num('ch-minchunks'),
             parts: num('ch-parts'), book: box('ch-book'), separate: box('ch-separate'), target: num('ch-target'),
@@ -2172,7 +2165,7 @@ function createChatRoute(prefix, ctx) {
             { stage: 'c.batch', spine: true, name: t('chat.stepBatch'), sub: total ? `${done}/${total}` : '—', done: total > 0 && done >= total },
             from('review'),
             { stage: 'c.fix', name: t('chat.stepFix'),
-              sub: queued ? t('chat.queuedSub', { n: queued }) : undecidedFindings(s) ? t('chat.undecidedSub', { n: undecidedFindings(s) }) : '—',
+              sub: queued ? t('chat.queuedSub', { n: queuedChunks(s) }) : undecidedFindings(s) ? t('chat.undecidedSub', { n: undecidedFindings(s) }) : '—',
               done: !!s?.translationReview && !queued && !undecidedFindings(s) },
             from('export'),
         ].filter(Boolean);
@@ -2186,7 +2179,7 @@ function createChatRoute(prefix, ctx) {
             return { stage: 'c.prep', text: t(!x?.prompts?.length ? 'chat.rec.prep' : allAnswered(x) ? 'chat.rec.prepApply' : 'chat.rec.prepAnswers') };
         }
         const queued = queuedCount(s);
-        if (queued) return { stage: 'c.fix', text: t('chat.rec.fix', { n: queued }) };
+        if (queued) return { stage: 'c.fix', text: t('chat.rec.fix', { n: queuedChunks(s) }) };
         const done = s.statuses.success + s.statuses.best_effort;
         if (done < total) return { stage: 'c.batch', text: t('chat.rec.batch', { done, total }) };
         if (undecidedFindings(s)) return { stage: null, findings: true, text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
@@ -2207,15 +2200,30 @@ function createChatRoute(prefix, ctx) {
         tool: CHAT_TOOL[stage], command: 'apply',
         options: stage === 'c.prep' ? { replace: v.replace, 'min-chunks': v.minChunks } : { replace: v.replace },
     });
-    const sendCommand = (stage, v) => ({ tool: CHAT_TOOL[stage], command: 'run', options: { model: v.model } });
+    const sendCommand = (stage) => ({ tool: CHAT_TOOL[stage], command: 'run', options: delivery.options() });
 
     function batchRun(stage, v, pending) {
         return {
             tool: 'batch', command: 'run',
             options: {
                 fix: stage === 'c.fix', size: v.size, turns: stage === 'c.fix' ? undefined : v.turns,
-                'new-chat': v.newChat, 'no-summary': v.noSummary, model: v.model, force: !!pending,
+                'new-chat': v.newChat, 'no-summary': v.noSummary, force: !!pending, ...delivery.options(),
             },
+        };
+    }
+
+    /** The chat in use, while it is one that agy or an API held: no web console has it. */
+    const heldElsewhere = () => {
+        const b = chat?.batch;
+        return b?.epoch && !b.chat.closed && b.chat.via !== 'manual' ? b : null;
+    };
+
+    /** A turn to carry by hand. One for a chat no console has can only open a new one. */
+    function handTurn(kind, v) {
+        const held = v.newChat ? null : heldElsewhere();
+        return {
+            tool: 'batch', command: kind, options: { size: v.size, 'new-chat': v.newChat || !!held },
+            confirm: held ? t('chat.confirmNoConsole', { n: held.epoch, via: t('chat.held.' + held.chat.via) }) : null,
         };
     }
 
@@ -2225,7 +2233,10 @@ function createChatRoute(prefix, ctx) {
         if (CHAT_TOOL[stage] && stage !== 'c.batch' && stage !== 'c.fix') {
             const x = chat?.[CHAT_TOOL[stage]];
             if (!x?.build || !x.prompts.length) return buildCommand(stage, v);
-            if (!allAnswered(x)) return agy?.installed ? sendCommand(stage, v) : { manual: true };
+            if (!allAnswered(x)) {
+                if (delivery.manual()) return { manual: true };
+                return delivery.problem() ? { error: delivery.problem() } : sendCommand(stage);
+            }
             return applyCommand(stage, v);
         }
         if (stage === 'c.batch' || stage === 'c.fix') {
@@ -2235,20 +2246,24 @@ function createChatRoute(prefix, ctx) {
             if (pending?.answers.length) return { tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } };
             // By hand the next thing is a turn to carry: built here, then the
             // card shows it. One already waiting for its answer is the person's.
-            if (!agy?.installed) {
+            if (delivery.manual()) {
                 if (pending) return { manual: true, waiting: true };
-                return { tool: 'batch', command: stage === 'c.fix' ? 'fix' : 'next', options: { size: v.size, 'new-chat': v.newChat } };
+                return handTurn(stage === 'c.fix' ? 'fix' : 'next', v);
             }
-            // agy continues only conversations it holds. A chat opened by hand
-            // is left for a new one, and asking the old chat for its summary
-            // needs agy too — so without a summary carried by hand the new chat
-            // opens without one. Asked first, not discovered as a failed run.
+            if (delivery.problem()) return { error: delivery.problem() };
+            // Some chats cannot be gone on with, nor asked for their summary:
+            // agy continues only conversations it holds, and an API takes only
+            // so much. The next turn then opens a new chat without a summary.
+            // Asked first, not discovered as a failed run.
             const b = chat?.batch;
-            if (b?.epoch && !b.chat.viaAgy && !b.chat.closed) {
+            const stuck = !b?.epoch || b.chat.closed ? null
+                : delivery.via() === 'cli' ? (b.chat.via !== 'cli' && (b.chat.via === 'api' ? 'chat.confirmApiChat' : 'chat.confirmHandChat'))
+                    : b.chat.api.estimate > delivery.limit() && 'chat.confirmBigChat';
+            if (stuck && !(v.newChat && v.noSummary)) {
                 return {
                     ...batchRun(stage, { ...v, newChat: true, noSummary: true }, pending),
-                    confirm: t('chat.confirmHandChat', { n: b.epoch }),
-                    cancelToManual: true,
+                    confirm: t(stuck, { n: b.epoch, k: fmtNum(b.chat.api.estimate || 0), limit: fmtNum(delivery.limit()) }),
+                    cancelToManual: b.chat.via === 'manual',
                 };
             }
             return { ...batchRun(stage, v, pending), confirm: pending ? t('chat.confirmForce', { n: pending.n }) : null };
@@ -2259,6 +2274,8 @@ function createChatRoute(prefix, ctx) {
     const cleanOptions = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined && v !== false && v !== ''));
 
     async function runCommand(cmd) {
+        // A summary goes the way its chat went.
+        agentRan = cmd.options?.via === 'cli' || (cmd.command === 'summary' && heldElsewhere()?.chat.via === 'cli');
         try {
             await api(`/api/projects/${P}/chat/run`, { method: 'POST', body: { tool: cmd.tool, command: cmd.command, options: cleanOptions(cmd.options) } });
             ctx.appendSeparator(t('mon.logRunSeparator', { stage: t(`chat.cmd.${cmd.tool}.${cmd.command}`) }));
@@ -2291,7 +2308,7 @@ function createChatRoute(prefix, ctx) {
         const cmd = nextCommand(stage);
         if (!cmd) return;
         if (cmd.error) { toast(cmd.error, 'error'); return; }
-        if (cmd.manual) { openManual(); toast(t(cmd.waiting ? 'chat.waitingAnswer' : 'chat.agyMissingStart'), cmd.waiting ? 'ok' : 'error'); return; }
+        if (cmd.manual) { openManual(); toast(t(cmd.waiting ? 'chat.waitingAnswer' : 'chat.builtManual'), 'ok'); return; }
         if (cmd.confirm && !confirm(cmd.confirm)) { if (cmd.cancelToManual) openManual(); return; }
         chain = { stage, last: cmd.command };
         await runCommand(cmd);
@@ -2302,13 +2319,15 @@ function createChatRoute(prefix, ctx) {
         const was = chain;
         chain = null;
         await load();
-        if (agy?.installed) loadAgy(true);
+        // The quota is asked anew only when agy spent some: every asking starts agy.
+        delivery.load(agentRan);
+        agentRan = false;
         draw();
         ctx.onChange();
         if (!was || code !== 0) return;
         const next = nextCommand(was.stage);
         if (!next || next.error || next.confirm || next.command === was.last) return;
-        if (next.manual) { manualOpen = true; draw(); toast(t('chat.builtManual'), 'ok'); return; }
+        if (next.manual) { toast(t('chat.builtManual'), 'ok'); return; }
         // A turn built by hand is not followed by another.
         if (was.last === 'next' || was.last === 'fix') return;
         // Replacing a glossary is a decision, not a step.
@@ -2321,45 +2340,12 @@ function createChatRoute(prefix, ctx) {
     }
 
     function openManual() {
-        manualOpen = true;
-        draw();
+        delivery.choose('manual');
         const box = el.querySelector('#ch-manual');
         box?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
     // --- the card ---
-
-    function agyLine() {
-        if (!agy) return `<div class="chat-agy cfg-hint">${esc(t('chat.agyChecking'))}</div>`;
-        if (!agy.installed) return `<div class="chat-agy cfg-hint">${esc(t('chat.agyMissing'))}</div>`;
-        const model = values().model || agy.model || '';
-        const group = /claude|gpt/i.test(model) ? /claude|gpt/i : /gemini/i;
-        const quota = (agy.quota || []).filter(q => group.test(q.group)).map(q => {
-            const which = /week/i.test(q.limit) ? t('chat.quotaWeek') : /five|5/i.test(q.limit) ? t('chat.quota5h') : q.limit;
-            return `<span class="${q.remaining < 20 ? 'chat-low' : ''}" title="${esc(q.resetsAt ? t('chat.quotaResets', { at: fmtDate(q.resetsAt) }) : '')}">${esc(which)} ${q.remaining}%</span>`;
-        }).join(' · ');
-        return `<div class="chat-agy">
-            <span class="cfg-hint">agy ${esc(agy.version || '')}</span>
-            ${quota ? `<span class="cfg-hint">${esc(t('chat.quota'))}: ${quota}</span>` : ''}
-            <span class="spacer"></span>
-            <label class="cfg-hint">${esc(t('chat.model'))} ${modelSelect()}</label>
-        </div>
-        <div class="chat-low chat-claude" hidden>${esc(t('chat.claudeWarn'))}</div>`;
-    }
-
-    /**
-     * agy's models to pick from, as the large model's card offers them: a name
-     * typed by hand is easy to get wrong. The first is the one in the settings;
-     * one agy no longer offers stays listed, marked, rather than swapped.
-     */
-    function modelSelect() {
-        const current = el.querySelector('#ch-model')?.value || agy.model || '';
-        const list = agyModels.some(m => m.id === current) || !current
-            ? agyModels : [{ id: current, name: agyModels.length ? t('cfg.agyGone') : current }, ...agyModels];
-        const options = (list.length ? list : [{ id: '', name: '—' }])
-            .map(m => `<option value="${esc(m.id)}" title="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.name)}${m.id === agy.model ? ' ★' : ''}</option>`).join('');
-        return `<select id="ch-model" data-keep>${options}</select>`;
-    }
 
     function books(selected = '') {
         // The book itself is no earlier book of its series.
@@ -2445,16 +2431,15 @@ function createChatRoute(prefix, ctx) {
             <div class="chat-row">${opts}</div>
             <div class="chat-row">
                 <span class="cfg-hint">${esc(built)}</span>
-                ${x?.agy ? `<span class="cfg-hint">· ${esc(t('chat.agyUsed', { model: x.agy.model || '?', turns: x.agy.turns, context: fmtNum(x.agy.context || 0) }))}</span>` : ''}
+                ${x?.prompts?.length ? `<span class="cfg-hint">· ${esc(t('chat.answers', { n: answered(x), total: x.prompts.length }))}</span>` : ''}
+                ${x?.sent ? `<span class="cfg-hint">· ${esc(t('chat.sentUsed', { via: t('chat.held.' + x.sent.via), model: x.sent.model || '?', turns: x.sent.turns, context: fmtNum(x.sent.context || 0) }))}</span>` : ''}
                 <span class="spacer"></span>
                 <button data-ch="build">${esc(t(x?.build ? 'chat.rebuild' : 'chat.build'))}</button>
-                ${agy?.installed && x?.prompts?.length && !allAnswered(x) ? `<button data-ch="run">${esc(t('chat.sendAgy'))}</button>` : ''}
+                ${!delivery.manual() && x?.prompts?.length && !allAnswered(x) ? `<button data-ch="run" ${delivery.problem() ? 'disabled' : ''}>${esc(t('chat.send.' + delivery.via()))}</button>` : ''}
                 ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}
             </div>
             ${stage === 'c.prep' && x?.report ? reportHtml(x.report) : ''}
-            ${rows ? `<details class="usage-details" id="ch-manual" ${manualOpen || !agy?.installed ? 'open' : ''}>
-                <summary>${esc(t('chat.manualHeading'))}</summary>
-                <div class="cfg-hint">${esc(hint)}</div>${rows}</details>` : ''}`;
+            ${rows && delivery.manual() ? `<div id="ch-manual"><div class="cfg-hint">${esc(hint)}</div>${rows}</div>` : ''}`;
     }
 
     function batchHtml(kind) {
@@ -2463,28 +2448,41 @@ function createChatRoute(prefix, ctx) {
         const turns = b?.turns || [];
         const last = turns.at(-1);
         const pending = last && !last.importedAt ? last : null;
-        const lastDone = [...turns].reverse().find(tr => tr.importedAt);
+        // The last one of this step's own: a translation turn says nothing about the fixes.
+        const lastDone = turns.findLast(tr => tr.importedAt && (tr.kind === 'fix') === (kind === 'fix'));
+        // A turn for a chat an API or agy held has no console to be pasted into.
+        const noConsole = pending && !pending.newChat && !pending.answers.length ? heldElsewhere() : null;
+        const byHand = delivery.manual();
+        // By API the chat has another size and another limit.
+        const size = delivery.via() === 'api' ? { estimate: b?.chat.api.estimate, limit: delivery.limit() } : b?.chat;
         const chatLine = b?.epoch
-            ? t('chat.chatLine', { n: b.epoch, k: fmtNum(b.chat.estimate || 0), limit: fmtNum(b.chat.limit), how: t(b.chat.measured ? 'chat.measured' : 'chat.assumed') })
-                + ' · ' + t(b.chat.viaAgy ? 'chat.viaAgy' : 'chat.byHand')
+            ? t('chat.chatLine', { n: b.epoch, k: fmtNum(size.estimate || 0), limit: fmtNum(size.limit),
+                how: t(b.chat.measured && delivery.via() !== 'api' ? 'chat.measured' : 'chat.assumed') })
+                + ' · ' + t('chat.held.' + b.chat.via)
                 + (b.summaries.length ? ' · ' + t('chat.summaries', { list: b.summaries.join(', ') }) : '')
                 + (b.chat.closed ? ' · ' + t('chat.closed') : '')
             : t('chat.noChatYet');
-        const full = b?.epoch && !b.chat.closed && (b.chat.estimate || 0) >= b.chat.limit * 0.9;
+        const full = b?.epoch && !b.chat.closed && (size.estimate || 0) >= size.limit * 0.9;
         const queued = queuedCount(s);
 
         const opts = `<label>${esc(t('chat.size'))} <input id="ch-size" data-keep type="number" min="1" value="${chat.defaults.size}" style="width:56px"></label>
-            ${kind === 'next' ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:110px"></label>` : ''}
+            ${kind === 'next' && !byHand ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:110px"></label>` : ''}
             <label title="${esc(t('chat.newChatTitle'))}"><input id="ch-newchat" data-keep type="checkbox"> ${esc(t('chat.newChat'))}</label>
-            <label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`;
+            ${byHand ? '' : `<label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`}`;
 
         const refused = lastDone?.refused?.length ? ': ' + lastDone.refused.map(r => `${r.id} (${r.code})`).join(', ') : '';
-        const lastHtml = lastDone ? `<div class="cfg-hint">${esc(t('chat.lastTurn', {
+        const lastHtml = lastDone ? `<div class="cfg-hint">${esc(t(kind === 'fix' ? 'chat.lastFixTurn' : 'chat.lastTurn', {
             n: lastDone.n, chunks: lastDone.chunks, accepted: lastDone.accepted ?? '—', refused: lastDone.refused.length,
         }) + refused)}</div>` : '';
 
         let manual;
-        if (pending) {
+        if (noConsole) {
+            manual = `<div class="chat-prompt" data-kind="${pending.kind}">
+                <div>${esc(t(pending.kind === 'fix' ? 'chat.noConsoleFix' : 'chat.noConsoleTurn',
+                    { turn: pending.n, chunks: pending.chunks, n: noConsole.epoch, via: t('chat.held.' + noConsole.chat.via) }))}</div>
+                <div class="chat-row"><button data-ch="rebuild-turn">${esc(t('chat.rebuildNewChat'))}</button></div>
+            </div>`;
+        } else if (pending) {
             const turnLabel = t(pending.kind === 'fix' ? 'chat.fixTurnN' : 'chat.turnN', { n: pending.n, chunks: pending.chunks });
             manual = `<div class="chat-prompt" data-dir="batch" data-name="${esc(pending.file || '')}" data-answer="answer_${pad(pending.n)}.txt" data-kind="${pending.kind}">
                 <div class="rev-head">
@@ -2511,25 +2509,25 @@ function createChatRoute(prefix, ctx) {
             const summaryWaiting = b?.summaryPrompt && !b.chat.closed;
             manual = `<div class="chat-row">
                     <button data-ch="next" data-kind="${kind}" ${kind === 'fix' && !queued ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.buildFixTurn' : 'chat.buildTurn'))}</button>
-                    ${b?.epoch && !b.chat.closed ? `<button data-ch="summary" title="${esc(t('chat.askSummaryTitle'))}">${esc(t('chat.askSummary'))}</button>` : ''}
+                    ${b?.epoch && !b.chat.closed && !heldElsewhere() ? `<button data-ch="summary" title="${esc(t('chat.askSummaryTitle'))}">${esc(t('chat.askSummary'))}</button>` : ''}
                 </div>
                 ${summaryWaiting ? promptRow('batch', { name: b.summaryPrompt, answer: `summary_${b.epoch}.txt`, chars: 0 }, 0, 1, true, t('chat.summaryPrompt', { n: b.epoch })).replace('data-ch="save"', 'data-ch="save-summary"') : ''}`;
         }
 
         return `<div class="cfg-hint">${esc(t(kind === 'fix' ? 'chat.purpose.fix' : 'chat.purpose.batch'))}</div>
-            <div class="chat-line ${full ? 'chat-low' : ''}">${esc(chatLine)}${full ? ' — ' + esc(t('chat.nearlyFull')) : ''}</div>
-            ${kind === 'fix' ? `<div class="cfg-hint">${esc(queued ? t('chat.fixQueued', { n: queued }) : t('chat.fixNothing'))}</div>` : ''}
+            <div class="chat-line ${full ? 'chat-low' : ''}">${esc(chatLine)}${full ? ' — ' + esc(t(byHand ? 'chat.nearlyFull' : 'chat.nearlyFullAuto')) : ''}</div>
+            ${kind === 'fix' ? `<div class="cfg-hint">${esc(queued ? t('chat.fixQueued', { n: queuedChunks(s), advice: queued }) : t('chat.fixNothing'))}</div>` : ''}
             ${lastHtml}
-            ${b?.redo ? `<div class="cfg-hint">${esc(t('chat.redo', { list: b.redo }))}</div>` : ''}
+            ${b?.redo && kind === 'next' ? `<div class="cfg-hint">${esc(t('chat.redo', { list: b.redo }))}</div>` : ''}
             <div class="chat-row">${opts}
                 <span class="spacer"></span>
-                ${agy?.installed ? `<button data-ch="run" class="primary">${esc(t('chat.sendAgy'))}</button>` : ''}
+                ${byHand ? '' : `<button data-ch="run" class="primary" ${delivery.problem() || (kind === 'fix' && !queued) ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.sendFix' : 'chat.send.' + delivery.via()))}</button>`}
             </div>
-            <details class="usage-details" id="ch-manual" ${manualOpen || pending || !agy?.installed ? 'open' : ''}>
-                <summary>${esc(t('chat.manualTurns'))}</summary>
-                <div class="cfg-hint">${esc(t('chat.manualHint.batch'))}</div>
-                ${manual}
-            </details>`;
+            ${delivery.via() === 'api' ? '<div class="cfg-hint" data-dv="cost" aria-live="polite"></div>' : ''}
+            ${byHand || pending?.answers.length
+                ? `<div id="ch-manual">${byHand && !noConsole ? `<div class="cfg-hint">${esc(t('chat.manualHint.batch'))}</div>` : ''}${manual}</div>`
+                : pending ? `<div class="cfg-hint">${esc(t(pending.kind === 'fix' ? 'chat.pendingFixTurn' : 'chat.pendingTurn', { n: pending.n, chunks: pending.chunks })
+                    + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</div>` : ''}`;
     }
 
     function draw() {
@@ -2551,7 +2549,7 @@ function createChatRoute(prefix, ctx) {
             'c.fix': () => batchHtml('fix'),
         }[stage];
         el.innerHTML = `<div class="card chat-card">
-            ${agyLine()}
+            ${CHAT_TOOL[stage] ? delivery.html() : ''}
             ${body ? body() : `<div class="cfg-hint">${esc(t('chat.pipelineStep'))}</div>`}
         </div>`;
         for (const [id, v] of Object.entries(keep)) {
@@ -2559,25 +2557,30 @@ function createChatRoute(prefix, ctx) {
             if (!i) continue;
             if (i.type === 'checkbox') i.checked = v; else if (v !== '') i.value = v;
         }
-        claudeWarning();
+        drawCost();
     }
 
-    /**
-     * Claude through agy: measured on a 951 KB book, one call took about a
-     * third of its weekly quota, and its tokenizer counts a text as ~1.7 times
-     * ours, so a chat sized for Gemini overflows its window. Said where the
-     * model is chosen, before a book is sent.
-     */
-    function claudeWarning() {
-        const box = el.querySelector('.chat-claude');
-        if (!box) return;
-        const model = values().model || agy?.model || '';
-        box.hidden = !/^(claude|gpt)/i.test(model) || !CHAT_TOOL[ctx.selected()];
+    /** How much the button would send, for the options as they stand. */
+    function drawCost() {
+        const stage = ctx.selected();
+        if (!chat || (stage !== 'c.batch' && stage !== 'c.fix')) return;
+        const s = ctx.summary();
+        const b = chat.batch;
+        const nothing = delivery.problem() || (stage === 'c.fix' && !queuedCount(s));
+        const cmd = nothing ? null : nextCommand(stage);
+        // How many turns follow changes nothing about the next one.
+        const options = cmd?.command === 'run' ? { ...cmd.options, turns: undefined } : null;
+        delivery.showCost(options, [b?.turnCount, b?.turns.at(-1)?.importedAt, b?.chat.closed, b?.translated, queuedCount(s)].join());
     }
-    // The quota shown is the chosen model's family.
-    el.addEventListener('change', (e) => { if (e.target.id === 'ch-model') draw(); });
-
-    el.addEventListener('toggle', (e) => { if (e.target.id === 'ch-manual') manualOpen = e.target.open; }, true);
+    el.addEventListener('change', (e) => {
+        if (!['ch-size', 'ch-newchat', 'ch-nosummary'].includes(e.target.id)) return;
+        // A fix carries its text, translation and advice with it, and by API a
+        // summary costs the whole old chat once more: off unless asked for.
+        if (e.target.id === 'ch-newchat' && ctx.selected() === 'c.fix' && delivery.via() === 'api') {
+            el.querySelector('#ch-nosummary').checked = e.target.checked;
+        }
+        drawCost();
+    });
 
     // Uploading the earlier book's translation into txt/. The input lives
     // outside the card, which is redrawn whenever a job ends.
@@ -2674,30 +2677,31 @@ function createChatRoute(prefix, ctx) {
             if (x?.prompts?.some(p => p.answered) && !confirm(t('chat.rebuildConfirm'))) return;
             cmd = buildCommand(stage, v);
         }
-        if (action === 'run') cmd = (stage === 'c.batch' || stage === 'c.fix') ? nextCommand(stage) : sendCommand(stage, v);
+        if (action === 'run') cmd = (stage === 'c.batch' || stage === 'c.fix') ? nextCommand(stage) : sendCommand(stage);
         if (action === 'apply') cmd = applyCommand(stage, v);
         if (action === 'import') cmd = { tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } };
-        if (action === 'next') cmd = { tool: 'batch', command: btn.dataset.kind === 'fix' ? 'fix' : 'next', options: { size: v.size, 'new-chat': v.newChat } };
+        if (action === 'next') cmd = handTurn(btn.dataset.kind === 'fix' ? 'fix' : 'next', v);
         if (action === 'rebuild-turn') {
-            if (!confirm(t('chat.rebuildTurnConfirm'))) return;
-            cmd = { tool: 'batch', command: row.dataset.kind === 'fix' ? 'fix' : 'next', options: { size: v.size, 'new-chat': v.newChat, force: true } };
+            cmd = handTurn(row.dataset.kind === 'fix' ? 'fix' : 'next', v);
+            cmd.options.force = true;
+            cmd.confirm ||= t('chat.rebuildTurnConfirm');
         }
         if (action === 'summary') cmd = { tool: 'batch', command: 'summary', options: {} };
         if (!cmd) return;
         if (cmd.error) { toast(cmd.error, 'error'); return; }
-        if (cmd.manual) { openManual(); toast(t('chat.agyMissingStart'), 'error'); return; }
+        if (cmd.manual) { openManual(); return; }
         if (cmd.confirm && !confirm(cmd.confirm)) { if (cmd.cancelToManual) openManual(); return; }
-        // Sending through agy carries on into the import and the next turns by
+        // Sending carries on into the import and the next turns by
         // itself; the other buttons do the one thing they say.
         chain = action === 'run' ? { stage, last: cmd.command } : null;
         await runCommand(cmd);
     });
 
     return {
-        load, loadAgy, draw, steps, recommend, start, onJobEnd, openManual,
+        load, draw, steps, recommend, start, onJobEnd,
+        loadDelivery: () => delivery.load(),
         mode,
         setMode(m) { if (chat) chat.mode = m; },
-        hasManual: stage => !!CHAT_TOOL[stage],
     };
 }
 
@@ -3099,7 +3103,7 @@ async function renderMonitor(prefix) {
         drawGrid();
         applyRecommendation();
         chatRoute.draw();
-        if (isChat()) chatRoute.loadAgy();
+        if (isChat()) chatRoute.loadDelivery();
     });
 
     function applyRecommendation() {
@@ -3287,11 +3291,8 @@ async function renderMonitor(prefix) {
     function syncManual() {
         const kind = STAGE_BOOK_CALL[selectedStage];
         if (kind && kind !== manualKind) { manualKind = kind; drawReview(); }
-        const chatManual = isChat() && chatRoute.hasManual(selectedStage);
-        if (manualBtn) {
-            manualBtn.hidden = !(kind || chatManual);
-            manualBtn.textContent = t(chatManual ? 'chat.manualHeading' : 'mon.buildPrompt');
-        }
+        // A chat step's manual way is a tab of its card.
+        if (manualBtn) manualBtn.hidden = !kind;
     }
 
     function manualRunBox() {
@@ -3583,7 +3584,7 @@ async function renderMonitor(prefix) {
     drawGrid();
     applyRecommendation();
     chatRoute.draw();
-    if (isChat()) chatRoute.loadAgy();
+    if (isChat()) chatRoute.loadDelivery();
 
     try {
         const job = await api(`/api/projects/${encodeURIComponent(prefix)}/job`);
@@ -3653,7 +3654,6 @@ async function renderMonitor(prefix) {
     });
 
     manualBtn.addEventListener('click', () => {
-        if (isChat() && chatRoute.hasManual(selectedStage)) { chatRoute.openManual(); return; }
         manualKind = STAGE_BOOK_CALL[selectedStage] || manualKind;
         manualOpen = true;
         drawReview();
@@ -5675,7 +5675,7 @@ async function renderSettings() {
             if (!on) return false;
             if (key === 'provider') return true;
             if (agy) return false;
-            if (key === 'baseUrl' || key === 'apiKey') return own;
+            if (key === 'baseUrl' || key === 'apiKey' || key === 'chatTokens') return own;
             if (key === 'thinkingLevel') return google;
             return true;
         };
@@ -5770,7 +5770,8 @@ async function renderSettings() {
             </div>`;
         }).join('');
         const group = (agyStatus.quota || []).find(q => mine.test(q.group))?.group || '';
-        quotaEl.innerHTML = `<div class="cfg-name">${esc(t('cfg.agyQuota', { group, version: agyStatus.version || '' }))}</div>${rows}`;
+        quotaEl.innerHTML = `<div class="cfg-name">${esc(t('cfg.agyQuota', { group, version: agyStatus.version || '' }))}</div>${rows}`
+            + (agyStatus.quotaFailed ? `<div class="cfg-agy-low">${esc(t('chat.quotaFailed'))}</div>` : '');
     }
 
     document.getElementById('cfg-agy-model')?.addEventListener('change', drawAgyQuota);

@@ -17,8 +17,9 @@ hints from the glossary, and a free Google key is enough.
 
 In a chat, a model with a million-token window holds the whole book in one chat,
 and the monitor's steps are different: preparation, batch translation, fixes.
-The translation comes out noticeably more consistent, but it needs agy or a web
-console such as Google AI Studio. It has [an article of its own](CHAT.en.md);
+The translation comes out noticeably more consistent, but it needs a strong
+model: through the agy agent, by API, or in a web console such as Google AI
+Studio. It has [an article of its own](CHAT.en.md);
 in that mode the "Help" button opens it.
 
 A new book opens in a chat. The mode can be switched at any time: both write

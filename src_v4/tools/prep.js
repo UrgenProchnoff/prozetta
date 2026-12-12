@@ -19,8 +19,9 @@
  *       passport. Without --reference the earlier book can still be brought in
  *       later by tools/reference.js.
  *
- *   node src_v4/tools/prep.js run <project> [--model NAME] [--effort LEVEL]
- *       Send the prompts through the agy CLI instead of by hand (core/agy_chat.js),
+ *   node src_v4/tools/prep.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]
+ *       Send the prompts instead of carrying them by hand: through the agy CLI,
+ *       or with --via api to the large model's provider (core/chat_send.js),
  *       saving each answer as its turn ends. Run again after a failure, it asks
  *       only for the answers still missing, in the same conversation.
  *
@@ -42,7 +43,7 @@ import { projectPaths } from '../core/paths.js';
 import { countTokens, stripInvisibleRuns, splitTextIntoChunks, chunkSizeFor } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
 import { prepGlossary } from '../core/glossary_prep.js';
-import { sendPromptFiles } from '../core/agy_chat.js';
+import { sendPromptFiles, sendOptions, saveChatUsage } from '../core/chat_send.js';
 import { buildPassportPrompt, applyPassportAnswer } from '../stages/03_passport.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
@@ -69,7 +70,7 @@ function flag(name) {
 if (!['init', 'build', 'run', 'apply'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE] [--tokens N]\n' +
         '       node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]\n' +
-        '       node src_v4/tools/prep.js run <project> [--model NAME] [--effort LEVEL]\n' +
+        '       node src_v4/tools/prep.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/prep.js apply <project> [--only glossary|passport] [--min-chunks N] [--model NAME] [--replace]');
 }
 if (command === 'init') {
@@ -159,7 +160,7 @@ if (command === 'build') {
     console.log(`Every task re-reads the ~${Math.round(head / 1000)}k at the head of the chat: about ` +
         `${Math.round(head * 3 / 1000)}k input tokens for the three, plus reasoning and answers.`);
     console.log(`Paste them one after another into ONE chat of a model with a 1M window; save the answers as ` +
-        `${path.join(dir, 'answer_1.txt')}, answer_2.txt and answer_3.txt — or send them through agy: ` +
+        `${path.join(dir, 'answer_1.txt')}, answer_2.txt and answer_3.txt — or send them (add --via api for the API instead of agy): ` +
         `node src_v4/tools/prep.js run ${prefix}. Then: node src_v4/tools/prep.js apply ${prefix}`);
 }
 
@@ -171,12 +172,14 @@ if (command === 'run') {
         .sort((a, b) => parseInt(a.slice(7)) - parseInt(b.slice(7)));
     try {
         await sendPromptFiles(prompts.map((f, k) => ({ prompt: path.join(dir, f), answer: path.join(dir, `answer_${k + 1}.txt`) })), {
-            chatFile, builtAt: build.createdAt, model: option('model'), effort: option('effort'),
+            chatFile, builtAt: build.createdAt, ...sendOptions(option), stage: 'chat_prep',
             log: (line) => console.log(line),
         });
     } catch (e) {
+        saveChatUsage(ROOT, prefix);
         die(e.message);
     }
+    saveChatUsage(ROOT, prefix);
     console.log(`All answers are in. Next: node src_v4/tools/prep.js apply ${prefix}`);
 }
 
@@ -185,7 +188,7 @@ if (command === 'apply') {
     const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
     const only = option('only');
     const minChunks = Number(option('min-chunks')) || 2;
-    // Named on the command line, or the one the answers came from through agy.
+    // Named on the command line, or the one the answers came from, if they were sent.
     const model = option('model') || (fs.existsSync(chatFile) ? JSON.parse(fs.readFileSync(chatFile, 'utf-8')).model : null) || null;
     const replace = flag('replace');
     if (fingerprint(bookText) !== build.bookFingerprint) die('The book changed after the request was built (re-chunked or edited): build it again.');

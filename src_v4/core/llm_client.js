@@ -398,6 +398,14 @@ export const BOOK_OWN_PROVIDER = 'openai';
  */
 export const BOOK_AGY_PROVIDER = 'agy';
 
+/**
+ * The fields of book_model that belong to its own endpoint alone. They stay
+ * saved when another provider is chosen, so switching back finds them, and must
+ * not reach that other one: a Mistral key kept there went to Google in place of
+ * Google's own.
+ */
+export const BOOK_OWN_FIELDS = ['baseUrl', 'apiKey', 'chatTokens'];
+
 /** The providers book_model may name that no other block can. */
 export const BOOK_ONLY_PROVIDERS = [BOOK_OWN_PROVIDER, BOOK_AGY_PROVIDER];
 
@@ -487,8 +495,31 @@ export function explainCallFailure(error, provider, conf) {
 // Gemini's thinking levels, as book_model.thinkingLevel spells them.
 const THINKING_LEVELS = new Set(['low', 'medium', 'high']);
 
+/**
+ * Let a request wait for its answer as long as its own timeout says.
+ *
+ * Node's fetch gives up when no answer has begun within five minutes, whatever
+ * timeout the caller set, and says only "fetch failed". A call that is not
+ * streamed answers when the model has finished, and a large one that thinks
+ * first takes longer: on 30 November one went round that loop for half an hour,
+ * a failure exactly 300 seconds after every start. The agent behind fetch is
+ * reachable only under this symbol, which undici keeps for sharing it.
+ */
+let fetchLimitLifted = false;
+function liftFetchLimit() {
+    if (fetchLimitLifted) return;
+    fetchLimitLifted = true;
+    try {
+        void new Response('');   // loads undici where it is loaded on first use
+        const key = Symbol.for('undici.globalDispatcher.1');
+        const Agent = globalThis[key]?.constructor;
+        if (Agent) globalThis[key] = new Agent({ headersTimeout: 3600000, bodyTimeout: 3600000 });
+    } catch { /* another runtime: its own limit stands */ }
+}
+
 export function createRawClient(provider, conf) {
     if (provider === BOOK_AGY_PROVIDER) return new AgyBookClient(conf);
+    liftFetchLimit();
     if (provider === 'google') {
         return new ChatGoogleGenerativeAIWithDiagnostics({
             apiKey: conf.apiKey,
@@ -583,9 +614,9 @@ class LLMClient {
      * of the provider it names, so connection details (apiKey, baseUrl) are
      * inherited and only what differs has to be filled in.
      */
-    getBookSettings() {
+    getBookSettings(providerOverride) {
         const book = config.book_model || {};
-        const provider = book.provider || this.provider;
+        const provider = providerOverride || book.provider || this.provider;
         if (!PROVIDER_CONFIG_KEY[provider] && !BOOK_ONLY_PROVIDERS.includes(provider)) {
             throw new Error(`Invalid provider in book_model: "${provider}". ` +
                 `Expected one of: ${[...Object.keys(PROVIDER_CONFIG_KEY), ...BOOK_ONLY_PROVIDERS].join(', ')}.`);
@@ -597,12 +628,40 @@ class LLMClient {
         const conf = { ...base };
         for (const [key, value] of Object.entries(book)) {
             if (key === 'provider') continue;
+            if (provider !== BOOK_OWN_PROVIDER && BOOK_OWN_FIELDS.includes(key)) continue;
             if (value !== undefined && value !== null && value !== '') conf[key] = value;
         }
         // agy's model is agy.model, the one setting the chat route uses too,
         // so choosing agy does not overwrite the model kept for the API.
         if (provider === BOOK_AGY_PROVIDER) conf.modelName = config.agy?.model || conf.modelName;
         return { provider, conf };
+    }
+
+    /**
+     * Where a chat sent by API goes: the large model's profile, on a provider
+     * that has an API. With the large model on agy that is Google, whose model
+     * name book_model keeps for this. Another provider chosen for the chat
+     * alone brings its own model with it — the profile's name would mean
+     * nothing there.
+     */
+    getChatSettings({ provider, model, effort } = {}) {
+        const book = config.book_model || {};
+        const own = book.provider === BOOK_AGY_PROVIDER ? 'google' : book.provider || this.provider;
+        const chosen = provider || own;
+        if (chosen === BOOK_AGY_PROVIDER) throw new Error('agy is not an API provider.');
+        const { conf } = this.getBookSettings(chosen);
+        if (chosen !== own && PROVIDER_CONFIG_KEY[chosen]) conf.modelName = config[PROVIDER_CONFIG_KEY[chosen]].modelName;
+        if (model) conf.modelName = model;
+        if (effort) conf.thinkingLevel = effort;
+        return { provider: chosen, conf };
+    }
+
+    /** The client for such a chat, kept while the same one is asked for. */
+    getChatClient(opts = {}) {
+        const { provider, conf } = this.getChatSettings(opts);
+        const key = JSON.stringify([provider, conf.modelName, conf.thinkingLevel]);
+        if (this.chat?.key !== key) this.chat = { key, client: this.makeClient(provider, conf, 'chat') };
+        return this.chat.client;
     }
 
     setProvider(provider) {
@@ -634,7 +693,12 @@ class LLMClient {
         const { provider, conf } = type === 'book'
             ? this.getBookSettings()
             : { provider: this.provider, conf: config[PROVIDER_CONFIG_KEY[this.provider]] || config.logic_model };
+        this.clients[type] = this.makeClient(provider, conf, type);
+        return this.clients[type];
+    }
 
+    /** A provider's client with the rate limit, the retries and the accounting around it. */
+    makeClient(provider, conf, type) {
         const rpm = conf.maxRPM || 0;
         console.log(`[LLM] Initializing ${provider.toUpperCase()} ${type} client (${conf.modelName}) with RPM=${rpm}...`);
         const rawClient = createRawClient(provider, conf);
@@ -648,7 +712,7 @@ class LLMClient {
         const model = conf.modelName;
 
         // Proxy to intercept 'invoke' calls
-        this.clients[type] = new Proxy(rawClient, {
+        return new Proxy(rawClient, {
             get(target, prop, receiver) {
                 if (prop === 'invoke') {
                     return async function (...args) {
@@ -758,8 +822,6 @@ class LLMClient {
                 return Reflect.get(target, prop, receiver);
             }
         });
-
-        return this.clients[type];
     }
 }
 

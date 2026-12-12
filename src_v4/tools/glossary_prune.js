@@ -10,8 +10,9 @@
  *       answer is a list of removals, small enough to come back in one go.
  *       --target is the size the glossary should come under (default 800).
  *
- *   node src_v4/tools/glossary_prune.js run <project> [--model NAME] [--effort LEVEL]
- *       Send the prompt through the agy CLI instead of by hand (core/agy_chat.js)
+ *   node src_v4/tools/glossary_prune.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]
+ *       Send the prompt instead of carrying it by hand: through the agy CLI, or
+ *       with --via api to the large model's provider (core/chat_send.js),
  *       and save the answer as prune/answer.txt.
  *
  *   node src_v4/tools/glossary_prune.js apply <project> [--model NAME] [--replace]
@@ -35,7 +36,7 @@ import { entryRegex } from '../core/text_stats.js';
 import { pruneGroups, screenRemovals } from '../core/glossary_prune.js';
 import { outstandingFindings } from '../core/glossary_review.js';
 import { applyGlossaryReview } from '../stages/04_glossary_review.js';
-import { sendPromptFiles } from '../core/agy_chat.js';
+import { sendPromptFiles, sendOptions, saveChatUsage } from '../core/chat_send.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import config from '../config.js';
@@ -54,7 +55,7 @@ function option(name) {
 
 if (!['build', 'run', 'apply'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/glossary_prune.js build <project> [--target N]\n' +
-        '       node src_v4/tools/glossary_prune.js run <project> [--model NAME] [--effort LEVEL]\n' +
+        '       node src_v4/tools/glossary_prune.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/glossary_prune.js apply <project> [--model NAME] [--replace]');
 }
 const paths = projectPaths(ROOT, prefix);
@@ -113,7 +114,7 @@ if (command === 'build') {
     console.log(`Glossary: ${glossary.length} entries, ${once} found in one chunk, ${new Set(groups.filter(g => g != null)).size} group(s) of forms. Target: under ${target}.`);
     console.log(`  ${out} — ~${Math.round(countTokens(text) / 1000)}k tokens`);
     console.log(`Give it to a NEW chat of a model with a 1M window, save the answer as ${path.join(dir, 'answer.txt')} — ` +
-        `or send it through agy: node src_v4/tools/glossary_prune.js run ${prefix}.`);
+        `or send it (add --via api for the API instead of agy): node src_v4/tools/glossary_prune.js run ${prefix}.`);
     console.log(`Then: node src_v4/tools/glossary_prune.js apply ${prefix}`);
 }
 
@@ -122,12 +123,14 @@ if (command === 'run') {
     const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
     try {
         await sendPromptFiles([{ prompt: path.join(dir, 'prompt.txt'), answer: path.join(dir, 'answer.txt') }], {
-            chatFile, builtAt: build.createdAt, model: option('model'), effort: option('effort'),
+            chatFile, builtAt: build.createdAt, ...sendOptions(option), stage: 'chat_prune',
             log: (line) => console.log(line),
         });
     } catch (e) {
+        saveChatUsage(ROOT, prefix);
         die(e.message);
     }
+    saveChatUsage(ROOT, prefix);
     console.log(`The answer is in. Next: node src_v4/tools/glossary_prune.js apply ${prefix}`);
 }
 
@@ -135,7 +138,7 @@ if (command === 'apply') {
     if (!fs.existsSync(buildFile)) die(`Nothing built: run "build" first (${buildFile}).`);
     const build = JSON.parse(fs.readFileSync(buildFile, 'utf-8'));
     const replace = rest.includes('--replace');
-    // Named on the command line, or the one the answer came from through agy.
+    // Named on the command line, or the one the answer came from, if it was sent.
     const model = option('model') || (fs.existsSync(chatFile) ? JSON.parse(fs.readFileSync(chatFile, 'utf-8')).model : undefined);
     const bookText = chunks.map(c => c.original).join('\n');
 

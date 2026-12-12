@@ -2,11 +2,11 @@
  * The chat route (docs/CHAT.*): a book prepared and translated in batches in
  * one chat of a model with a 1M window.
  *
- * Nothing here talks to a model. The work is done by the command-line tools —
+ * Nothing here talks to a model about a book. The work is done by the command-line tools —
  * tools/prep.js, batch.js, reference.js, glossary_prune.js — started as jobs the
  * way main.js stages are, so the monitor's log, Stop and the run log serve them
- * unchanged. What this adds is the part a person does by hand when there is no
- * agy: the request handed over and the answer taken back, written to the file
+ * unchanged. What this adds is the part a person does when they carry the chat by
+ * hand: the request handed over and the answer taken back, written to the file
  * the tool reads, under the name it expects.
  */
 import fs from 'fs';
@@ -15,18 +15,27 @@ import { execFile } from 'child_process';
 import { jobManager } from '../jobs.js';
 import { projectPaths } from '../../src_v4/core/paths.js';
 import { chatEstimate, compressRange } from '../../src_v4/core/batch_turns.js';
+import { VIAS, batchSettings } from '../../src_v4/core/chat_send.js';
+import { ownTokenLimit } from '../../src_v4/core/api_chat.js';
+import { llmManager, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER } from '../../src_v4/core/llm_client.js';
 import config from '../../src_v4/config.js';
 import { ROOT, TXT_DIR, app } from '../app.js';
 import { validPrefix, statePath, readJson, writeJsonAtomic, resolveSourceFile, MODES, projectMode, chatJobOf } from '../helpers.js';
 
 // --- the tools, and what the interface may pass them ---
 
+/** The providers a chat can be sent to by API; agy is one of the large model's, and has no API. */
+const API_PROVIDERS = [...Object.keys(PROVIDER_CONFIG_KEY), BOOK_OWN_PROVIDER];
+
+const MODEL_NAME_MAX = 200;
+const MODEL_NAME = new RegExp(`^[^\\s\\p{Cc}-][^\\p{Cc}]{0,${MODEL_NAME_MAX - 1}}$`, 'u');
+
 const TOOLS = {
     prep: {
         script: 'src_v4/tools/prep.js',
         commands: {
             build: { reference: 'txt' },
-            run: { model: 'word', effort: 'word' },
+            run: { via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
             apply: { replace: 'flag', 'min-chunks': 'int', only: ['glossary', 'passport'] },
         },
     },
@@ -35,7 +44,7 @@ const TOOLS = {
         commands: {
             // The earlier book's translation is a positional argument here.
             build: { file: 'txt-positional', parts: 'int', book: 'flag', separate: 'flag' },
-            run: { model: 'word', effort: 'word' },
+            run: { via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
             apply: { replace: 'flag' },
         },
     },
@@ -43,14 +52,14 @@ const TOOLS = {
         script: 'src_v4/tools/glossary_prune.js',
         commands: {
             build: { target: 'int' },
-            run: { model: 'word', effort: 'word' },
+            run: { via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
             apply: { replace: 'flag' },
         },
     },
     batch: {
         script: 'src_v4/tools/batch.js',
         commands: {
-            run: { turns: 'int', size: 'int', fix: 'flag', 'new-chat': 'flag', 'no-summary': 'flag', model: 'word', effort: 'word', force: 'flag' },
+            run: { turns: 'int', size: 'int', fix: 'flag', 'new-chat': 'flag', 'no-summary': 'flag', via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word', force: 'flag' },
             next: { size: 'int', from: 'int', 'new-chat': 'flag', force: 'flag' },
             fix: { size: 'int', 'new-chat': 'flag', force: 'flag' },
             import: { 'chat-tokens': 'int' },
@@ -88,6 +97,12 @@ export function toolArgs(tool, command, prefix, options = {}) {
         } else if (kind === 'word') {
             if (!/^[\w.:-]{1,80}$/.test(String(value))) throw new Error(`"${key}" holds characters it cannot`);
             args.push(`--${key}`, String(value));
+        } else if (kind === 'model') {
+            // A server names its models as it likes, a file's path or a name with
+            // spaces included. No shell reads this; only a leading dash would
+            // be taken for an option.
+            if (!MODEL_NAME.test(String(value))) throw new Error(`Not a model name: "${String(value).slice(0, 80)}"`);
+            args.push(`--${key}`, String(value));
         } else if (kind === 'txt' || kind === 'txt-positional') {
             const name = path.basename(String(value));
             if (!txtFiles().includes(name)) throw new Error(`No book "${name}" in txt/`);
@@ -111,7 +126,7 @@ const readMaybe = (file) => { try { return readJson(file); } catch { return null
 
 /**
  * One folder of requests and answers (prep, reference, prune): what was built,
- * which requests have their answer, and what agy spent on them.
+ * which requests have their answer, and who carried them and at what size.
  */
 function exchangeStatus(dir) {
     if (!fs.existsSync(dir)) return null;
@@ -136,7 +151,8 @@ function exchangeStatus(dir) {
                 stale: has && fs.statSync(a).mtimeMs < builtAt - 1000,
             };
         }),
-        agy: chat ? {
+        sent: chat?.turns?.length ? {
+            via: chat.via || 'cli',
             model: chat.model || null,
             turns: (chat.turns || []).length,
             context: chat.turns?.at(-1)?.context ?? null,
@@ -149,12 +165,6 @@ function batchStatus(prefix, chunks) {
     const p = projectPaths(ROOT, prefix);
     const session = readMaybe(p.batch);
     if (!session) return null;
-    const settings = {
-        size: Number(config.batch.size),
-        epochTokens: Number(config.batch.epochTokens),
-        seedTokens: Number(config.batch.seedTokens),
-        thinkingPerTurn: Number(config.batch.thinkingPerTurn),
-    };
     const files = fs.existsSync(p.batchDir) ? fs.readdirSync(p.batchDir) : [];
     const pad = n => String(n).padStart(3, '0');
     const summaries = files.map(f => /^summary_(\d+)\.txt$/.exec(f)?.[1]).filter(Boolean).map(Number).sort((a, b) => a - b);
@@ -168,17 +178,25 @@ function batchStatus(prefix, chunks) {
         accepted: t.result?.accepted?.length ?? null,
         refused: (t.result?.refused || []).map(r => ({ id: r.id, code: r.reason?.code || null })),
     }));
-    let estimate = null;
-    try { estimate = session.epoch ? chatEstimate(session, settings) : 0; } catch { /* an old session */ }
+    // The same chat is of two sizes: an API is sent no reasoning. What an API
+    // takes is its provider's, in apiStatus.
+    const estimate = (settings) => (session.epoch ? chatEstimate(session, settings) : 0);
+    const agent = batchSettings('cli');
+    const lastHere = (session.turns || []).findLast(t => t.epoch === session.epoch && t.importedAt);
+    // Who holds it: agy while every turn went through it, otherwise whoever
+    // carried the last one.
+    const via = session.conversations?.[session.epoch] ? 'cli' : lastHere?.via === 'api' ? 'api' : 'manual';
+    const bare = estimate({ ...agent, noReasoning: true });
     return {
         epoch: session.epoch || 0,
         chat: {
-            estimate, limit: settings.epochTokens,
+            // No reasoning stayed in a chat an API carried, whichever tab looks at it.
+            estimate: via === 'api' ? bare : estimate(agent), limit: agent.epochTokens,
+            api: { estimate: bare },
             measured: session.chatReport?.epoch === session.epoch,
-            viaAgy: Boolean(session.conversations?.[session.epoch]),
+            via,
             closed: summaries.includes(session.epoch),
         },
-        conversations: Object.keys(session.conversations || {}).map(Number),
         summaries,
         summaryPrompt: files.includes(`summary_prompt_${session.epoch}.txt`) ? `summary_prompt_${session.epoch}.txt` : null,
         redo: compressRange((session.redo || []).map(r => r.id)),
@@ -186,6 +204,26 @@ function batchStatus(prefix, chunks) {
         turnCount: turns.length,
         translated: chunks.filter(c => c.translation).length,
         total: chunks.length,
+    };
+}
+
+/**
+ * The providers a chat can go to by API, each with its model, the chat size it
+ * takes (`own` when set for it, 0 when it is the common one), the settings
+ * group that is kept in, and what it still lacks; no keys.
+ */
+function apiStatus() {
+    const of = (opts) => { try { return llmManager.getChatSettings(opts); } catch { return null; } };
+    return {
+        common: Math.min(Number(config.batch.epochTokens), Number(config.pipeline.bookCallTokenBudget)),
+        provider: of({})?.provider || 'google',
+        providers: API_PROVIDERS.map(id => {
+            const conf = of({ provider: id })?.conf || {};
+            return {
+                id, model: conf.modelName || '', group: PROVIDER_CONFIG_KEY[id] || 'book_model', own: ownTokenLimit({ provider: id }),
+                missing: id === 'google' ? (conf.apiKey ? null : 'key') : (conf.baseUrl ? null : 'url'),
+            };
+        }),
     };
 }
 
@@ -205,8 +243,10 @@ app.get('/api/projects/:prefix/chat', (req, res) => {
     res.json({
         exists,
         mode: exists ? projectMode(prefix, state.metadata) : (MODES.includes(config.defaultMode) ? config.defaultMode : 'chat'),
+        delivery: state?.metadata?.delivery || null,
+        api: apiStatus(),
         chunkSize: state?.metadata?.chunkSize || null,
-        defaults: { chunkTokens: Number(config.batch.chunkTokens) || 5000, size: Number(config.batch.size) || 10, model: config.agy?.model || null },
+        defaults: { chunkTokens: Number(config.batch.chunkTokens) || 5000, size: Number(config.batch.size) || 10 },
         source: exists ? null : resolveSourceFile(prefix),
         prep,
         reference: exchangeStatus(path.join(p.dir, 'reference')),
@@ -230,6 +270,28 @@ app.post('/api/projects/:prefix/mode', (req, res) => {
         state.metadata = { ...(state.metadata || {}), mode };
         writeJsonAtomic(statePath(prefix), state);
         res.json({ ok: true, mode });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+/** How this book's chat requests are carried (web/delivery.js): the tab, and what was chosen on it. */
+app.post('/api/projects/:prefix/chat/delivery', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    const { via, provider, models } = req.body || {};
+    if (via !== 'manual' && !VIAS.includes(via)) return res.status(400).json({ error: `via must be manual, ${VIAS.join(' or ')}` });
+    if (provider && !API_PROVIDERS.includes(provider)) return res.status(400).json({ error: `provider must be one of ${API_PROVIDERS.join(', ')}` });
+    if (!fs.existsSync(statePath(prefix))) return res.status(404).json({ error: 'Project not found' });
+    if (jobManager.isRunning(prefix)) return res.status(409).json({ error: 'Этап выполняется — выбор запишется после него' });
+    const kept = Object.entries(models && typeof models === 'object' ? models : {})
+        .filter(([k, v]) => /^(cli|api)\.\w{1,20}$/.test(k) && typeof v === 'string' && v).slice(0, 12).map(([k, v]) => [k, v.slice(0, MODEL_NAME_MAX)]);
+    try {
+        const state = readJson(statePath(prefix));
+        const delivery = { via, ...(provider ? { provider } : {}), ...(kept.length ? { models: Object.fromEntries(kept) } : {}) };
+        state.metadata = { ...(state.metadata || {}), delivery };
+        writeJsonAtomic(statePath(prefix), state);
+        res.json({ ok: true, delivery });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }
@@ -271,6 +333,26 @@ app.post('/api/projects/:prefix/chat/run', (req, res) => {
     catch (e) { return res.status(400).json({ error: e.message }); }
     jobManager.start(prefix, args, ROOT);
     res.json({ ok: true, args });
+});
+
+/**
+ * What `batch run` with these options would send next, and how much: the tool's
+ * own --dry-run. In a process of its own, as counting a chat's tokens takes
+ * seconds and would hold up every page.
+ */
+app.post('/api/projects/:prefix/chat/preview', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    if (jobManager.isRunning(prefix)) return res.status(409).json({ error: 'Этап выполняется' });
+    if (!fs.existsSync(statePath(prefix))) return res.status(404).json({ error: 'Project not found' });
+    let args;
+    try { args = toolArgs('batch', 'run', prefix, req.body?.options); }
+    catch (e) { return res.status(400).json({ error: e.message }); }
+    execFile(process.execPath, [...args, '--dry-run'], { timeout: 120000, cwd: ROOT, maxBuffer: 1 << 24 }, (error, stdout, stderr) => {
+        if (error) return res.status(500).json({ error: String(stderr).trim().split('\n').at(-1) || error.message });
+        try { res.json(JSON.parse(String(stdout).trim().split('\n').at(-1))); }
+        catch { res.status(500).json({ error: 'The tool gave no count' }); }
+    });
 });
 
 // --- carrying by hand ---
@@ -324,36 +406,52 @@ app.post('/api/projects/:prefix/chat/answer', (req, res) => {
 
 // --- agy ---
 
-let agyCache = null;
+/**
+ * How long agy's quota is kept. Every `agy -p /quota` starts agy, which renews
+ * its hour-long sign-in when due; should Google not answer then, agy opens a
+ * browser sign-in instead of failing. So it is asked seldom: on opening a card,
+ * after a turn agy carried, and on Refresh.
+ */
+const AGY_QUOTA_TTL = 600000;
 
-/** agy's version and what is left of its quota. `/quota` costs nothing. */
-function agyStatus() {
-    const bin = config.agy?.bin || 'agy';
-    const run = (args) => new Promise((resolve) => {
-        execFile(bin, args, { timeout: 60000, cwd: ROOT }, (error, stdout) => resolve(error ? null : String(stdout)));
-    });
-    return run(['--version']).then(async (version) => {
-        if (version === null) return { installed: false };
-        const quota = await run(['-p', '/quota']);
-        return {
-            installed: true,
-            version: version.trim(),
-            model: config.agy?.model || null,
-            // "Gemini Models<TAB>Weekly Limit Remaining<TAB>16%<TAB>2026-12-08T08:00:48Z"
-            quota: (quota || '').split('\n').map(l => l.split('\t')).filter(c => c.length >= 3 && /%$/.test(c[2].trim())).map(c => ({
-                group: c[0].trim(), limit: c[1].trim(),
-                remaining: Number(c[2].trim().replace('%', '')),
-                resetsAt: c[3] && !c[3].startsWith('1970') ? c[3].trim() : null,
-            })),
-        };
-    });
+let agyVersion = null;   // { at, version } — null version: not installed
+let agyCache = null;     // { at, data }
+let agyAsking = null;    // the request under way, which a second caller waits on
+
+const runAgy = (args) => new Promise((resolve) => {
+    execFile(config.agy?.bin || 'agy', args, { timeout: 60000, cwd: ROOT }, (error, stdout) => resolve(error ? null : String(stdout)));
+});
+
+/**
+ * agy's version and what is left of its quota. `/quota` costs nothing. The
+ * version is asked once while the server runs, a missing agy again with the quota.
+ */
+async function agyStatus() {
+    if (!agyVersion?.version) agyVersion = { at: Date.now(), version: await runAgy(['--version']) };
+    if (agyVersion.version === null) return { installed: false };
+    const quota = await runAgy(['-p', '/quota']);
+    return {
+        installed: true,
+        version: agyVersion.version.trim(),
+        model: config.agy?.model || null,
+        // agy gave nothing: Google did not answer, or it wants a sign-in. Not
+        // asked again until the cache runs out or Refresh is pressed.
+        quotaFailed: quota === null,
+        // "Gemini Models<TAB>Weekly Limit Remaining<TAB>16%<TAB>2026-12-08T08:00:48Z"
+        quota: (quota || '').split('\n').map(l => l.split('\t')).filter(c => c.length >= 3 && /%$/.test(c[2].trim())).map(c => ({
+            group: c[0].trim(), limit: c[1].trim(),
+            remaining: Number(c[2].trim().replace('%', '')),
+            resetsAt: c[3] && !c[3].startsWith('1970') ? c[3].trim() : null,
+        })),
+    };
 }
 
 app.get('/api/agy', async (req, res) => {
     const fresh = req.query.fresh === '1';
-    if (!fresh && agyCache && Date.now() - agyCache.at < 60000) return res.json(agyCache.data);
+    if (!fresh && agyCache && Date.now() - agyCache.at < AGY_QUOTA_TTL) return res.json(agyCache.data);
     try {
-        const data = await agyStatus();
+        agyAsking ||= agyStatus().finally(() => { agyAsking = null; });
+        const data = await agyAsking;
         agyCache = { at: Date.now(), data };
         res.json(data);
     } catch (e) {
@@ -368,15 +466,22 @@ let modelsCache = null;
  * name, "gemini-4-neon-high<TAB>Gemini 4 Neon (High)". Free to ask; kept ten
  * minutes, the list changes with agy's releases, not by the hour.
  */
-app.get('/api/agy/models', async (req, res) => {
-    if (req.query.fresh !== '1' && modelsCache && Date.now() - modelsCache.at < 600000) return res.json(modelsCache.data);
-    const bin = config.agy?.bin || 'agy';
-    execFile(bin, ['models'], { timeout: 60000, cwd: ROOT }, (error, stdout) => {
-        if (error) return res.json({ installed: error.code !== 'ENOENT', models: [], error: error.code === 'ENOENT' ? null : error.message });
+let modelsAsking = null;
+
+/** `agy models`, read. A failure is kept as long as a list: asking again starts agy again. */
+const agyModels = () => new Promise((resolve) => {
+    execFile(config.agy?.bin || 'agy', ['models'], { timeout: 60000, cwd: ROOT }, (error, stdout) => {
+        if (error) return resolve({ installed: error.code !== 'ENOENT', models: [], error: error.code === 'ENOENT' ? null : error.message });
         const models = String(stdout).split('\n').map(l => l.split('\t')).filter(c => c.length >= 2 && /^[\w.:-]+$/.test(c[0].trim()))
             .map(c => ({ id: c[0].trim(), name: c[1].trim() }));
-        const data = { installed: true, models, default: config.agy?.model || null };
-        modelsCache = { at: Date.now(), data };
-        res.json(data);
+        resolve({ installed: true, models, default: config.agy?.model || null });
     });
+});
+
+app.get('/api/agy/models', async (req, res) => {
+    if (req.query.fresh !== '1' && modelsCache && Date.now() - modelsCache.at < AGY_QUOTA_TTL) return res.json(modelsCache.data);
+    modelsAsking ||= agyModels().finally(() => { modelsAsking = null; });
+    const data = await modelsAsking;
+    modelsCache = { at: Date.now(), data };
+    res.json(data);
 });

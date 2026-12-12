@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { jobManager, clockTime } from './jobs.js';
-import { PROVIDER_CONFIG_KEY, BOOK_ONLY_PROVIDERS } from '../src_v4/core/llm_client.js';
+import { PROVIDER_CONFIG_KEY, BOOK_ONLY_PROVIDERS, BOOK_OWN_PROVIDER, BOOK_OWN_FIELDS } from '../src_v4/core/llm_client.js';
 import { projectPaths, exportFileName } from '../src_v4/core/paths.js';
 import { handEdited } from '../src_v4/core/passport.js';
 import { dominantMarker, deviatingChunks, adherence } from '../src_v4/core/dialogue.js';
@@ -490,6 +490,7 @@ export function bookEffective(cfg, pending = {}) {
     const effective = { ...base };
     for (const [key, value] of Object.entries(book)) {
         if (key === 'provider' || key === 'enabled') continue;
+        if (provider !== BOOK_OWN_PROVIDER && BOOK_OWN_FIELDS.includes(key)) continue;
         if (value !== undefined && value !== null && value !== '') effective[key] = value;
     }
     if (provider === 'agy') effective.modelName = pending.agyModel || cfg.agy?.model || effective.modelName;

@@ -291,11 +291,10 @@ Two buttons on the toolbar, whichever way the book is translated:
 - **"Pruning"**: if the glossary has grown too large, the model proposes what to
   delete. It leaves entries marked "checked" alone.
 
-A button opens a card under the toolbar: options, "Build the requests", "Send
-through agy" and a manual panel for a web console, "Apply". All of it is
-described in the [help on translating in a chat](CHAT.en.md). No API key is
-involved here: the requests are large and go through agy or by hand, into the
-chat of a model with a million-token window. While the glossary has unsaved edits the card is
+A button opens a card under the toolbar: the sending tabs ("By hand", "CLI
+agent", "API"), options, "Build the requests", "Send", "Apply". All of it is
+described in the [help on translating in a chat](CHAT.en.md). The requests are
+large: by API they go only if they fit the provider's chat limit ("chat up to"). While the glossary has unsaved edits the card is
 unavailable: the requests are built from the saved file.
 
 The findings join the same list as the review's and are accepted the same way.

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { agyChat, sendPromptFiles, inputLine, addUsage, contextAfter, describeUsage, splitMessage } from '../src_v4/core/agy_chat.js';
+import { sendPromptFiles } from '../src_v4/core/chat_send.js';
+import { agyChat, inputLine, addUsage, contextAfter, describeUsage, splitMessage } from '../src_v4/core/agy_chat.js';
 
 // A stand-in for agy: answers each stdin line with the events the real one
 // sends — init, a step, a result with the conversation's running usage. A

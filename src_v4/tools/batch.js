@@ -29,16 +29,27 @@
  *       later new chat takes the latest summary there is.
  *
  *   node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat]
- *                                     [--no-summary] [--model NAME] [--effort LEVEL] [--force]
- *       The same turns, sent through the agy CLI (core/agy_chat.js) instead of
- *       pasted: build, send, save the answer as batch/answer_NNN.txt, import —
- *       --turns of them, or until the book is done (with --fix, the fixes).
- *       Each chat is one agy conversation, recorded in the session, so the
- *       next turn continues it and its earlier turns come from the cache. The
- *       chat's size after a turn is agy's own count, as --chat-tokens would be.
- *       When a chat is full, it is asked for its summary of decisions before
- *       the new one opens with it; --no-summary opens it without. A chat opened
- *       by hand cannot be continued here: go on by hand, or --new-chat.
+ *                                     [--no-summary] [--via cli|api] [--provider NAME]
+ *                                     [--model NAME] [--effort LEVEL] [--force] [--dry-run]
+ *       The same turns, sent instead of pasted: build, send, save the answer as
+ *       batch/answer_NNN.txt, import — --turns of them, or until the book is
+ *       done (with --fix, the fixes). When a chat is full, it is asked for its
+ *       summary of decisions before the new one opens with it; --no-summary
+ *       opens it without. A turn nothing was accepted of stops the run.
+ *       --dry-run sends and writes nothing: it prints, as one line of JSON, what
+ *       the next turn would be and how many tokens would go.
+ *
+ *       --via cli (the default): the agy CLI (core/agy_chat.js). Each chat is
+ *       one agy conversation, recorded in the session, so the next turn
+ *       continues it and its earlier turns come from the cache. The chat's size
+ *       after a turn is agy's own count, as --chat-tokens would be. A chat
+ *       opened by hand cannot be continued: go on by hand, or --new-chat.
+ *
+ *       --via api: the large model's provider, or --provider (core/api_chat.js).
+ *       Every turn sends the chat again from its files, so any chat can be
+ *       continued. A chat is kept under the provider's chatTokens, or
+ *       pipeline.bookCallTokenBudget without one, and a turn under what one
+ *       answer can hold.
  *
  *   node src_v4/tools/batch.js status <project> [--chat-tokens N]
  *
@@ -60,7 +71,9 @@ import {
     reportChat, chatEstimate, thinkingPerTurn,
 } from '../core/batch_turns.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
-import { agyChat, describeUsage } from '../core/agy_chat.js';
+import { describeUsage } from '../core/agy_chat.js';
+import { countTokens } from '../core/tokenizer.js';
+import { sendChat, sendOptions, batchSettings, chatModel, viaName } from '../core/chat_send.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
 
@@ -90,7 +103,8 @@ if (!['next', 'fix', 'import', 'summary', 'status', 'run'].includes(command) || 
         '       node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat] [--file] [--force]\n' +
         '       node src_v4/tools/batch.js import <project> [answer files...] [--turn N] [--chat-tokens N]\n' +
         '       node src_v4/tools/batch.js summary <project>\n' +
-        '       node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat] [--no-summary] [--model NAME] [--effort LEVEL] [--force]\n' +
+        '       node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat] [--no-summary]\n' +
+        '                                         [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL] [--force] [--dry-run]\n' +
         '       node src_v4/tools/batch.js status <project> [--chat-tokens N]');
 }
 
@@ -127,12 +141,13 @@ state.load();
 const chunks = state.getChunks();
 let session = readSession();
 
-const settings = {
-    size: Number(config.batch.size),
-    epochTokens: Number(config.batch.epochTokens),
-    seedTokens: Number(config.batch.seedTokens),
-    thinkingPerTurn: Number(config.batch.thinkingPerTurn),
-};
+// By API a chat is sized differently, so who sends is settled before a turn is.
+let sending = { via: 'cli' };
+if (command === 'run') {
+    try { sending = sendOptions(option); } catch (e) { die(e.message); }
+}
+const byApi = sending.via === 'api';
+const settings = batchSettings(sending.via, sending);
 // The chat's size as the console shows it, read off by a person.
 const chatTokensArg = option('chat-tokens');
 const chatTokens = chatTokensArg ? Number(chatTokensArg) : undefined;
@@ -170,11 +185,27 @@ if (command === 'summary') {
     console.log(`Save the answer as ${summaryFile(n)}: the next turn then opens a new chat with it.`);
 }
 
+/** The files holding turn n's answer: saved by hand, in pieces, or by a run. */
+function answerFiles(n) {
+    const mine = new RegExp(`^(answer_${pad(n)}|${escapeRe(answerFileName(n).replace(/\.txt$/, ''))})[^/]*\\.txt$`);
+    return fs.readdirSync(paths.batchDir).filter(f => mine.test(f)).sort().map(f => path.join(paths.batchDir, f));
+}
+
+/** A chat as its files have it: every answered turn and its answer, in order. */
+function chatHistory(epoch) {
+    return session.turns.filter(t => t.epoch === epoch && t.importedAt).map(t => {
+        const file = path.join(paths.batchDir, `turn_${pad(t.n)}.txt`);
+        const answers = fs.existsSync(file) ? answerFiles(t.n) : [];
+        if (!answers.length) throw new Error(`chat ${epoch} cannot be put together again, turn ${t.n} or its answer is gone from ${paths.batchDir}; pass --new-chat`);
+        return { prompt: fs.readFileSync(file, 'utf-8'), answer: answers.map(f => fs.readFileSync(f, 'utf-8')).join('\n') };
+    });
+}
+
 /**
- * Build the next turn of `kind` ('next' or 'fix') and record it in the session.
- * Returns null when there is nothing to send.
+ * The next turn of `kind` ('next' or 'fix') as it would be sent, with nothing
+ * written. Null when there is nothing to send.
  */
-function buildNextTurn(kind, { size, from, newChat = false, toFile = false, summaryNote = true } = {}) {
+function composeTurn(kind, { size, from, newChat = false, toFile = false } = {}) {
     if (size) settings.size = Number(size);
     const promptLang = config.translation.promptLang;
     const glossary = fs.existsSync(paths.glossary) ? JSON.parse(fs.readFileSync(paths.glossary, 'utf-8')) : [];
@@ -197,8 +228,14 @@ function buildNextTurn(kind, { size, from, newChat = false, toFile = false, summ
     const built = kind === 'fix'
         ? buildFixTurn(input)
         : buildTurn({ ...input, from: from ? Number(from) : undefined });
+    return built && { ...built, closed, summary };
+}
+
+/** Build the next turn and record it in the session. Null when there is nothing to send. */
+function buildNextTurn(kind, { summaryNote = true, ...opts } = {}) {
+    const built = composeTurn(kind, opts);
     if (!built) return null;
-    const { turn, text } = built;
+    const { turn, text, closed, summary } = built;
     fs.mkdirSync(paths.batchDir, { recursive: true });
     const file = path.join(paths.batchDir, `turn_${pad(turn.n)}.txt`);
     fs.writeFileSync(file, text);
@@ -313,29 +350,55 @@ if (command === 'import') {
                 console.log(`Took ${from} → ${to}`);
             }
         }
-        const mine = new RegExp(`^(answer_${pad(turn.n)}|${escapeRe(answerFileName(turn.n).replace(/\.txt$/, ''))})[^/]*\\.txt$`);
-        files = fs.readdirSync(paths.batchDir).filter(f => mine.test(f)).sort().map(f => path.join(paths.batchDir, f));
+        files = answerFiles(turn.n);
         if (!files.length) die(`No answer for turn ${turn.n}: save it as ${path.join(paths.batchDir, `answer_${pad(turn.n)}.txt`)}.`);
     }
     importTurn(turn, files, chatTokens);
 }
 
-if (command === 'run') {
+const dryRun = flag('dry-run');
+if (command === 'run' && dryRun) {
+    // A turn without its answer would be built again, so it does not count.
+    session = dropUnansweredTurn(session);
+    const turn = composeTurn(flag('fix') ? 'fix' : 'next', { size: option('size'), newChat: flag('new-chat') })?.turn;
+    const leaving = session.epoch;
+    // As the run below decides it.
+    const asksSummary = turn?.newChat && leaving >= 1 && !flag('no-summary') && !readSummary(leaving)
+        && (byApi || Boolean(session.conversations?.[leaving]));
+    // By API the chat goes again with every request; an agent holds it.
+    const chat = byApi ? session.epochTokens : 0;
+    console.log(JSON.stringify(turn ? {
+        chunks: compressRange(turn.chunks), epoch: turn.epoch, newChat: turn.newChat,
+        // A new chat opens with the book translated before these chunks.
+        seeded: turn.newChat && chunks.some((c, i) => c.translation && i + 1 < Math.max(...turn.chunks) && !turn.chunks.includes(i + 1)),
+        chat: turn.newChat ? 0 : chat,
+        sends: turn.tokens + (turn.newChat ? 0 : chat),
+        summary: asksSummary ? { epoch: leaving, sends: chat + countTokens(getPrompts(config.translation.promptLang).batch.summary()) } : null,
+    } : { chunks: null }));
+}
+
+if (command === 'run' && !dryRun) {
     const kind = flag('fix') ? 'fix' : 'next';
     const maxTurns = Number(option('turns')) || Infinity;
     const size = option('size');
-    const model = option('model');
-    const effort = option('effort');
     let newChat = flag('new-chat');
     const noSummary = flag('no-summary');
     const conversations = () => session.conversations || {};
-    const send = async (texts, conversation, what) => {
+    const send = async (text, epoch, what) => {
         try {
-            return await agyChat(texts, { conversation, model, effort, log: (line) => console.log(line) });
+            return await sendChat([text], {
+                ...sending, stage: kind === 'fix' ? 'chat_fix' : 'chat_batch',
+                ...(byApi ? { history: chatHistory(epoch) } : { conversation: conversations()[epoch] }),
+                log: (line) => console.log(line),
+            });
         } catch (e) {
-            die(`agy, ${what}: ${e.message}.`);
+            die(`${byApi ? 'API' : 'agy'}, ${what}: ${e.message}.`);
         }
     };
+    // Can this carrier go on with that chat? By API always — the files are the
+    // chat; agy only where it holds the conversation.
+    const canContinue = (epoch) => byApi || Boolean(conversations()[epoch]);
+    if (byApi) console.log(`By API: ${chatModel(sending)}; a chat of up to ${Math.round(settings.epochTokens / 1000)}k tokens.`);
 
     const last = session.turns.at(-1);
     if (last && !last.importedAt) {
@@ -356,12 +419,12 @@ if (command === 'run') {
         // still has them, and build the turn again to open the new one with them.
         const leaving = built.turn.epoch - 1;
         if (built.turn.newChat && leaving >= 1 && !readSummary(leaving)) {
-            const conversation = conversations()[leaving];
-            if (conversation && !noSummary) {
+            if (canContinue(leaving) && !noSummary) {
                 session = dropUnansweredTurn(session);
                 writeSession(session);
-                console.log(`Chat ${leaving} is full: asking it for the summary of its decisions first.`);
-                const { turns } = await send([getPrompts(config.translation.promptLang).batch.summary()], conversation, 'summary');
+                console.log(`Leaving chat ${leaving}: asking it for the summary of its decisions first.`);
+                const { turns } = await send(getPrompts(config.translation.promptLang).batch.summary(), leaving, 'summary of decisions ' +
+                    '(to go on without one, pass --no-summary)');
                 fs.writeFileSync(summaryFile(leaving), turns[0].response.trim() + '\n');
                 console.log(`${summaryFile(leaving)} saved — ${describeUsage(turns[0].usage)}.`);
                 built = buildNextTurn(kind, { size });
@@ -369,26 +432,37 @@ if (command === 'run') {
                 session = dropUnansweredTurn(session);
                 writeSession(session);
                 die(`Chat ${leaving} was not held through agy, so it cannot be asked for its summary here. ` +
-                    `Ask it by hand (\`summary\`), or pass --no-summary to open the new chat without one.`);
+                    `Ask it by hand (\`summary\`) or with --via api, or pass --no-summary to open the new chat without one.`);
             }
         }
 
         const { turn } = built;
-        const conversation = turn.newChat ? undefined : conversations()[turn.epoch];
-        if (!turn.newChat && !conversation) {
+        if (!turn.newChat && !canContinue(turn.epoch)) {
             session = dropUnansweredTurn(session);
             writeSession(session);
-            die(`Chat ${turn.epoch} was opened by hand, and agy cannot continue it. Go on by hand, or pass --new-chat to open one through agy.`);
+            die(`Chat ${turn.epoch} holds turns that did not go through agy, and agy cannot continue it. ` +
+                `Go on by hand or with --via api, or pass --new-chat to open one through agy.`);
         }
-        console.log(`Sending turn ${turn.n} through agy${turn.newChat ? ` in a new chat (chat ${turn.epoch})` : `, chat ${turn.epoch}`}.`);
-        const { turns, conversation: id } = await send([built.text], conversation, `turn ${turn.n}`);
+        console.log(`Sending turn ${turn.n} through ${viaName(sending.via)}${turn.newChat ? ` in a new chat (chat ${turn.epoch})` : `, chat ${turn.epoch}`}.`);
+        const { turns, conversation: id } = await send(built.text, turn.epoch, `turn ${turn.n}`);
         const answerPath = path.join(paths.batchDir, `answer_${pad(turn.n)}.txt`);
         fs.writeFileSync(answerPath, turns[0].response);
-        session = { ...session, conversations: { ...conversations(), [turn.epoch]: id } };
+        // A chat with a turn its agent never saw is no longer the agent's.
+        const { [turn.epoch]: _, ...others } = conversations();
+        session = {
+            ...session,
+            conversations: id ? { ...others, [turn.epoch]: id } : others,
+            turns: session.turns.map(t => (t.n === turn.n ? { ...t, via: sending.via } : t)),
+        };
         writeSession(session);
         console.log(`${answerPath} saved — ${describeUsage(turns[0].usage)}.`);
+        if (turns[0].cut) console.log('The answer stopped at the output limit: what is whole in it is taken, the rest is asked for again.');
         // The chat's size after this turn, reasoning included — what a person
-        // would read off the console for --chat-tokens.
-        importTurn(session.turns.find(t => t.n === turn.n), [answerPath], turns[0].context || undefined);
+        // would read off the console for --chat-tokens. By API no reasoning
+        // stays, and our own count is the size.
+        const report = importTurn(session.turns.find(t => t.n === turn.n), [answerPath], byApi ? undefined : turns[0].context || undefined);
+        // Asked again the same way it would most likely be refused again, for
+        // as long as nobody is looking.
+        if (!report.accepted.length) die(`Nothing of turn ${turn.n} was accepted: stopping here. The reasons are above.`);
     }
 }

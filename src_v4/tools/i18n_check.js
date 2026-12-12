@@ -40,7 +40,7 @@ function keysOf(text) {
 
 function main() {
     const dict = fs.readFileSync(path.join(WEB, 'i18n.js'), 'utf8');
-    const code = ['app.js', 'index.html']
+    const code = fs.readdirSync(WEB).filter(f => /\.(js|html)$/.test(f) && f !== 'i18n.js')
         .map(f => { try { return fs.readFileSync(path.join(WEB, f), 'utf8'); } catch { return ''; } })
         .join('\n');
 

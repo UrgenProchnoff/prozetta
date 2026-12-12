@@ -8,18 +8,32 @@ the passport. Then it translates in batches, each batch with the book
 translated so far in view. On Halting State this halved the inconsistencies
 between chunks: formal and informal address, recurring terms, references back.
 
-A request can reach the model in two ways:
+A request reaches the model in one of three ways. They are the tabs at the top
+of a step's card:
 
-- **Through agy.** The "Send through agy" button sends the requests itself,
-  through Antigravity's command-line agent, and saves the answers. It works on
-  the subscription, with no API key. See "Through agy" below.
-- **By hand.** The program builds the request. You copy it into a web
+- **"By hand".** The program builds the request. You copy it into a web
   console's chat (Google AI Studio) and paste the answer back into the program.
   Any model with a large window will do.
+- **"CLI agent".** The program sends the requests itself, through a command-line
+  agent, and saves the answers. There is one agent so far, agy (Antigravity). It
+  works on the subscription, with no API key. See "Through agy" below.
+- **"API".** The program sends the requests itself, to the large model's
+  provider, with a key. See "By API" below.
 
-The two can be mixed: prepare the book by hand and translate through agy. The
-one thing that cannot be done is to continue through agy a chat started by
-hand, or the other way round.
+The chosen tab is remembered for the book, with the provider and the model.
+Until you choose, it is "CLI agent", or "By hand" if agy is not found. "API" is
+never chosen for you: it may cost money.
+
+The ways can be mixed: prepare the book by hand and translate through agy. A
+chat begun one way cannot always be continued another:
+
+- **by API** any chat can be continued: the program sends it again from the
+  saved turns and answers;
+- **agy** continues only chats it has carried from the start;
+- **by hand** a chat that went through agy or by API cannot be continued: no web
+  console has it.
+
+When a chat cannot be continued, the program asks whether to open a new one.
 
 ## Turning it on
 
@@ -29,9 +43,10 @@ time: both write into the same chunks, glossary and passport. You can, for
 instance, prepare the glossary and the passport in a chat and translate chunk by
 chunk.
 
-With neither agy nor a million-token web console, only a free Google key,
-switch the book to "Chunk by chunk": that route is described in the monitor's
-help.
+With only a free Google key, and neither agy nor a million-token web console, it
+is simpler to switch the book to "Chunk by chunk": that route is described in the
+monitor's help. By API on a free key only a small book can be translated in a
+chat ("By API" below says why).
 
 ## The steps
 
@@ -46,14 +61,15 @@ series' previous book and thinned out. Those buttons, "Reference check" and
 names the next one, and the **"▶ Start"** button does it. Below the steps is the
 card of the selected step, with its settings and buttons.
 
-At the top of the card is the agy line: its version, the quota left, and a
-**"model"** list — the same agy models as the large model's settings. The one
-from the settings is chosen first and marked ★; the quota shown is for the
-chosen model's family.
+At the top of the card are the tabs **"By hand"**, **"CLI agent"** and
+**"API"**. "CLI agent" shows agy's version, the quota left and a **"model"**
+list — the same agy models as the large model's settings. The quota is for the
+chosen model's family. "API" shows the provider and the model. The model and the
+provider from the settings are marked ★.
 
-Through agy, Start carries a step all the way: it builds the requests, sends
-them and applies the answers. Without agy it builds the requests and opens the
-**"By hand"** panel.
+From "CLI agent" and "API", Start carries a step all the way: it builds the
+requests, sends them and applies the answers. From "By hand" it builds the
+requests, and they appear in the card.
 
 ### Project
 
@@ -87,7 +103,7 @@ passport.
 - **"replace the current glossary"** appears if the project already has a
   glossary. The old one is kept as `glossary.before-prep.json`.
 
-The buttons are **"Build the requests"**, **"Send through agy"** while answers
+The buttons are **"Build the requests"**, **"Send through agy"** or **"Send by API"** while answers
 are missing, and **"Apply"** once every answer is in.
 
 "Apply" writes the glossary at once, with no entry-by-entry review: there are
@@ -116,7 +132,7 @@ page.
 
 The **"Reference check"** button on the glossary editor's toolbar. It opens,
 under the toolbar, the same card the monitor's steps have: options, "Build the
-requests", "Send through agy", the manual panel, "Apply". While the glossary has
+requests", the sending tabs, "Send", "Apply". While the glossary has
 unsaved edits the card is unavailable: the requests are built from the saved
 file. The reference check and the pruning also work for a book translated chunk
 by chunk.
@@ -156,8 +172,8 @@ Each turn sends a batch of chunks. The chat holds everything translated before
 it.
 
 - **"Chunks a turn"**: 10 by default.
-- **"Turns"**: how many turns to send through agy. Empty means to the end of the
-  book.
+- **"Turns"**: how many turns to send through agy or by API. Empty means to the
+  end of the book.
 - **"new chat"**: the next turn opens a new chat, whatever the size of the
   current one.
 - **"no summary"**: the new chat opens without the old one's summary of
@@ -166,9 +182,10 @@ it.
 The line above the buttons shows the chat: **"Chat 2: ~412,000 of 850,000
 (measured) · through agy"**. Each turn's answer is checked and written into the
 project at once. Chunks that failed the check are listed under "To ask for
-again" and go first in the next turn.
+again" and go first in the next turn. If nothing of a turn is accepted, the
+sending stops.
 
-**By hand**, in the "Turns by hand" panel:
+On the **"By hand"** tab:
 
 1. **"Build a turn"**. The label on the turn says where it goes: **"into the
    same chat"** or **"into a NEW chat"**.
@@ -192,7 +209,7 @@ words outside the hints, who addresses whom how, the characters' voices. So
 before the switch the old chat is asked to sum up its decisions, and the new
 chat opens with that summary.
 
-- Through agy this happens by itself.
+- Through agy and by API this happens by itself.
 - By hand: when the chat line says **"the chat is nearly full"**, press **"Ask
   for the summary of decisions"**. Paste the request into the **same** chat and
   the answer into the field under it. The next turn opens a new chat with the
@@ -201,7 +218,7 @@ chat opens with that summary.
 If the chat was opened by hand and the next turn goes through agy, the program
 asks whether to open a new chat without a summary: agy cannot continue a chat it
 did not start. Press "Cancel" to ask for the summary by hand first, in the same
-chat.
+chat. Or go on from the "API" tab: it can continue any chat.
 
 ### Assess translation
 
@@ -214,7 +231,8 @@ the subscription.
 
 Chunks with accepted assessment advice go back into the chat: the advice and the
 current translation. The step works like batch translation, except that
-"Build a turn" is **"Build a fix turn"** here. A fix turn does not rewrite a
+the buttons here are **"Send the fixes"** and, on the "By hand" tab, **"Build a
+fix turn"**. A fix turn does not rewrite a
 chunk you have edited by hand.
 
 ### Export
@@ -272,6 +290,49 @@ per-minute quota. For Claude and GPT models it is 500 thousand: they count the
 same text as about 1.7 times as many tokens as the program does, and Gemini as
 about 1.15 times.
 
+## By API
+
+The "API" tab sends the chat to the large model's provider: Google, your own
+computer, "Another service" or an OpenAI-compatible address. Keys and addresses
+come from the settings. The large model's provider is chosen first. If the large
+model is on agy, it is Google, with the model the card keeps for the API.
+
+For Google the model is picked from the list the service gives your key, those
+with a window of 100 thousand tokens or more. For the others its name is typed.
+A strong model is needed: a small one translates worse in batches than chunk by
+chunk.
+
+An API keeps no conversation, so **every turn sends the whole chat again**: the
+earlier turns and answers, from the project's folder. The rest follows from
+that:
+
+- **Cost.** It is charged at your key's rates. Many services read the repeated
+  beginning of a chat from a cache and charge less for it. The log says after
+  every turn how much came from the cache. The tokens are added to the project's
+  "Token usage".
+- **How much goes.** Under the send button it says how many tokens the next turn
+  sends with the boxes as they are ticked. A new chat is not always smaller than
+  going on: it opens with the translated part of the book, and if a summary is
+  wanted, the whole old chat goes once more first. So in fixes by API "no
+  summary" is ticked together with "new chat"; it can be unticked.
+- **The size of a chat.** It is set for each provider, in "chat up to" on the
+  tab, and one request cannot be larger either. Set it 10–15% under the model's
+  window: a model usually counts a text as more tokens than the program does. A
+  model on your own computer has the window its server was started with
+  (`--ctx-size` in llama-server). On a free key, set no more than the service
+  takes in a minute. An empty field is the common "Limit for one large request"
+  from the settings (200 thousand: what free Google takes in a minute). The value
+  is saved in the provider's settings and holds for every book. The lower the
+  limit, the more often a new chat opens, each time with the translated part of
+  the book and the summary of decisions. A book over the limit is not sent for
+  preparation by API, and the program says so before the call.
+- **The size of a turn.** An answer cannot be longer than the large model's
+  answer length limit, and reasoning spends the same allowance. If there are so
+  many chunks that the answer would not fit, the turn takes fewer than "Chunks a
+  turn" says. So it does when the chat limit is small. If an answer breaks off all the same, its whole chunks are accepted
+  and the rest go into the next turn.
+- **Reasoning** does not stay in the chat, which grows only by turns and answers.
+
 ## From the command line
 
 Everything is also available as commands. The interface runs exactly these, and
@@ -280,7 +341,7 @@ the log on the right shows which.
 ```bash
 node src_v4/tools/prep.js init txt/Book.txt [--lang LANGUAGE] [--suffix CODE] [--tokens N]
 node src_v4/tools/prep.js build Book [--reference txt/Book1_rus.txt]
-node src_v4/tools/prep.js run   Book [--model NAME] [--effort LEVEL]
+node src_v4/tools/prep.js run   Book [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]
 node src_v4/tools/prep.js apply Book [--only glossary|passport] [--min-chunks N] [--replace]
 
 node src_v4/tools/reference.js build Book txt/Book1_rus.txt [--parts N] [--book] [--separate]
@@ -291,8 +352,9 @@ node src_v4/tools/glossary_prune.js build Book [--target 800]
 node src_v4/tools/glossary_prune.js run   Book
 node src_v4/tools/glossary_prune.js apply Book [--replace]
 
-node src_v4/tools/batch.js run    Book [--size 10] [--turns N] [--new-chat] [--no-summary] [--model NAME]
+node src_v4/tools/batch.js run    Book [--size 10] [--turns N] [--new-chat] [--no-summary] [--via cli|api] [--model NAME]
 node src_v4/tools/batch.js run    Book --fix
+node src_v4/tools/batch.js run    Book --via api --dry-run   # how much would go; sends nothing
 node src_v4/tools/batch.js next   Book [--size 10] [--from N] [--new-chat] [--file] [--force]
 node src_v4/tools/batch.js fix    Book
 node src_v4/tools/batch.js import Book [--chat-tokens N]
@@ -303,8 +365,12 @@ node src_v4/tools/rechunk.js Book --tokens N
 node src_v4/main.js --stage=export --file=txt/Book.txt
 ```
 
-`Book` is the project's name, the book's file name without the extension. What
-the interface does not have:
+`Book` is the project's name, the book's file name without the extension. On
+every `run`, `--via` chooses who sends: `cli` is agy, the default, `api` the
+large model's provider. `--provider google|local|groq|openai` names another
+provider for the API; `groq` is "Another service", `openai` the large model's own
+address. The tab chosen in the interface does not affect the commands. What the
+interface does not have:
 
 - `prep.js apply --only glossary|passport` applies only the glossary or only the
   passport;
@@ -326,7 +392,7 @@ Answers saved by hand lie beside the requests: `prep/answer_N.txt`,
 | `prep/report.json` | the report of applying the preparation |
 | `reference/…`, `prune/…` | the same for the reference check and the pruning |
 | `*/build.json` | when and from what a request was built; it tells old answers apart |
-| `*/chat.json` | the agy conversation and the tokens spent turn by turn |
+| `*/chat.json` | who sent it, the agy conversation and the tokens spent turn by turn |
 | `batch/turn_NNN.txt`, `answer_NNN.txt` | translation turns and their answers |
 | `batch/summary_N.txt` | chat N's summary of decisions |
 | `batch.json` | the batches' state: the chat, the turns, what to send again, agy conversations |
@@ -344,6 +410,11 @@ In `src_v4/config.js`:
 - `batch.thinkingPerTurn`: how much reasoning a turn is assumed to take while
   the chat's size is not measured (50,000).
 - `batch.answerToFile`: the same as `--file`, for every turn.
+- `chatTokens` of each provider (`logic_model`, `google_model`, `groq_model`, and
+  `book_model` for the large model's own address): the chat limit by API; 0 is
+  the common one. Changed on the "API" tab and in the settings.
+- `pipeline.bookCallTokenBudget`: that common limit (200,000); changed in the
+  settings.
 - `agy.model`: agy's default model; chosen in the settings.
 - `agy.bookTokenBudget`, `agy.bookTokenBudgetClaude`: the limit of a large-model
   request through agy (800,000 and 500,000).

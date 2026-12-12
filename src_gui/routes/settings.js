@@ -1,6 +1,6 @@
 /** Settings: the effective configuration, presets, connection tests and the Google model list. */
 import fs from 'fs';
-import { createRawClient, PROVIDER_CONFIG_KEY } from '../../src_v4/core/llm_client.js';
+import { createRawClient, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER, BOOK_OWN_FIELDS } from '../../src_v4/core/llm_client.js';
 import { writeFileAtomic } from '../../src_v4/utils/atomic_write.js';
 import { reloadConfig } from '../../src_v4/config.js';
 import { OVERRIDES_PATH, PRESETS_PATH, app } from '../app.js';
@@ -332,6 +332,8 @@ app.post('/api/config/test', async (req, res) => {
     const incoming = values || {};
     for (const key of Object.keys(incoming)) {
         if (!Object.prototype.hasOwnProperty.call(base, key)) continue; // ignore unknown keys
+        // The hidden address and key of the large model's own endpoint.
+        if (isBook && bookProvider !== BOOK_OWN_PROVIDER && BOOK_OWN_FIELDS.includes(key)) continue;
         const raw = incoming[key];
         if (key === 'apiKey') {
             if (typeof raw === 'string' && raw.trim() !== '') conf.apiKey = raw; // empty → keep saved

@@ -56,7 +56,13 @@ const defaults = {
         modelName: 'qwen3.5-35b',
         timeout: 400000,
         temperature: 0.6,
-        maxRPM: 10 // Local is usually fast
+        maxRPM: 10, // Local is usually fast
+        // How large a chat sent here by API may grow, and so one request of it,
+        // in tokens; 0 is the limit common to all, pipeline.bookCallTokenBudget.
+        // Each provider has its own: a server at home has the window it was
+        // started with, a free key what it takes in a minute. Set it some
+        // 10-15% under the window, as models count a text larger than we do.
+        chatTokens: 0
     },
     google_model: {
         apiKey: process.env.GOOGLE_API_KEY,
@@ -79,7 +85,8 @@ const defaults = {
         maxRPM: 4,
         // Reasoning counts against this on models that think before answering,
         // and 8192 cut answers off with MAX_TOKENS.
-        maxOutputTokens: 32768
+        maxOutputTokens: 32768,
+        chatTokens: 0 // as in logic_model
     },
     // Any OpenAI-compatible endpoint: OpenRouter, Together, NVIDIA NIM, a vLLM
     // of your own. The default address is one such service rather than a
@@ -92,7 +99,8 @@ const defaults = {
         modelName: 'moonshotai/kimi-k2-instruct-0905',
         timeout: 300000,
         temperature: 0.7,
-        maxRPM: 10 // Conservative for a free tier
+        maxRPM: 10, // Conservative for a free tier
+        chatTokens: 0 // as in logic_model
     },
 
     // --- Whole-book calls ---
@@ -146,6 +154,8 @@ const defaults = {
         // calls read a whole book once and are worth thinking over, but thinking
         // is output the answer has to share maxOutputTokens with.
         thinkingLevel: '',
+        // As in logic_model, for provider 'openai' alone: the others have their own.
+        chatTokens: 0,
     },
 
     // --- Pipeline parameters ---

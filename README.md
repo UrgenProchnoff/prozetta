@@ -12,8 +12,8 @@ A book can be translated in two ways:
 - **in a chat**: a model with a million-token window holds the whole book in one
   chat and translates it in batches, with what it has translated so far in view.
   The translation comes out more consistent, but it needs a strong model:
-  through the agy command-line agent on a subscription, or by hand, through a
-  web console such as Google AI Studio.
+  through the agy command-line agent on a subscription, by API with a key, or by
+  hand, through a web console such as Google AI Studio.
 
 The mode is chosen per book and can be switched at any time: both write into
 the same parts, glossary and passport.
@@ -98,12 +98,14 @@ model's prose suffers in batches, so the chat is meant for strong models: in the
 same check, Gemini 4 Neon made 2 notable errors in 20 parts against 18 for
 chunk-by-chunk translation on Gemma.
 
-Requests travel two ways. Through [agy](docs/CHAT.en.md#through-agy),
+Requests travel one of three ways, chosen by tabs. Through [agy](docs/CHAT.en.md#through-agy),
 Antigravity's command-line agent, the program sends them itself. agy silently
 truncates a message longer than about 190 KB, so long requests go as files, and
-the program checks that the model read every one. Without agy a request is
-copied into a web console, and the answer is pasted back into the program and
-goes through the same checks. Details: [docs/CHAT.en.md](docs/CHAT.en.md).
+the program checks that the model read every one. [By API](docs/CHAT.en.md#by-api)
+the chat goes to the large model's provider, whole again every turn, so a chat
+begun any way can be continued like this. By hand a request is copied into a web
+console and the answer is pasted back into the program. The answer goes through
+the same checks in every case. Details: [docs/CHAT.en.md](docs/CHAT.en.md).
 
 ![The monitor in chat mode: steps, the chunk map and the translation review findings](docs/img/monitor-chat.en.png)
 
@@ -330,17 +332,18 @@ Cloud keys can be passed in the environment variables `GOOGLE_API_KEY` and
 ### Translation in a chat
 
 The chat commands take the project name, that is the book's file name without
-the extension. Each has `run`, which sends the requests through agy, and
-`build`/`apply` for working by hand: the requests are written into the
+the extension. Each has `run`, which sends the requests through agy, or with
+`--via api` to the large model's provider, and `build`/`apply` for working by
+hand: the requests are written into the
 project's files, the answers are saved beside them and checked on `apply`.
 
 ```bash
 node src_v4/tools/prep.js init  txt/My_Book.txt --lang German --suffix de   # the project, no model called
 node src_v4/tools/prep.js build My_Book [--reference txt/Book1_de.txt]     # preparation requests
-node src_v4/tools/prep.js run   My_Book                                    # through agy
+node src_v4/tools/prep.js run   My_Book [--via api]                        # through agy or by API
 node src_v4/tools/prep.js apply My_Book                                    # glossary and passport into the project
 
-node src_v4/tools/batch.js run    My_Book [--size 10] [--turns N]   # batches through agy
+node src_v4/tools/batch.js run    My_Book [--turns N] [--via api]   # batches through agy or by API
 node src_v4/tools/batch.js run    My_Book --fix                     # fixes from the findings
 node src_v4/tools/batch.js next   My_Book                           # the next batch, by hand
 node src_v4/tools/batch.js import My_Book                           # take in the answer
@@ -400,7 +403,7 @@ src_v4/                 the pipeline
   core/                 models, project state, chunking, the glossary and links
                         between forms, the passport and narrators, direct speech,
                         reviews, the correction queue, history, book assembly,
-                        token accounting, chat translation turns, the agy chat
+                        token accounting, chat translation turns, the chat by agy and API
   tools/                translation in a chat (prep, batch, reference, prune),
                         utility commands and checks
 src_gui/                the web interface over the same pipeline

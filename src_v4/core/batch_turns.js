@@ -61,9 +61,11 @@ const answeredInChat =session => session.turns.filter(t => t.importedAt && t.epo
 
 /**
  * The reasoning a turn leaves in the chat: measured for this chat once the
- * console's count was reported, the configured figure until then.
+ * console's count was reported, the configured figure until then. By API none
+ * is sent back, whoever measured the chat before.
  */
 export function thinkingPerTurn(session, settings) {
+    if (settings.noReasoning) return 0;
     return session.chatReport?.epoch === session.epoch ? session.chatReport.thinkingPerTurn : (settings.thinkingPerTurn ?? 0);
 }
 
@@ -87,6 +89,16 @@ export function reportChat(session, chatTokens) {
 /** How big the chat is now: turns and answers as counted here, plus their reasoning. */
 export function chatEstimate(session, settings) {
     return session.epochTokens + answeredInChat(session) * thinkingPerTurn(session, settings);
+}
+
+const sourceOf = (chunk) => chunk.tokens || countTokens(chunk.original);
+
+/** As many of `ids`, in order, as one answer can hold (settings.maxSourceTokens); at least one. */
+function fitAnswer(ids, chunks, settings) {
+    if (!settings.maxSourceTokens) return ids;
+    let total = 0;
+    const end = ids.findIndex((id, i) => (total += sourceOf(chunks[id - 1])) > settings.maxSourceTokens && i > 0);
+    return end === -1 ? ids : ids.slice(0, end);
 }
 
 function renderReason(reason, words) {
@@ -119,14 +131,16 @@ function renderReason(reason, words) {
  */
 export function buildTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, from, newChat = false, answerFile, decisions }) {
     const words = prompts.batch;
-    const redo = session.redo.filter(r => chunks[r.id - 1] && !chunks[r.id - 1].translation).slice(0, settings.size);
+    let redo = session.redo.filter(r => chunks[r.id - 1] && !chunks[r.id - 1].translation).slice(0, settings.size);
     const cursor = from ? from - 1 : session.cursor;
-    const fresh = [];
+    let fresh = [];
     for (let id = cursor + 1; id <= chunks.length && redo.length + fresh.length < settings.size; id++) {
         if (!chunks[id - 1].translation) fresh.push(id);
     }
-    const ids = [...redo.map(r => r.id), ...fresh];
+    const ids = fitAnswer([...redo.map(r => r.id), ...fresh], chunks, settings);
     if (!ids.length) return null;
+    redo = redo.filter(r => ids.includes(r.id));
+    fresh = fresh.filter(id => ids.includes(id));
 
     const links = resolveLinks(glossary);
     const contradicted = contradictedNames(glossary, links.prime);
@@ -233,7 +247,7 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
     const lastFix = session.turns.findLast(t => t.kind === 'fix' && t.result);
     // A chunk edited by hand since is sent again as it now is, with no reproach.
     const again = (lastFix?.result.refused || []).filter(r => waiting.includes(r.id) && r.reason.code !== 'edited');
-    const ids = [...again.map(r => r.id), ...waiting.filter(id => !again.some(r => r.id === id))].slice(0, settings.size);
+    const ids = fitAnswer([...again.map(r => r.id), ...waiting.filter(id => !again.some(r => r.id === id))].slice(0, settings.size), chunks, settings);
     const redo = again.filter(r => ids.includes(r.id));
 
     const links = resolveLinks(glossary);
