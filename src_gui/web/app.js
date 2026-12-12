@@ -2293,8 +2293,9 @@ function createChatRoute(prefix, ctx) {
             await api(`/api/projects/${P}/chat/run`, { method: 'POST', body: { tool: cmd.tool, command: cmd.command, options: cleanOptions(cmd.options) } });
             ctx.appendSeparator(t('mon.logRunSeparator', { stage: t(`chat.cmd.${cmd.tool}.${cmd.command}`) }));
             toast(t('mon.stageStarted', { stage: t(`chat.cmd.${cmd.tool}.${cmd.command}`) }), 'ok');
-            // The monitor hears the job end through its event stream; a page
-            // without one is told the job started and watches it itself.
+            // The page is told the job started and watches for its end: the
+            // monitor through its event stream and asking besides, the glossary
+            // editor by asking.
             ctx.onJobStarted?.();
             return true;
         } catch (e) {
@@ -2311,6 +2312,7 @@ function createChatRoute(prefix, ctx) {
         try {
             await api(`/api/projects/${P}/chat/init`, { method: 'POST', body });
             ctx.appendSeparator(t('mon.logRunSeparator', { stage: t('chat.cmd.prep.init') }));
+            ctx.onJobStarted?.();
         } catch (e) {
             toast(e.message, 'error');
         }
@@ -2863,6 +2865,7 @@ async function renderMonitor(prefix) {
         appendSeparator: (text) => appendSeparator(text),
         langInput, suffixInput,
         onChange: () => applyRecommendation(),
+        onJobStarted: () => watchJob(),
     });
     const isChat = () => chatRoute.mode() === 'chat';
 
@@ -3626,18 +3629,58 @@ async function renderMonitor(prefix) {
         setRunning(job.running);
     } catch { setRunning(false); }
 
+    /**
+     * A run has ended, however that was heard; once a run. Without its exit
+     * code nothing carries on after it: what it did is only shown.
+     */
+    function jobEnded(code) {
+        if (!running) return;
+        setRunning(false);
+        if (code !== null) appendLog(t('mon.processFinished', { code }));
+        refreshGrid();
+        if (isChat()) chatRoute.onJobEnd(code);
+    }
+
+    // The end of a run comes as one event in the stream, and an event sent
+    // while the stream is down is lost: a tab put to sleep in the background,
+    // a dropped tunnel, a restarted server. The page then waited for ever,
+    // until F5. So the server is also asked, now and then, while a run started
+    // here is going, and whenever the tab is looked at again.
+    async function checkJob() {
+        let job;
+        try { job = await api(`/api/projects/${encodeURIComponent(prefix)}/job`); } catch { return; }
+        if (!job.running) jobEnded(job.exitCode ?? null);
+    }
+    let jobPoll = null;
+    function watchJob() {
+        setRunning(true);
+        clearInterval(jobPoll);
+        jobPoll = setInterval(() => {
+            if (!running) { clearInterval(jobPoll); jobPoll = null; return; }
+            checkJob();
+        }, 4000);
+    }
+    const onVisible = async () => {
+        if (document.visibilityState !== 'visible') return;
+        if (running) { checkJob(); return; }
+        // Something may have changed behind the page's back: a command run
+        // from a terminal writes the chat's files with no event about them.
+        refreshGrid();
+        await chatRoute.load();
+        chatRoute.draw();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     // Live events
     const es = new EventSource(`/api/projects/${encodeURIComponent(prefix)}/events`);
     es.addEventListener('log', (e) => appendLog(JSON.parse(e.data)));
     es.addEventListener('state', () => refreshGrid());
     es.addEventListener('job', (e) => {
         const j = JSON.parse(e.data);
-        setRunning(!!j.running);
-        if (j.running === false && j.exitCode !== undefined) {
-            appendLog(t('mon.processFinished', { code: j.exitCode }));
-            refreshGrid();
-            if (isChat()) chatRoute.onJobEnd(j.exitCode);
-        }
+        if (j.running) { setRunning(true); return; }
+        // No exit code: the stream has just connected again and says only that
+        // nothing runs. A run thought to be going ended while it was down.
+        jobEnded(j.exitCode ?? null);
     });
 
     startBtn.addEventListener('click', async () => {
@@ -3681,6 +3724,7 @@ async function renderMonitor(prefix) {
             }
             appendSeparator(t('mon.logRunSeparator', { stage: stageLabel(stage) }));
             toast(t('mon.stageStarted', { stage: stageLabel(stage) }), 'ok');
+            watchJob();
         } catch (e) {
             toast(e.message, 'error');
         }
@@ -3716,7 +3760,12 @@ async function renderMonitor(prefix) {
         }
     });
 
-    cleanup = () => { es.close(); window.removeEventListener('resize', fitLog); };
+    cleanup = () => {
+        es.close();
+        clearInterval(jobPoll);
+        window.removeEventListener('resize', fitLog);
+        document.removeEventListener('visibilitychange', onVisible);
+    };
 }
 
 // ============================================================
