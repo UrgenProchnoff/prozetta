@@ -22,6 +22,11 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-12**
 
+- `0e6a9a3` — The monitor no longer sticks until F5 when it missed the end of a
+  run — a background tab Chrome put to sleep, say, or a restarted server. While
+  a run goes it asks the server itself, and when the tab is looked at again it
+  reads the grid and the chat card anew, changes from a terminal included.
+
 - `a373c12` — A turn can go into the current chat even when the estimate says
   it is full: a "same chat" box on the batch and fix cards, `--same-chat` for
   `batch.js`. For when the console's own count shows room still. A chat that
