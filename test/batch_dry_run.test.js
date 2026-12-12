@@ -53,3 +53,27 @@ test('a dry run says what would go, and writes nothing', (t) => {
 
     assert.deepEqual(snapshot(), before);
 });
+
+test('a size given once is the book\'s for later turns', (t) => {
+    const root = tempWorkDir(t);
+    const dir = path.join(root, 'projects', 'Book');
+    fs.mkdirSync(dir, { recursive: true });
+    const text = 'A long enough sentence of the book. '.repeat(40);
+    const chunks = [1, 2, 3, 4, 5, 6].map(id => ({ original: `${id}. ${text}`, status: 'pending' }));
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ metadata: { targetLanguage: 'Russian' }, chunks }));
+    const batch = (...args) => execFileSync(process.execPath, [TOOL, ...args], { cwd: root, encoding: 'utf-8' });
+    const session = () => JSON.parse(fs.readFileSync(path.join(dir, 'batch.json'), 'utf-8'));
+
+    batch('next', 'Book', '--size', '2');
+    assert.deepEqual(session().sizes, { next: 2 });
+    assert.deepEqual(session().turns.at(-1).chunks, [1, 2]);
+
+    // Built again without a size, the turn keeps the one given.
+    batch('next', 'Book', '--force');
+    assert.deepEqual(session().turns.at(-1).chunks, [1, 2]);
+    assert.deepEqual(session().sizes, { next: 2 });
+
+    batch('next', 'Book', '--force', '--size', '3');
+    assert.deepEqual(session().turns.at(-1).chunks, [1, 2, 3]);
+    assert.deepEqual(session().sizes, { next: 3 });
+});

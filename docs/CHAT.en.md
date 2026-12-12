@@ -386,8 +386,10 @@ node src_v4/main.js --stage=export --file=txt/Book.txt
 every `run`, `--via` chooses who sends: `cli` is agy, the default, `api` the
 large model's provider. `--provider google|local|groq|openai` names another
 provider for the API; `groq` is "Another service", `openai` the large model's own
-address. The tab chosen in the interface does not affect the commands. What the
-interface does not have:
+address. The tab chosen in the interface does not affect the commands. The book
+remembers `--size`, separately for translation and for fixes, and later turns
+take it until another is given; in the interface the field shows what was
+remembered. What the interface does not have:
 
 - `prep.js apply --only glossary|passport|pov` applies only the glossary, only
   the passport, or only the point-of-view map;

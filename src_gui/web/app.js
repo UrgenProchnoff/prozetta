@@ -2477,7 +2477,8 @@ function createChatRoute(prefix, ctx) {
         const full = b?.epoch && !b.chat.closed && (size.estimate || 0) >= size.limit * 0.9;
         const queued = queuedCount(s);
 
-        const opts = `<label>${esc(t('chat.size'))} <input id="ch-size" data-keep type="number" min="1" value="${chat.defaults.size}" style="width:56px"></label>
+        // The book remembers the size last sent, one for translation, one for fixes.
+        const opts = `<label>${esc(t('chat.size'))} <input id="ch-size" data-keep type="number" min="1" value="${b?.sizes?.[kind] || chat.defaults.size}" style="width:56px"></label>
             ${kind === 'next' && !byHand ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:110px"></label>` : ''}
             <label title="${esc(t('chat.newChatTitle'))}"><input id="ch-newchat" data-keep type="checkbox"> ${esc(t('chat.newChat'))}</label>
             ${byHand ? '' : `<label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`}`;
@@ -2542,6 +2543,7 @@ function createChatRoute(prefix, ctx) {
                     + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</div>` : ''}`;
     }
 
+    let drawnStage = null;     // the step whose card was drawn last
     function draw() {
         // The glossary shows the reference check and the pruning cards in
         // either mode: they work on the glossary, not on how it is translated.
@@ -2549,9 +2551,12 @@ function createChatRoute(prefix, ctx) {
         // No step chosen: the monitor is pointing at the review's findings.
         if (!ctx.selected()) { el.innerHTML = ''; return; }
         // The card is redrawn when a job ends; what was typed into it stays.
-        const keep = {};
-        el.querySelectorAll('[data-keep]').forEach(i => { keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+        // Another step's card starts afresh: translation and fixes share inputs
+        // but not their values.
         const stage = ctx.selected();
+        const keep = {};
+        if (stage === drawnStage) el.querySelectorAll('[data-keep]').forEach(i => { keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+        drawnStage = stage;
         const body = {
             'c.project': projectHtml,
             'c.prep': () => exchangeHtml('c.prep'),

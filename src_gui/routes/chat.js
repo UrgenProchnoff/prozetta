@@ -201,6 +201,8 @@ function batchStatus(prefix, chunks) {
         summaries,
         summaryPrompt: files.includes(`summary_prompt_${session.epoch}.txt`) ? `summary_prompt_${session.epoch}.txt` : null,
         redo: compressRange((session.redo || []).map(r => r.id)),
+        // Chunks a turn as last given, { next, fix }: the card starts from them.
+        sizes: session.sizes || {},
         turns: turns.slice(-30),
         turnCount: turns.length,
         translated: chunks.filter(c => c.translation).length,

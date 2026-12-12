@@ -53,6 +53,10 @@
  *
  *   node src_v4/tools/batch.js status <project> [--chat-tokens N]
  *
+ * --size N, chunks a turn: kept in the session, separately for turns of
+ * translation and of fixes, and used from then on until another is given.
+ * Until one is, config.batch.size.
+ *
  * --chat-tokens N, on import or status: the chat's size as the console shows
  * it. A thinking model's reasoning stays in the chat unseen here; the figure
  * measures it, so a new chat opens before the old one overflows.
@@ -206,7 +210,8 @@ function chatHistory(epoch) {
  * written. Null when there is nothing to send.
  */
 function composeTurn(kind, { size, from, newChat = false, toFile = false } = {}) {
-    if (size) settings.size = Number(size);
+    // A size once given is the book's from then on, for that kind of turn.
+    settings.size = Number(size) || session.sizes?.[kind] || settings.size;
     const promptLang = config.translation.promptLang;
     const glossary = fs.existsSync(paths.glossary) ? JSON.parse(fs.readFileSync(paths.glossary, 'utf-8')) : [];
     const passport = loadPassport(paths.passport);
@@ -239,8 +244,8 @@ function buildNextTurn(kind, { summaryNote = true, ...opts } = {}) {
     fs.mkdirSync(paths.batchDir, { recursive: true });
     const file = path.join(paths.batchDir, `turn_${pad(turn.n)}.txt`);
     fs.writeFileSync(file, text);
-    writeSession(built.session);
-    session = built.session;
+    session = opts.size ? { ...built.session, sizes: { ...built.session.sizes, [kind]: Number(opts.size) } } : built.session;
+    writeSession(session);
 
     console.log(`Turn ${turn.n}${turn.kind === 'fix' ? ' (fixes)' : ''}: chunks ${compressRange(turn.chunks)}${turn.redo.length ? ` (again: ${compressRange(turn.redo)})` : ''}, ~${turn.tokens} tokens.`);
     if (turn.kind === 'fix') {
