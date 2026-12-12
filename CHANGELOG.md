@@ -20,6 +20,20 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-12**
+
+- `59ef066` — A chat can be carried three ways, chosen by tabs on the chat card:
+  by hand through a web console, through the agy agent, or by API through the
+  large model's provider. By API every turn resends the whole chat, so any chat
+  can be continued, and calls longer than five minutes are no longer cut off.
+  Each provider has its own chat limit, set on the card. The card says how many
+  tokens the next turn will send; in fixes by API, "new chat" also ticks "no
+  summary", since a summary resends the whole old chat. The fixes step speaks of
+  fixes: chunks to fix, its own last turn, "Send fixes", and a turn of a chat
+  agy or an API held is not offered for pasting into a web console. A local
+  model's name may hold spaces. agy is asked for its quota far less often, which
+  makes its requests to sign in again rarer on a flaky connection to Google.
+
 **2026-12-05**
 
 - `23056be` — The README describes both ways to translate: translating in a chat
