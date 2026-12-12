@@ -22,6 +22,15 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-12**
 
+- `4cc4150` — Preparing a book in a chat asks where the point of view changes.
+  When the passport says several narrators tell the book in the first or second
+  person, a fourth request goes to the same chat, where the book already is;
+  sent through agy or by API it is asked by itself, by hand it appears in the
+  card once the passport answer is saved. "Apply" puts the map into the passport
+  and cuts the chunks anew on its boundaries. Without such a map the translator
+  is told to avoid gendered forms around "I", and the monitor now says so before
+  translation, with a "To the passport" button.
+
 - `59ef066` — A chat can be carried three ways, chosen by tabs on the chat card:
   by hand through a web console, through the agy agent, or by API through the
   large model's provider. By API every turn resends the whole chat, so any chat
