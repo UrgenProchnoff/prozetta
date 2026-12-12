@@ -22,6 +22,11 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-12**
 
+- `252eeb1` — A chat remembers how many chunks go into a turn, for translation
+  and for fixes apart. The monitor's field no longer falls back to 10 when the
+  page is reloaded, and `batch.js` takes the last `--size` it was given until
+  another is.
+
 - `4cc4150` — Preparing a book in a chat asks where the point of view changes.
   When the passport says several narrators tell the book in the first or second
   person, a fourth request goes to the same chat, where the book already is;
