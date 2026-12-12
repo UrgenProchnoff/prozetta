@@ -369,10 +369,10 @@ node src_v4/tools/glossary_prune.js build Book [--target 800]
 node src_v4/tools/glossary_prune.js run   Book
 node src_v4/tools/glossary_prune.js apply Book [--replace]
 
-node src_v4/tools/batch.js run    Book [--size 10] [--turns N] [--new-chat] [--no-summary] [--via cli|api] [--model NAME]
+node src_v4/tools/batch.js run    Book [--size 10] [--turns N] [--new-chat|--same-chat] [--no-summary] [--via cli|api] [--model NAME]
 node src_v4/tools/batch.js run    Book --fix
 node src_v4/tools/batch.js run    Book --via api --dry-run   # how much would go; sends nothing
-node src_v4/tools/batch.js next   Book [--size 10] [--from N] [--new-chat] [--file] [--force]
+node src_v4/tools/batch.js next   Book [--size 10] [--from N] [--new-chat|--same-chat] [--file] [--force]
 node src_v4/tools/batch.js fix    Book
 node src_v4/tools/batch.js import Book [--chat-tokens N]
 node src_v4/tools/batch.js summary Book
@@ -389,7 +389,10 @@ provider for the API; `groq` is "Another service", `openai` the large model's ow
 address. The tab chosen in the interface does not affect the commands. The book
 remembers `--size`, separately for translation and for fixes, and later turns
 take it until another is given; in the interface the field shows what was
-remembered. What the interface does not have:
+remembered. `--same-chat` ("same chat" in the interface) sends the next turn
+into the current chat even when the estimate says it is full, for when the
+console's own count shows room still. A chat that has written its summary
+cannot be gone on with this way. What the interface does not have:
 
 - `prep.js apply --only glossary|passport|pov` applies only the glossary, only
   the passport, or only the point-of-view map;

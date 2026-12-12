@@ -124,12 +124,13 @@ function renderReason(reason, words) {
  * @param {{size: number, epochTokens: number, seedTokens: number}} p.settings
  * @param {number} [p.from]      start new work at this chunk (1-based)
  * @param {boolean} [p.newChat]  open a new chat whatever the estimate
+ * @param {boolean} [p.sameChat] go on in the current chat whatever the estimate
  * @param {(n: number) => string} [p.answerFile]  ask for the answer as this file
  * @param {string} [p.decisions]  the summary of decisions the last chat wrote,
  *   for the head of a new one
  * @returns {{turn: object, text: string, session: object}|null}
  */
-export function buildTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, from, newChat = false, answerFile, decisions }) {
+export function buildTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, from, newChat = false, sameChat = false, answerFile, decisions }) {
     const words = prompts.batch;
     let redo = session.redo.filter(r => chunks[r.id - 1] && !chunks[r.id - 1].translation).slice(0, settings.size);
     const cursor = from ? from - 1 : session.cursor;
@@ -157,7 +158,7 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
         + (fileName ? '\n' + words.toFile(fileName) : '');
 
     const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
-    const opensChat = opensNewChat({ session, settings, newChat, text: body + ask, sourceTokens });
+    const opensChat = opensNewChat({ session, settings, newChat, sameChat, text: body + ask, sourceTokens });
     const head = opensChat
         ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: Math.min(...ids) - 1 }) : '';
     return recordTurn({
@@ -222,9 +223,11 @@ function recordTurn({ session, chunks, ids, opensChat, text, turn: extra, cursor
     return { turn, text, session: next };
 }
 
-const opensNewChat = ({ session, settings, newChat, text, sourceTokens }) => newChat || session.epoch === 0
-    || chatEstimate(session, settings) + countTokens(text) + sourceTokens * ANSWER_PER_SOURCE_TOKEN
-        + thinkingPerTurn(session, settings) > settings.epochTokens;
+// A person who sees the console's own count may know better than the estimate
+// that the chat still has room: sameChat, then, and the overflow is theirs.
+const opensNewChat = ({ session, settings, newChat, sameChat, text, sourceTokens }) => newChat || session.epoch === 0
+    || (!sameChat && chatEstimate(session, settings) + countTokens(text) + sourceTokens * ANSWER_PER_SOURCE_TOKEN
+        + thinkingPerTurn(session, settings) > settings.epochTokens);
 
 const queued = chunk => (chunk?.advice || []).filter(a => String(a?.advice || '').trim());
 
@@ -240,7 +243,7 @@ const queued = chunk => (chunk?.advice || []).filter(a => String(a?.advice || ''
  *
  * Returns null when no chunk has advice queued.
  */
-export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, newChat = false, answerFile, decisions }) {
+export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, newChat = false, sameChat = false, answerFile, decisions }) {
     const words = prompts.batch;
     const waiting = chunks.map((_, i) => i + 1).filter(id => chunks[id - 1].translation && queued(chunks[id - 1]).length);
     if (!waiting.length) return null;
@@ -275,7 +278,7 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
         + (fileName ? '\n' + words.toFile(fileName) : '');
 
     const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
-    const opensChat = opensNewChat({ session, settings, newChat, text: body + ask, sourceTokens });
+    const opensChat = opensNewChat({ session, settings, newChat, sameChat, text: body + ask, sourceTokens });
     const head = opensChat
         ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: Math.max(...ids), skip: new Set(ids) }) : '';
     return recordTurn({

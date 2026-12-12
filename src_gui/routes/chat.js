@@ -60,9 +60,9 @@ const TOOLS = {
     batch: {
         script: 'src_v4/tools/batch.js',
         commands: {
-            run: { turns: 'int', size: 'int', fix: 'flag', 'new-chat': 'flag', 'no-summary': 'flag', via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word', force: 'flag' },
-            next: { size: 'int', from: 'int', 'new-chat': 'flag', force: 'flag' },
-            fix: { size: 'int', 'new-chat': 'flag', force: 'flag' },
+            run: { turns: 'int', size: 'int', fix: 'flag', 'new-chat': 'flag', 'same-chat': 'flag', 'no-summary': 'flag', via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word', force: 'flag' },
+            next: { size: 'int', from: 'int', 'new-chat': 'flag', 'same-chat': 'flag', force: 'flag' },
+            fix: { size: 'int', 'new-chat': 'flag', 'same-chat': 'flag', force: 'flag' },
             import: { 'chat-tokens': 'int' },
             summary: {},
         },

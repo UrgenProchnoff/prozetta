@@ -348,10 +348,10 @@ node src_v4/tools/glossary_prune.js build Book [--target 800]
 node src_v4/tools/glossary_prune.js run   Book
 node src_v4/tools/glossary_prune.js apply Book [--replace]
 
-node src_v4/tools/batch.js run    Book [--size 10] [--turns N] [--new-chat] [--no-summary] [--via cli|api] [--model ИМЯ]
+node src_v4/tools/batch.js run    Book [--size 10] [--turns N] [--new-chat|--same-chat] [--no-summary] [--via cli|api] [--model ИМЯ]
 node src_v4/tools/batch.js run    Book --fix
 node src_v4/tools/batch.js run    Book --via api --dry-run   # сколько ушло бы; ничего не отправляет
-node src_v4/tools/batch.js next   Book [--size 10] [--from N] [--new-chat] [--file] [--force]
+node src_v4/tools/batch.js next   Book [--size 10] [--from N] [--new-chat|--same-chat] [--file] [--force]
 node src_v4/tools/batch.js fix    Book
 node src_v4/tools/batch.js import Book [--chat-tokens N]
 node src_v4/tools/batch.js summary Book
@@ -367,7 +367,10 @@ node src_v4/main.js --stage=export --file=txt/Book.txt
 поставщика для API; `groq` — это «Другой сервис», `openai` — свой адрес большой
 модели. Вкладка, выбранная в интерфейсе, на команды не влияет. `--size` книга
 запоминает — отдельно для перевода и для исправлений — и следующие ходы берут
-его, пока не дан другой; в интерфейсе поле подставляет запомненное. Чего нет в
+его, пока не дан другой; в интерфейсе поле подставляет запомненное. `--same-chat`
+(в интерфейсе — «в тот же чат») ведёт следующий ход в нынешний чат, даже если
+по оценке он полон: на случай, когда счётчик консоли показывает, что место ещё
+есть. Чат, написавший сводку, так не продолжить. Чего нет в
 интерфейсе:
 
 - `prep.js apply --only glossary|passport|pov` — применить только глоссарий,

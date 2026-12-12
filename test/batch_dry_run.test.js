@@ -77,3 +77,31 @@ test('a size given once is the book\'s for later turns', (t) => {
     assert.deepEqual(session().turns.at(-1).chunks, [1, 2, 3]);
     assert.deepEqual(session().sizes, { next: 3 });
 });
+
+test('--same-chat goes on in a chat the estimate calls full, but not in a closed one', (t) => {
+    const root = tempWorkDir(t);
+    const dir = path.join(root, 'projects', 'Book');
+    fs.mkdirSync(path.join(dir, 'batch'), { recursive: true });
+    const text = 'A long enough sentence of the book. '.repeat(40);
+    const chunks = [1, 2, 3, 4].map(id => ({ original: `${id}. ${text}`, status: 'pending', ...(id === 1 ? { translation: text, status: 'success' } : {}) }));
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ metadata: { targetLanguage: 'Russian' }, chunks }));
+    // Within a few hundred tokens of the 850k a chat may grow to.
+    fs.writeFileSync(path.join(dir, 'batch.json'), JSON.stringify({
+        version: 1, epoch: 1, epochTokens: 849800, cursor: 1, redo: [],
+        turns: [{ n: 1, epoch: 1, newChat: true, chunks: [1], importedAt: '2026-12-01T00:00:00Z', result: { accepted: [1], refused: [] } }],
+    }));
+    const batch = (...args) => execFileSync(process.execPath, [TOOL, ...args], { cwd: root, encoding: 'utf-8', stdio: 'pipe' });
+    const last = () => JSON.parse(fs.readFileSync(path.join(dir, 'batch.json'), 'utf-8')).turns.at(-1);
+
+    batch('next', 'Book');
+    assert.equal(last().newChat, true);
+    assert.equal(last().epoch, 2);
+
+    batch('next', 'Book', '--force', '--same-chat');
+    assert.equal(last().newChat, false);
+    assert.equal(last().epoch, 1);
+
+    assert.throws(() => batch('next', 'Book', '--force', '--same-chat', '--new-chat'), /opposite/);
+    fs.writeFileSync(path.join(dir, 'batch', 'summary_1.txt'), 'Decisions.');
+    assert.throws(() => batch('next', 'Book', '--force', '--same-chat'), /closed/);
+});

@@ -2147,7 +2147,7 @@ function createChatRoute(prefix, ctx) {
             reference: q('ch-reference')?.value || undefined, refFile: q('ch-reffile')?.value || undefined,
             replace: box('ch-replace'), minChunks: num('ch-minchunks'),
             parts: num('ch-parts'), book: box('ch-book'), separate: box('ch-separate'), target: num('ch-target'),
-            size: num('ch-size'), turns: num('ch-turns'), newChat: box('ch-newchat'), noSummary: box('ch-nosummary'),
+            size: num('ch-size'), turns: num('ch-turns'), newChat: box('ch-newchat'), sameChat: box('ch-samechat'), noSummary: box('ch-nosummary'),
             chatTokens: num('ch-chattokens'),
         };
     }
@@ -2219,7 +2219,7 @@ function createChatRoute(prefix, ctx) {
             tool: 'batch', command: 'run',
             options: {
                 fix: stage === 'c.fix', size: v.size, turns: stage === 'c.fix' ? undefined : v.turns,
-                'new-chat': v.newChat, 'no-summary': v.noSummary, force: !!pending, ...delivery.options(),
+                'new-chat': v.newChat, 'same-chat': v.sameChat, 'no-summary': v.noSummary, force: !!pending, ...delivery.options(),
             },
         };
     }
@@ -2234,7 +2234,7 @@ function createChatRoute(prefix, ctx) {
     function handTurn(kind, v) {
         const held = v.newChat ? null : heldElsewhere();
         return {
-            tool: 'batch', command: kind, options: { size: v.size, 'new-chat': v.newChat || !!held },
+            tool: 'batch', command: kind, options: { size: v.size, 'new-chat': v.newChat || !!held, 'same-chat': v.sameChat && !held },
             confirm: held ? t('chat.confirmNoConsole', { n: held.epoch, via: t('chat.held.' + held.chat.via) }) : null,
         };
     }
@@ -2271,7 +2271,8 @@ function createChatRoute(prefix, ctx) {
             const stuck = !b?.epoch || b.chat.closed ? null
                 : delivery.via() === 'cli' ? (b.chat.via !== 'cli' && (b.chat.via === 'api' ? 'chat.confirmApiChat' : 'chat.confirmHandChat'))
                     : b.chat.api.estimate > delivery.limit() && 'chat.confirmBigChat';
-            if (stuck && !(v.newChat && v.noSummary)) {
+            // Going on in a chat larger than the provider's limit is the person's call.
+            if (stuck && !(v.newChat && v.noSummary) && !(v.sameChat && stuck === 'chat.confirmBigChat')) {
                 return {
                     ...batchRun(stage, { ...v, newChat: true, noSummary: true }, pending),
                     confirm: t(stuck, { n: b.epoch, k: fmtNum(b.chat.api.estimate || 0), limit: fmtNum(delivery.limit()) }),
@@ -2476,11 +2477,16 @@ function createChatRoute(prefix, ctx) {
             : t('chat.noChatYet');
         const full = b?.epoch && !b.chat.closed && (size.estimate || 0) >= size.limit * 0.9;
         const queued = queuedCount(s);
+        // Only a chat this way of sending can go on with: by hand one a console
+        // has, through agy one agy holds; by API any.
+        const canGoOn = b?.epoch && !b.chat.closed
+            && (byHand ? !heldElsewhere() : delivery.via() !== 'cli' || b.chat.via === 'cli');
 
         // The book remembers the size last sent, one for translation, one for fixes.
         const opts = `<label>${esc(t('chat.size'))} <input id="ch-size" data-keep type="number" min="1" value="${b?.sizes?.[kind] || chat.defaults.size}" style="width:56px"></label>
             ${kind === 'next' && !byHand ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:110px"></label>` : ''}
             <label title="${esc(t('chat.newChatTitle'))}"><input id="ch-newchat" data-keep type="checkbox"> ${esc(t('chat.newChat'))}</label>
+            ${canGoOn ? `<label title="${esc(t('chat.sameChatTitle'))}"><input id="ch-samechat" data-keep type="checkbox"> ${esc(t('chat.sameChat'))}</label>` : ''}
             ${byHand ? '' : `<label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`}`;
 
         const refused = lastDone?.refused?.length ? ': ' + lastDone.refused.map(r => `${r.id} (${r.code})`).join(', ') : '';
@@ -2590,7 +2596,10 @@ function createChatRoute(prefix, ctx) {
         delivery.showCost(options, [b?.turnCount, b?.turns.at(-1)?.importedAt, b?.chat.closed, b?.translated, queuedCount(s)].join());
     }
     el.addEventListener('change', (e) => {
-        if (!['ch-size', 'ch-newchat', 'ch-nosummary'].includes(e.target.id)) return;
+        if (!['ch-size', 'ch-newchat', 'ch-samechat', 'ch-nosummary'].includes(e.target.id)) return;
+        // A new chat and the same one: ticking one unticks the other.
+        const other = { 'ch-newchat': '#ch-samechat', 'ch-samechat': '#ch-newchat' }[e.target.id];
+        if (other && e.target.checked && el.querySelector(other)) el.querySelector(other).checked = false;
         // A fix carries its text, translation and advice with it, and by API a
         // summary costs the whole old chat once more: off unless asked for.
         if (e.target.id === 'ch-newchat' && ctx.selected() === 'c.fix' && delivery.via() === 'api') {

@@ -1,13 +1,13 @@
 /**
  * Translate a book in batches by hand, one chat carrying the book.
  *
- *   node src_v4/tools/batch.js next   <project> [--size N] [--from N] [--new-chat] [--file] [--force]
+ *   node src_v4/tools/batch.js next   <project> [--size N] [--from N] [--new-chat|--same-chat] [--file] [--force]
  *       Build the next turn into projects/<project>/batch/turn_NNN.txt. Paste it
  *       into the chat — a new one when the tool says so. With --file (or
  *       config.batch.answerToFile) the model is asked to write its answer to
  *       <project>_answer_NNN.txt with code execution instead of into the chat.
  *
- *   node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat] [--file] [--force]
+ *   node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat|--same-chat] [--file] [--force]
  *       Build a turn of fixes: the chunks with advice queued on them — findings
  *       of the whole-book review accepted on its page, advice written by hand —
  *       each with its translation as it is now, to be given back corrected.
@@ -28,7 +28,7 @@
  *       the next turn opens a new chat with the summary at its head, and every
  *       later new chat takes the latest summary there is.
  *
- *   node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat]
+ *   node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat|--same-chat]
  *                                     [--no-summary] [--via cli|api] [--provider NAME]
  *                                     [--model NAME] [--effort LEVEL] [--force] [--dry-run]
  *       The same turns, sent instead of pasted: build, send, save the answer as
@@ -52,6 +52,10 @@
  *       answer can hold.
  *
  *   node src_v4/tools/batch.js status <project> [--chat-tokens N]
+ *
+ * --same-chat: the next turn goes on in the current chat even where the estimate
+ * says it is full — for when the console's own count shows room still. Not
+ * for a chat that has written its summary; with run, for its first turn only.
  *
  * --size N, chunks a turn: kept in the session, separately for turns of
  * translation and of fixes, and used from then on until another is given.
@@ -103,11 +107,11 @@ function die(message) {
 }
 
 if (!['next', 'fix', 'import', 'summary', 'status', 'run'].includes(command) || !prefix) {
-    die('Usage: node src_v4/tools/batch.js next   <project> [--size N] [--from N] [--new-chat] [--file] [--force]\n' +
-        '       node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat] [--file] [--force]\n' +
+    die('Usage: node src_v4/tools/batch.js next   <project> [--size N] [--from N] [--new-chat|--same-chat] [--file] [--force]\n' +
+        '       node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat|--same-chat] [--file] [--force]\n' +
         '       node src_v4/tools/batch.js import <project> [answer files...] [--turn N] [--chat-tokens N]\n' +
         '       node src_v4/tools/batch.js summary <project>\n' +
-        '       node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat] [--no-summary]\n' +
+        '       node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat|--same-chat] [--no-summary]\n' +
         '                                         [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL] [--force] [--dry-run]\n' +
         '       node src_v4/tools/batch.js status <project> [--chat-tokens N]');
 }
@@ -209,7 +213,7 @@ function chatHistory(epoch) {
  * The next turn of `kind` ('next' or 'fix') as it would be sent, with nothing
  * written. Null when there is nothing to send.
  */
-function composeTurn(kind, { size, from, newChat = false, toFile = false } = {}) {
+function composeTurn(kind, { size, from, newChat = false, sameChat = false, toFile = false } = {}) {
     // A size once given is the book's from then on, for that kind of turn.
     settings.size = Number(size) || session.sizes?.[kind] || settings.size;
     const promptLang = config.translation.promptLang;
@@ -220,13 +224,18 @@ function composeTurn(kind, { size, from, newChat = false, toFile = false } = {})
     // A chat that has written its summary is done with: the next turn opens a
     // new chat. Every new chat takes the latest summary there is.
     const closed = Boolean(readSummary(session.epoch));
+    if (sameChat) {
+        if (newChat) die('--same-chat and --new-chat ask for opposite things: pass one.');
+        if (!session.epoch) die('No chat yet to go on in: the first turn opens one.');
+        if (closed) die(`Chat ${session.epoch} has written its summary: it is closed. Remove ${summaryFile(session.epoch)} to go on in it.`);
+    }
     const summary = latestSummary(session.epoch);
     const input = {
         chunks, glossary, passport, promptLang,
         prompts: getPrompts(promptLang),
         targetLang: state.data.metadata?.targetLanguage || config.translation.targetLanguage,
         session, settings,
-        newChat: newChat || closed,
+        newChat: newChat || closed, sameChat,
         answerFile: toFile ? answerFileName : undefined,
         decisions: summary?.text,
     };
@@ -314,7 +323,7 @@ if (command === 'next' || command === 'fix') {
         session = dropUnansweredTurn(session);
     }
     const built = buildNextTurn(command, {
-        size: option('size'), from: option('from'), newChat: flag('new-chat'),
+        size: option('size'), from: option('from'), newChat: flag('new-chat'), sameChat: flag('same-chat'),
         toFile: flag('file') || Boolean(config.batch.answerToFile),
     });
     if (!built) {
@@ -365,7 +374,7 @@ const dryRun = flag('dry-run');
 if (command === 'run' && dryRun) {
     // A turn without its answer would be built again, so it does not count.
     session = dropUnansweredTurn(session);
-    const turn = composeTurn(flag('fix') ? 'fix' : 'next', { size: option('size'), newChat: flag('new-chat') })?.turn;
+    const turn = composeTurn(flag('fix') ? 'fix' : 'next', { size: option('size'), newChat: flag('new-chat'), sameChat: flag('same-chat') })?.turn;
     const leaving = session.epoch;
     // As the run below decides it.
     const asksSummary = turn?.newChat && leaving >= 1 && !flag('no-summary') && !readSummary(leaving)
@@ -387,6 +396,7 @@ if (command === 'run' && !dryRun) {
     const maxTurns = Number(option('turns')) || Infinity;
     const size = option('size');
     let newChat = flag('new-chat');
+    let sameChat = flag('same-chat');
     const noSummary = flag('no-summary');
     const conversations = () => session.conversations || {};
     const send = async (text, epoch, what) => {
@@ -413,8 +423,9 @@ if (command === 'run' && !dryRun) {
 
     for (let sent = 0; sent < maxTurns; sent++) {
         // Without a summary only when told so: otherwise the chat is asked for one below.
-        let built = buildNextTurn(kind, { size, newChat, summaryNote: noSummary });
+        let built = buildNextTurn(kind, { size, newChat, sameChat, summaryNote: noSummary });
         newChat = false;
+        sameChat = false;
         if (!built) {
             console.log(kind === 'fix' ? 'Nothing more to fix.' : 'Every chunk has a translation.');
             break;
