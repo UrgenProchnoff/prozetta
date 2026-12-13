@@ -65,6 +65,7 @@ const TOOLS = {
             fix: { size: 'int', 'new-chat': 'flag', 'same-chat': 'flag', force: 'flag' },
             import: { 'chat-tokens': 'int' },
             summary: {},
+            drop: {},
         },
     },
 };

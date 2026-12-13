@@ -355,6 +355,7 @@ node src_v4/tools/batch.js next   Book [--size 10] [--from N] [--new-chat|--same
 node src_v4/tools/batch.js fix    Book
 node src_v4/tools/batch.js import Book [--chat-tokens N]
 node src_v4/tools/batch.js summary Book
+node src_v4/tools/batch.js drop   Book   # отменить построенный ход
 node src_v4/tools/batch.js status Book
 
 node src_v4/tools/rechunk.js Book --tokens N

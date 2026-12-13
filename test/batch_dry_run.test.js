@@ -105,3 +105,33 @@ test('--same-chat goes on in a chat the estimate calls full, but not in a closed
     fs.writeFileSync(path.join(dir, 'batch', 'summary_1.txt'), 'Decisions.');
     assert.throws(() => batch('next', 'Book', '--force', '--same-chat'), /closed/);
 });
+
+test('drop takes a turn back to how it was before it was built, its answer set aside', (t) => {
+    const root = tempWorkDir(t);
+    const dir = path.join(root, 'projects', 'Book');
+    fs.mkdirSync(dir, { recursive: true });
+    const text = 'A long enough sentence of the book. '.repeat(40);
+    const chunks = [1, 2, 3, 4].map(id => ({ original: `${id}. ${text}`, status: 'pending' }));
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ metadata: { targetLanguage: 'Russian' }, chunks }));
+    const batch = (...args) => execFileSync(process.execPath, [TOOL, ...args], { cwd: root, encoding: 'utf-8', stdio: 'pipe' });
+    const session = () => JSON.parse(fs.readFileSync(path.join(dir, 'batch.json'), 'utf-8'));
+    const files = () => fs.readdirSync(path.join(dir, 'batch')).sort();
+
+    batch('next', 'Book', '--size', '2');
+    const before = session();
+    batch('next', 'Book', '--force', '--size', '2');
+    fs.writeFileSync(path.join(dir, 'batch', 'answer_001.txt'), 'A half-pasted answer.');
+    batch('drop', 'Book');
+    const after = session();
+    assert.equal(after.turns.length, 0);
+    assert.equal(after.epoch, 0);
+    assert.equal(after.cursor, 0);
+    assert.deepEqual(files(), ['dropped_answer_001.txt']);
+
+    // The turn built next in its place is not imported with the old answer.
+    batch('next', 'Book');
+    assert.deepEqual(session().turns.at(-1).chunks, before.turns.at(-1).chunks);
+    assert.throws(() => batch('import', 'Book'), /No answer for turn 1/);
+    batch('drop', 'Book');
+    assert.throws(() => batch('drop', 'Book'), /No turn to take back/);
+});

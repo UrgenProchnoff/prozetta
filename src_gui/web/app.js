@@ -2501,7 +2501,7 @@ function createChatRoute(prefix, ctx) {
             manual = `<div class="chat-prompt" data-kind="${pending.kind}">
                 <div>${esc(t(pending.kind === 'fix' ? 'chat.noConsoleFix' : 'chat.noConsoleTurn',
                     { turn: pending.n, chunks: pending.chunks, n: noConsole.epoch, via: t('chat.held.' + noConsole.chat.via) }))}</div>
-                <div class="chat-row"><button data-ch="rebuild-turn">${esc(t('chat.rebuildNewChat'))}</button></div>
+                <div class="chat-row"><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button><button data-ch="rebuild-turn">${esc(t('chat.rebuildNewChat'))}</button></div>
             </div>`;
         } else if (pending) {
             const turnLabel = t(pending.kind === 'fix' ? 'chat.fixTurnN' : 'chat.turnN', { n: pending.n, chunks: pending.chunks });
@@ -2516,12 +2516,13 @@ function createChatRoute(prefix, ctx) {
                 </div>
                 ${pending.answers.length
                     ? `<div class="chat-row"><span class="cfg-hint">${esc(t('chat.answerSaved', { files: pending.answers.join(', ') }))}</span>
-                        <span class="spacer"></span><button data-ch="import" class="primary">${esc(t('chat.import'))}</button></div>`
+                        <span class="spacer"></span><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button><button data-ch="import" class="primary">${esc(t('chat.import'))}</button></div>`
                     : `<textarea id="ch-answer-batch-${pending.n}" data-keep rows="5" placeholder="${esc(t('chat.pasteAnswer'))}"></textarea>
                         <div class="chat-row">
                             <label title="${esc(t('chat.chatTokensTitle'))}">${esc(t('chat.chatTokens'))}
                                 <input id="ch-chattokens" data-keep type="number" min="1" style="width:110px"></label>
                             <span class="spacer"></span>
+                            <button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button>
                             <button data-ch="rebuild-turn">${esc(t('chat.rebuildTurn'))}</button>
                             <button data-ch="save-import" class="primary">${esc(t('chat.saveImport'))}</button>
                         </div>`}
@@ -2547,8 +2548,8 @@ function createChatRoute(prefix, ctx) {
             ${delivery.via() === 'api' ? '<div class="cfg-hint" data-dv="cost" aria-live="polite"></div>' : ''}
             ${byHand || pending?.answers.length
                 ? `<div id="ch-manual">${byHand && !noConsole ? `<div class="cfg-hint">${esc(t('chat.manualHint.batch'))}</div>` : ''}${manual}</div>`
-                : pending ? `<div class="cfg-hint">${esc(t(pending.kind === 'fix' ? 'chat.pendingFixTurn' : 'chat.pendingTurn', { n: pending.n, chunks: pending.chunks })
-                    + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</div>` : ''}`;
+                : pending ? `<div class="chat-row"><span class="cfg-hint">${esc(t(pending.kind === 'fix' ? 'chat.pendingFixTurn' : 'chat.pendingTurn', { n: pending.n, chunks: pending.chunks })
+                    + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</span><span class="spacer"></span><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button></div>` : ''}`;
     }
 
     let drawnStage = null;     // the step whose card was drawn last
@@ -2715,6 +2716,11 @@ function createChatRoute(prefix, ctx) {
             cmd.confirm ||= t('chat.rebuildTurnConfirm');
         }
         if (action === 'summary') cmd = { tool: 'batch', command: 'summary', options: {} };
+        if (action === 'drop-turn') {
+            const last = chat?.batch?.turns?.at(-1);
+            cmd = { tool: 'batch', command: 'drop', options: {},
+                confirm: t(last?.answers.length ? 'chat.dropTurnConfirmAnswer' : 'chat.dropTurnConfirm', { n: last?.n }) };
+        }
         if (!cmd) return;
         if (cmd.error) { toast(cmd.error, 'error'); return; }
         if (cmd.manual) { openManual(); return; }

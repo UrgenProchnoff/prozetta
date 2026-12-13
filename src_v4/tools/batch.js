@@ -51,6 +51,12 @@
  *       pipeline.bookCallTokenBudget without one, and a turn under what one
  *       answer can hold.
  *
+ *   node src_v4/tools/batch.js drop   <project>
+ *       Take back the last turn while it has no answer imported: the session
+ *       is as it was before the turn was built, its file is removed, and an
+ *       answer already saved for it is kept as dropped_answer_NNN*.txt, so the
+ *       turn built next in its place does not take it for its own.
+ *
  *   node src_v4/tools/batch.js status <project> [--chat-tokens N]
  *
  * --same-chat: the next turn goes on in the current chat even where the estimate
@@ -106,13 +112,14 @@ function die(message) {
     process.exit(1);
 }
 
-if (!['next', 'fix', 'import', 'summary', 'status', 'run'].includes(command) || !prefix) {
+if (!['next', 'fix', 'import', 'summary', 'drop', 'status', 'run'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/batch.js next   <project> [--size N] [--from N] [--new-chat|--same-chat] [--file] [--force]\n' +
         '       node src_v4/tools/batch.js fix    <project> [--size N] [--new-chat|--same-chat] [--file] [--force]\n' +
         '       node src_v4/tools/batch.js import <project> [answer files...] [--turn N] [--chat-tokens N]\n' +
         '       node src_v4/tools/batch.js summary <project>\n' +
         '       node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat|--same-chat] [--no-summary]\n' +
         '                                         [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL] [--force] [--dry-run]\n' +
+        '       node src_v4/tools/batch.js drop   <project>\n' +
         '       node src_v4/tools/batch.js status <project> [--chat-tokens N]');
 }
 
@@ -181,6 +188,16 @@ if (command === 'status') {
     if (waiting.length) console.log(`Advice queued on ${waiting.length} chunk(s), for \`fix\`: ${compressRange(waiting)}.`);
 }
 
+if (command === 'drop') {
+    const last = session.turns.at(-1);
+    if (!last) die('No turn to take back.');
+    if (last.importedAt) die(`Turn ${last.n} has its answer imported: it cannot be taken back.`);
+    const aside = takeBack();
+    console.log(`Turn ${last.n}${last.kind === 'fix' ? ' (fixes)' : ''}, chunks ${compressRange(last.chunks)}, taken back: all is as before it was built.`);
+    for (const f of aside) console.log(`Its answer is kept aside as ${f}.`);
+    if (session.epoch) console.log(`Now ${chatLine()}.`);
+}
+
 if (command === 'summary') {
     const last = session.turns.at(-1);
     if (!session.epoch || !last) die('No chat yet: there is nothing to sum up.');
@@ -197,6 +214,25 @@ if (command === 'summary') {
 function answerFiles(n) {
     const mine = new RegExp(`^(answer_${pad(n)}|${escapeRe(answerFileName(n).replace(/\.txt$/, ''))})[^/]*\\.txt$`);
     return fs.readdirSync(paths.batchDir).filter(f => mine.test(f)).sort().map(f => path.join(paths.batchDir, f));
+}
+
+/**
+ * Take back the last turn, which has no answer imported. Its number goes to
+ * the next turn built, so an answer saved for it is put aside: the new turn
+ * would otherwise be imported with it.
+ */
+function takeBack() {
+    const last = session.turns.at(-1);
+    session = dropUnansweredTurn(session);
+    writeSession(session);
+    if (!fs.existsSync(paths.batchDir)) return [];
+    const turnFile = path.join(paths.batchDir, `turn_${pad(last.n)}.txt`);
+    if (fs.existsSync(turnFile)) fs.unlinkSync(turnFile);
+    return answerFiles(last.n).map(f => {
+        const aside = path.join(paths.batchDir, `dropped_${path.basename(f)}`);
+        fs.renameSync(f, aside);
+        return aside;
+    });
 }
 
 /** A chat as its files have it: every answered turn and its answer, in order. */
@@ -320,7 +356,7 @@ if (command === 'next' || command === 'fix') {
         if (!flag('force')) {
             die(`Turn ${last.n} has no answer imported yet. Import it, or rebuild it with --force.`);
         }
-        session = dropUnansweredTurn(session);
+        takeBack();
     }
     const built = buildNextTurn(command, {
         size: option('size'), from: option('from'), newChat: flag('new-chat'), sameChat: flag('same-chat'),
@@ -418,7 +454,7 @@ if (command === 'run' && !dryRun) {
     const last = session.turns.at(-1);
     if (last && !last.importedAt) {
         if (!flag('force')) die(`Turn ${last.n} has no answer imported yet. Import it, or pass --force to build it again and send it.`);
-        session = dropUnansweredTurn(session);
+        takeBack();
     }
 
     for (let sent = 0; sent < maxTurns; sent++) {
