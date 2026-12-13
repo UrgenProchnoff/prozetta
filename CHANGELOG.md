@@ -20,6 +20,15 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-13**
+
+- `603bac2` — A built turn can be taken back while it has no answer imported:
+  "Take the turn back" on the card and `batch.js drop`. Everything returns to
+  how it was before "Build a turn" was pressed, and the next turn is built in
+  its place. An answer already saved for a turn taken back or rebuilt is set
+  aside as `dropped_answer_…`, and the new turn of the same number does not pick
+  it up.
+
 **2026-12-12**
 
 - `0e6a9a3` — The monitor no longer sticks until F5 when it missed the end of a
