@@ -1092,7 +1092,7 @@ async function renderGlossary(prefix) {
         // naming columns they do not have.
         const thead = tbody.closest('table').querySelector('thead');
         if (thead) thead.hidden = rowFilter === 'people';
-        if (rowFilter === 'people') { renderPeople(q); return; }
+        if (rowFilter === 'people') { moreObserver?.disconnect(); renderPeople(q); return; }
         const rows = terms.map((t, idx) => ({ t, idx }))
             .filter(({ idx }) => {
                 if (rowFilter === 'all') return true;
@@ -1130,48 +1130,91 @@ async function renderGlossary(prefix) {
 
         countEl.textContent = `${rows.length} / ${terms.length}`;
 
-        tbody.innerHTML = rows.map(({ t: term, idx }) => {
-            const cnt = counts[idx];
-            const issues = findings[idx] || [];
-            const defects = issues.filter(i => !isPolicy(i) && !isHint(i));
-            const worst = defects.some(i => i.kind === 'absent' || i.kind === 'inconsistent' || i.kind === 'badLink')
-                ? 'bad' : defects.length ? 'warn' : issues.length ? 'note' : '';
-            const modelIssues = issues.filter(isModel);
-            const issueTitle = issues.map(i => '• ' + i.detail).join('\n');
-            const typeOpts = knownTypes.map(k =>
-                `<option value="${esc(k)}" ${term.type === k ? 'selected' : ''}>${esc(k)}</option>`).join('');
-            // Members of one group get the same tint and neighbouring groups
-            // alternate, so under the group filter the eye reads blocks rather
-            // than a list. Nothing is shaded outside that filter — the shading
-            // means "these are the same word", which is only being claimed there.
-            const g = rowFilter === 'forms' ? forms[idx] : null;
-            const groupClass = g ? ` form-group form-group-${g.group % 2}` : '';
-            const groupTitle = g ? ` title="${esc(t('gloss.formsRow', { n: g.size }))}"` : '';
-            return `<tr data-idx="${idx}"${groupTitle} class="${worst ? 'has-issue issue-' + worst : ''}${groupClass}">
-                <td><input data-f="original" value="${esc(term.original)}">${issues.length
-                    ? `<span class="issue-flag" title="${esc(issueTitle)}">${worst === 'note' ? '·' : issues.length > 1 ? issues.length : '!'}</span>` : ''}${term.from
-                    ? `<span class="badge" title="${esc(t('gloss.fromTitle', { from: term.from }))}">${esc(t('gloss.fromBadge'))}</span>` : ''}</td>
-                <td><input data-f="translation" value="${esc(term.translation)}"></td>
-                <td><select data-f="type">${typeOpts}</select></td>
-                <td><select data-f="gender">
-                    <option value="" ${!term.gender ? 'selected' : ''}>${esc(t('gloss.genderNone'))}</option>
-                    <option value="m" ${term.gender === 'm' ? 'selected' : ''}>${esc(t('gloss.genderM'))}</option>
-                    <option value="f" ${term.gender === 'f' ? 'selected' : ''}>${esc(t('gloss.genderF'))}</option>
-                    <option value="n" ${term.gender === 'n' ? 'selected' : ''}>${esc(t('gloss.genderN'))}</option>
-                </select></td>
-                <td><div class="grow" data-val="${esc(term.notes)}"><textarea data-f="notes" rows="1">${esc(term.notes)}</textarea></div></td>
-                <td class="cnt ${cnt === 0 ? 'zero' : ''}">${cnt ?? ''}</td>
-                <td class="del"><input type="checkbox" class="chk" data-chk="${idx}" ${term.checked ? 'checked' : ''} title="${esc(t('gloss.checkedTitle'))}"><button class="danger" data-del="${idx}" title="${esc(t('gloss.delTitle'))}">✕</button></td>
-            </tr>` + modelIssues.map((m, mi) => reviewRow(m, idx, mi)
-                // The card a "Duplicates" button opened, right under its finding.
-                + (openCard && openCard.row === idx && openCard.mi === mi && people[openCard.gi] ? personCard(people[openCard.gi], openCard.gi) : '')).join('');
-        }).join('');
+        // The same list drawn again after an edit keeps as many rows as had
+        // been scrolled through, so the page does not jump; another filter,
+        // search or order starts from the top.
+        const key = [rowFilter, rowSort, q].join('\u0001');
+        const shown = Math.min(rows.length, key === view.key ? Math.max(view.shown, ROWS_AT_ONCE) : ROWS_AT_ONCE);
+        view = { key, rows, shown };
+        tbody.innerHTML = rows.slice(0, shown).map(rowHtml).join('') + moreRow();
+        watchMore();
 
         // Every path that changes a finding ends here, so the guard on the
         // "ask the model" button is refreshed in one place rather than six —
         // and so are the counts above the findings, "accept all" among them.
         updateAsk();
         renderReview();
+    }
+
+    // A glossary of 2269 entries drawn whole was 45 000 elements, 11 000 of
+    // them fields: opening it, every filter and every letter typed into the
+    // search waited two or three seconds while the browser took the old table
+    // down and put the new one up. So the rows are drawn a portion at a time,
+    // the next as the list is scrolled near its end.
+    const ROWS_AT_ONCE = 200;
+    let view = { key: null, rows: [], shown: 0 };
+    let moreObserver = null;
+    cleanupTimers.push(() => moreObserver?.disconnect());
+
+    function moreRow() {
+        const left = view.rows.length - view.shown;
+        return left > 0 ? `<tr class="g-more"><td colspan="7"><button data-more>${esc(t('gloss.moreRows', { n: left }))}</button></td></tr>` : '';
+    }
+
+    function watchMore() {
+        moreObserver?.disconnect();
+        const more = tbody.querySelector('tr.g-more');
+        if (!more) return;
+        moreObserver = new IntersectionObserver((seen) => {
+            if (seen.some(e => e.isIntersecting)) drawMore();
+        }, { rootMargin: '800px 0px' });
+        moreObserver.observe(more);
+    }
+
+    function drawMore() {
+        const from = view.shown;
+        view.shown = Math.min(view.rows.length, from + ROWS_AT_ONCE);
+        tbody.querySelector('tr.g-more')?.remove();
+        tbody.insertAdjacentHTML('beforeend', view.rows.slice(from, view.shown).map(rowHtml).join('') + moreRow());
+        watchMore();
+    }
+    tbody.addEventListener('click', (e) => { if (e.target.closest('[data-more]')) drawMore(); });
+
+    function rowHtml({ t: term, idx }) {
+        const cnt = counts[idx];
+        const issues = findings[idx] || [];
+        const defects = issues.filter(i => !isPolicy(i) && !isHint(i));
+        const worst = defects.some(i => i.kind === 'absent' || i.kind === 'inconsistent' || i.kind === 'badLink')
+            ? 'bad' : defects.length ? 'warn' : issues.length ? 'note' : '';
+        const modelIssues = issues.filter(isModel);
+        const issueTitle = issues.map(i => '• ' + i.detail).join('\n');
+        const typeOpts = knownTypes.map(k =>
+            `<option value="${esc(k)}" ${term.type === k ? 'selected' : ''}>${esc(k)}</option>`).join('');
+        // Members of one group get the same tint and neighbouring groups
+        // alternate, so under the group filter the eye reads blocks rather
+        // than a list. Nothing is shaded outside that filter — the shading
+        // means "these are the same word", which is only being claimed there.
+        const g = rowFilter === 'forms' ? forms[idx] : null;
+        const groupClass = g ? ` form-group form-group-${g.group % 2}` : '';
+        const groupTitle = g ? ` title="${esc(t('gloss.formsRow', { n: g.size }))}"` : '';
+        return `<tr data-idx="${idx}"${groupTitle} class="${worst ? 'has-issue issue-' + worst : ''}${groupClass}">
+            <td><input data-f="original" value="${esc(term.original)}">${issues.length
+                ? `<span class="issue-flag" title="${esc(issueTitle)}">${worst === 'note' ? '·' : issues.length > 1 ? issues.length : '!'}</span>` : ''}${term.from
+                ? `<span class="badge" title="${esc(t('gloss.fromTitle', { from: term.from }))}">${esc(t('gloss.fromBadge'))}</span>` : ''}</td>
+            <td><input data-f="translation" value="${esc(term.translation)}"></td>
+            <td><select data-f="type">${typeOpts}</select></td>
+            <td><select data-f="gender">
+                <option value="" ${!term.gender ? 'selected' : ''}>${esc(t('gloss.genderNone'))}</option>
+                <option value="m" ${term.gender === 'm' ? 'selected' : ''}>${esc(t('gloss.genderM'))}</option>
+                <option value="f" ${term.gender === 'f' ? 'selected' : ''}>${esc(t('gloss.genderF'))}</option>
+                <option value="n" ${term.gender === 'n' ? 'selected' : ''}>${esc(t('gloss.genderN'))}</option>
+            </select></td>
+            <td><div class="grow" data-val="${esc(term.notes)}"><textarea data-f="notes" rows="1">${esc(term.notes)}</textarea></div></td>
+            <td class="cnt ${cnt === 0 ? 'zero' : ''}">${cnt ?? ''}</td>
+            <td class="del"><input type="checkbox" class="chk" data-chk="${idx}" ${term.checked ? 'checked' : ''} title="${esc(t('gloss.checkedTitle'))}"><button class="danger" data-del="${idx}" title="${esc(t('gloss.delTitle'))}">✕</button></td>
+        </tr>` + modelIssues.map((m, mi) => reviewRow(m, idx, mi)
+            // The card a "Duplicates" button opened, right under its finding.
+            + (openCard && openCard.row === idx && openCard.mi === mi && people[openCard.gi] ? personCard(people[openCard.gi], openCard.gi) : '')).join('');
     }
 
     // A model finding gets its own row under the entry rather than a tooltip:

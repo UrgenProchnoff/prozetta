@@ -1107,6 +1107,8 @@ table.glossary .del .chk { margin: 0 6px 0 0; vertical-align: middle; cursor: po
     border-radius: 6px;
     background: var(--panel2);
 }
+/* The end of the rows drawn so far: the next portion comes as it nears. */
+.glossary tr.g-more > td { text-align: center; padding: 12px; }
 .glossary tr.rv-row > td {
     padding: 8px 12px 10px;
     background: var(--panel2);
