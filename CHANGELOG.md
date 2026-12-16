@@ -20,6 +20,17 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-16**
+
+- `702a453` — The glossary editor draws its rows 200 at a time, the next as the
+  list is scrolled. Opening, filtering and searching a large glossary no longer
+  wait two or three seconds.
+- `d72de9b` — The server prepares a glossary for the editor ten times faster:
+  1.3 s instead of 13.5 for a glossary of 2269 entries. The book is read into
+  words once and each entry looked up among them, not searched for over the
+  whole text; the hygiene takes the counts already made and skips the genders
+  the editor does not show. The answer is the same to the byte on every book.
+
 **2026-12-13**
 
 - `603bac2` — A built turn can be taken back while it has no answer imported:
