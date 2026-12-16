@@ -44,14 +44,21 @@ function betterSurfaceForm(a, b) {
     return a;
 }
 
-export function analyzeGlossary(glossary, sourceText) {
+/**
+ * @param {object} [opts]
+ * @param {number[]} [opts.counts]  how often each entry occurs, already counted
+ *   by the caller; only zero or not matters to what is found from it
+ * @param {boolean} [opts.gender=true]  read genders from the pronouns, which
+ *   only the console report shows
+ */
+export function analyzeGlossary(glossary, sourceText, { counts, gender: withGender = true } = {}) {
     const entries = glossary.map((term, index) => {
         const original = String(term.original || '').trim();
         return {
             index,
             term,
             original,
-            count: original ? countOccurrences(sourceText, { original, type: term.type }) : 0,
+            count: !original ? 0 : counts ? counts[index] : countOccurrences(sourceText, { original, type: term.type }),
             gender: normalizeGender(term.gender),
         };
     });
@@ -154,13 +161,13 @@ export function analyzeGlossary(glossary, sourceText) {
     // strength of evidence so the trustworthy rows come first.
     const byEvidence = (a, b) => (b.masculine + b.feminine) - (a.masculine + a.feminine);
 
-    const missingGender = entries
+    const missingGender = !withGender ? [] : entries
         .filter(e => e.term.type === 'name' && !e.gender && e.count > 0 && !isClone(e))
         .map(e => ({ entry: e, ...genderFromPronouns(sourceText, e.original) }))
         .filter(x => x.gender)
         .sort(byEvidence);
 
-    const wrongGender = entries
+    const wrongGender = !withGender ? [] : entries
         .filter(e => e.term.type === 'name' && e.gender && e.count > 0 && !isClone(e))
         .map(e => ({ entry: e, ...genderFromPronouns(sourceText, e.original) }))
         .filter(x => x.gender && x.gender !== x.entry.gender)
@@ -197,8 +204,9 @@ const LINK_PROBLEM = {
  *
  * @returns {Array<Array<{kind: string, detail: string}>>} indexed like the glossary
  */
-export function glossaryFindings(glossary, sourceText) {
-    const a = analyzeGlossary(glossary, sourceText);
+export function glossaryFindings(glossary, sourceText, counts) {
+    // Genders are not marked (see the end), so not read.
+    const a = analyzeGlossary(glossary, sourceText, { counts, gender: false });
     const findings = glossary.map(() => []);
     const push = (index, kind, detail) => {
         if (index >= 0 && findings[index]) findings[index].push({ kind, detail });

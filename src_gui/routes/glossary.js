@@ -9,7 +9,7 @@ import { personGroups, MAX_NOTE_CHARS } from '../../src_v4/core/glossary_links.j
 import { getPrompts } from '../../src_v4/prompts.js';
 import { outstandingFindings as glossaryOutstanding } from '../../src_v4/core/glossary_review.js';
 import { listProjects, projectPaths } from '../../src_v4/core/paths.js';
-import { entryRegex } from '../../src_v4/core/text_stats.js';
+import { indexText, entryMatches } from '../../src_v4/core/text_stats.js';
 import { extractFromTags } from '../../src_v4/utils/parsers.js';
 import config from '../../src_v4/config.js';
 import { ROOT, app } from '../app.js';
@@ -120,18 +120,31 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
         // the substring test it replaced. Anything the regex finds contains the
         // entry's longest word in some case, so a lower-cased substring test on
         // that word rules most chunks out first and cannot rule a match out.
-        const lowered = chunks.map(c => (c.original || '').toLowerCase());
-        counts = terms.map(t => {
-            const original = String(t.original || '').trim();
-            if (!original) return 0;
-            const probe = original.toLowerCase().split(/\s+/).reduce((a, w) => (w.length > a.length ? w : a), '');
-            const re = entryRegex(t);
-            return chunks.reduce((n, c, i) =>
-                n + (lowered[i].includes(probe) && re.test(c.original || '') ? 1 : 0), 0);
-        });
+        //
+        // Even so, 2269 entries over Glebia 4's 1.3 MB took eleven seconds,
+        // counted here and again by the hygiene below. Now the book is indexed
+        // once, each entry is looked for only around its rarest word
+        // (indexText), and the hygiene is handed these counts.
         source = chunks.map(c => c.original || '').join('\n');
+        const starts = [];
+        for (let i = 0, at = 0; i < chunks.length; i++) {
+            starts.push(at);
+            at += (chunks[i].original || '').length + 1;
+        }
+        // The chunk a place in `source` belongs to.
+        const chunkAt = (pos) => {
+            let lo = 0, hi = starts.length - 1;
+            while (lo < hi) {
+                const mid = (lo + hi + 1) >> 1;
+                if (starts[mid] <= pos) lo = mid; else hi = mid - 1;
+            }
+            return lo;
+        };
+        const index = indexText(source);
+        counts = terms.map(t => (String(t.original || '').trim()
+            ? new Set(entryMatches(index, t).map(chunkAt)).size : 0));
         try {
-            findings = glossaryFindings(terms, source);
+            findings = glossaryFindings(terms, source, counts);
         } catch (e) {
             // A glossary must stay editable even if the analysis chokes on it.
             console.warn(`[GUI] Glossary analysis failed for ${prefix}: ${e.message}`);

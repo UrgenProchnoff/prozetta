@@ -88,13 +88,17 @@ const LEADING_ARTICLE = /^(the|an?)\s+/i;
  */
 export function nameRegex(name, flags = 'gu') {
     const text = String(name).trim();
+    return bounded(text, namePattern(text), flags.replace('i', ''));
+}
+
+/** nameRegex without its boundaries. */
+function namePattern(text) {
     const article = LEADING_ARTICLE.exec(text);
     const asWritten = article
         ? eitherCaseFirst(article[1]) + '\\s+' + escapeTerm(text.slice(article[0].length))
         : /^\p{Ll}/u.test(text) ? eitherCaseFirst(text) : escapeTerm(text);
     const capitals = text.toUpperCase();
-    const pattern = capitals === text ? asWritten : `(?:${asWritten}|${escapeTerm(capitals)})`;
-    return bounded(text, pattern, flags.replace('i', ''));
+    return capitals === text ? asWritten : `(?:${asWritten}|${escapeTerm(capitals)})`;
 }
 
 /**
@@ -111,6 +115,90 @@ export function entryRegex(entry, global = false) {
     return entry?.type === 'name'
         ? nameRegex(original, global ? 'gu' : 'u')
         : wholeWordRegex(original, global ? 'giu' : 'iu');
+}
+
+// A run of letters and digits: what WORD bounds on both sides.
+const TOKEN = /[\p{L}\p{N}]+/gu;
+
+/**
+ * A text read once, to find many entries in it: where each word of it stands,
+ * by the word in lower case.
+ *
+ * Searching a whole book with entryRegex for every entry of a large glossary
+ * took seconds: the boundaries keep the engine from skipping ahead to the
+ * literal, so every entry walked the whole text — 2269 entries over Glebia 4's
+ * 1.3 MB, eleven seconds for the glossary editor to open.
+ */
+export function indexText(text) {
+    // Each word's places as start and end, one after the other.
+    const words = new Map();
+    for (const m of String(text).matchAll(TOKEN)) {
+        const key = m[0].toLowerCase();
+        let at = words.get(key);
+        if (!at) words.set(key, at = []);
+        at.push(m.index, m.index + m[0].length);
+    }
+    return { text: String(text), words };
+}
+
+/**
+ * Where an entry occurs in an indexed text: the starts of the matches entryRegex
+ * finds walking the whole text, found by walking only around its rarest word.
+ *
+ * Every word of a match is a whole word of the text, since the entry's own
+ * edges are bounded and inside it a word ends where the entry's does; so the
+ * matches lie near that word's places. Near enough for whitespace stretched
+ * between the words of an entry: `reach` either way. An entry in a script
+ * written without spaces has no such words, and is searched for as before.
+ *
+ * An entry of one word is just that word wherever it stands, if it is written
+ * as the entry wants: checked without the boundaries, since a word of the
+ * index is bounded already. Those make the regex costly to compile, which on
+ * a glossary's first opening was most of the wait.
+ */
+export function entryMatches(index, entry) {
+    const original = String(entry?.original ?? '').trim();
+    const { text } = index;
+    const words = original.match(TOKEN);
+    if (!words || UNSPACED_SCRIPT.test(original)) return [...text.matchAll(entryRegex(entry, true))].map(m => m.index);
+    if (words.length === 1 && words[0] === original) {
+        const at = index.words.get(original.toLowerCase()) || [];
+        const whole = entry?.type === 'name'
+            ? new RegExp(`^(?:${namePattern(original)})$`, 'u')
+            : new RegExp(`^(?:${escapeTerm(original)})$`, 'iu');
+        const starts = [];
+        for (let i = 0; i < at.length; i += 2) {
+            if (whole.test(text.slice(at[i], at[i + 1]))) starts.push(at[i]);
+        }
+        return starts;
+    }
+    const re = entryRegex(entry, true);
+    let rarest = null;
+    for (const w of words) {
+        const at = index.words.get(w.toLowerCase());
+        if (!at) return [];
+        if (!rarest || at.length < rarest.length) rarest = at;
+    }
+    // A match is as long as the entry, but for each space in it, which the
+    // text may write as a longer run of whitespace: a line break and an indent.
+    const reach = original.length + 64 * (original.match(/\s+/g) || []).length;
+    const starts = [];
+    for (let i = 0; i < rarest.length;) {
+        // Places close together make one stretch, so a match is walked once.
+        const from = Math.max(0, rarest[i] - reach);
+        let to = rarest[i] + reach;
+        while ((i += 2) < rarest.length && rarest[i] - reach <= to) to = rarest[i] + reach;
+        to = Math.min(text.length, to);
+        // One character more each side, for the boundaries to look at; a
+        // match reaching into it lies outside the stretch.
+        const offset = Math.max(0, from - 1);
+        const piece = text.slice(offset, Math.min(text.length, to + 1));
+        for (const m of piece.matchAll(re)) {
+            const start = offset + m.index;
+            if (start >= from && start + m[0].length <= to) starts.push(start);
+        }
+    }
+    return starts;
 }
 
 /**

@@ -36,10 +36,11 @@
 // differ in meaning.
 const GRAMMAR_WORDS = /^(the|a|an|le|la|les|un|une|der|die|das|el|los|las)$/i;
 
-/** Is `b` `a` plus a short wordless tail — the same word, inflected? */
-function inflectionOf(a, b) {
-    const x = strip(a);
-    const y = strip(b);
+/**
+ * Is one entry the other plus a short wordless tail — the same word, inflected?
+ * Given as strip() leaves them.
+ */
+function sameWord(x, y) {
     if (x.length < 3 || y.length < 3) return false;
     const [short, long] = x.length <= y.length ? [x, y] : [y, x];
     if (short === long) return true;
@@ -97,6 +98,8 @@ export function inflectionGroups(glossary) {
     const rows = (glossary || [])
         .map((t, index) => ({ index, original: String(t?.original || '').trim(), translation: String(t?.translation || '').trim() }))
         .filter(r => r.original && r.translation);
+    // Stripped once each, not once a pair: 2269 entries make 2.6 million pairs.
+    const stems = rows.map(r => strip(r.original));
 
     // Union-find, so "cyte"/"cytes"/"cytes'" land in one group rather than three
     // overlapping pairs.
@@ -106,7 +109,7 @@ export function inflectionGroups(glossary) {
 
     for (let i = 0; i < rows.length; i++) {
         for (let j = i + 1; j < rows.length; j++) {
-            if (inflectionOf(rows[i].original, rows[j].original)) union(i, j);
+            if (sameWord(stems[i], stems[j])) union(i, j);
         }
     }
 
