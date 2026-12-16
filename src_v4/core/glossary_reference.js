@@ -3,9 +3,9 @@
  *
  * The earlier book is binding on how a thing is called and on a character's
  * gender, and on nothing else. Its notes describe the cast as that book left
- * them: on Glebia 40 of the 64 edits that survived the checks rewrote a note,
- * nearly always into a thinner one — "Everett Stone, an Alliance controller"
- * in place of a dossier that already knew book two. And a ship's name, written
+ * them: on one series 40 of the 64 edits that survived the checks rewrote a
+ * note, nearly always into a thinner one — a character's name and post in
+ * place of a dossier that already knew book two. And a ship's name, written
  * in the text without the quotation marks the glossary keeps as part of its
  * translation, came back as a difference that is none: «Ленточка» → Ленточка.
  */

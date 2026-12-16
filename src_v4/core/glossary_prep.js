@@ -2,7 +2,7 @@
  * A glossary made in one chat over the whole book (tools/prep.js).
  *
  * Extraction chunk by chunk, then consolidation thirty terms at a time, made
- * Glebia's glossary 1,136 entries: every case form its own entry, 40% of them
+ * one book's glossary 1,136 entries: every case form its own entry, 40% of them
  * found in a single chunk, duplicates in quotation marks with translations that
  * disagree. Neither step ever saw the list or the book whole. A model with a
  * million-token window can see both, so it is asked once per kind — names, then

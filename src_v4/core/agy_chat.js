@@ -21,7 +21,7 @@
  *
  * A message is cut at about 192 KB by agy itself, silently: the model gets
  * the head and a "<truncated N bytes>" mark, and the turn still reports
- * SUCCESS. On Glebia a new chat's seed of 487 KB arrived as 40% of itself and
+ * SUCCESS. On one book a new chat's seed of 487 KB arrived as 40% of itself and
  * fix turns of 200 KB lost their last chunk. So a message longer than
  * config.agy.inlineBytes goes as files in the agent's folder, each small
  * enough for one read_file call, with a short message asking for them to be

@@ -1,7 +1,7 @@
 /**
  * Thinning a glossary: which entries go together, and which removals to refuse.
  *
- * Extraction over small chunks filed every form a word took — Glebia came out
+ * Extraction over small chunks filed every form a word took — one book came out
  * at 1125 entries, 460 of them found in one chunk only — and past ~700 a
  * glossary is hard going for a person and a model alike. A model can say what
  * a translator does not need; what it cannot be trusted with is the matching:

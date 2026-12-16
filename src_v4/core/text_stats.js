@@ -126,8 +126,8 @@ const TOKEN = /[\p{L}\p{N}]+/gu;
  *
  * Searching a whole book with entryRegex for every entry of a large glossary
  * took seconds: the boundaries keep the engine from skipping ahead to the
- * literal, so every entry walked the whole text — 2269 entries over Glebia 4's
- * 1.3 MB, eleven seconds for the glossary editor to open.
+ * literal, so every entry walked the whole text — 2269 entries over a 1.3 MB
+ * book, eleven seconds for the glossary editor to open.
  */
 export function indexText(text) {
     // Each word's places as start and end, one after the other.

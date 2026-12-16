@@ -121,7 +121,7 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
         // entry's longest word in some case, so a lower-cased substring test on
         // that word rules most chunks out first and cannot rule a match out.
         //
-        // Even so, 2269 entries over Glebia 4's 1.3 MB took eleven seconds,
+        // Even so, 2269 entries over a 1.3 MB book took eleven seconds,
         // counted here and again by the hygiene below. Now the book is indexed
         // once, each entry is looked for only around its rarest word
         // (indexText), and the hygiene is handed these counts.

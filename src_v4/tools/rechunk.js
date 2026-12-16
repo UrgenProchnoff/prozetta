@@ -4,7 +4,7 @@
  *   node src_v4/tools/rechunk.js <project> [--tokens N] [--dry-run]
  *
  * A project is cut once, when it is created, and keeps that size: changing the
- * chunk size in the settings afterwards changes nothing about it. Glebia was
+ * chunk size in the settings afterwards changes nothing about it. One book was
  * created at 500+500 tokens and the size raised to 1000+1000 an hour later,
  * leaving 415 chunks of ~3000 characters where the new size gives about half as
  * many. --tokens N cuts at about N tokens a chunk; without it, at the size the
