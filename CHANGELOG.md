@@ -22,6 +22,8 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-16**
 
+- `9abbed5` — Comments in the code no longer name the book their measures were
+  taken on: the measures stay, the book is now "one book" or "one series".
 - `702a453` — The glossary editor draws its rows 200 at a time, the next as the
   list is scrolled. Opening, filtering and searching a large glossary no longer
   wait two or three seconds.
