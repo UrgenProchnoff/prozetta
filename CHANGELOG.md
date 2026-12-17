@@ -20,6 +20,11 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-17**
+
+- `0ed0125` — In a batch run through agy the quota in the card is asked again
+  after each turn, not only when the whole run ends.
+
 **2026-12-16**
 
 - `9abbed5` — Comments in the code no longer name the book their measures were
