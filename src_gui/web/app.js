@@ -2163,6 +2163,8 @@ function createChatRoute(prefix, ctx) {
     let chat = null;   // GET /api/projects/:p/chat
     let chain = null;  // { stage, last } — what Start is carrying on through
     let agentRan = false;  // the job under way is agy's
+    let quotaTimer = null; // the quota asked shortly after a turn agy carried
+    let quotaAt = 0;       // when it was last asked so
     const delivery = createDelivery(prefix, { el, chat: () => chat, redraw: () => draw() });
 
     const answered = x => (x?.prompts || []).filter(p => p.answered).length;
@@ -2377,8 +2379,10 @@ function createChatRoute(prefix, ctx) {
         const was = chain;
         chain = null;
         await load();
-        // The quota is asked anew only when agy spent some: every asking starts agy.
-        delivery.load(agentRan);
+        // The quota is asked anew only when agy spent some: every asking starts
+        // agy. Not again when a turn of this job has just had it asked.
+        clearTimeout(quotaTimer);
+        delivery.load(agentRan && Date.now() - quotaAt > 30000);
         agentRan = false;
         draw();
         ctx.onChange();
@@ -2774,8 +2778,24 @@ function createChatRoute(prefix, ctx) {
         await runCommand(cmd);
     });
 
+    /**
+     * The book's state was written while a job runs. In a run agy carries that
+     * is a turn taken in, and the quota is asked anew after each, not only when
+     * the run ends. A turn's import may write the state more than once, so it
+     * is asked once things have been quiet a few seconds.
+     */
+    function onStateChange() {
+        if (!agentRan) return;
+        clearTimeout(quotaTimer);
+        quotaTimer = setTimeout(() => {
+            if (!agentRan) return;
+            quotaAt = Date.now();
+            delivery.load(true);
+        }, 5000);
+    }
+
     return {
-        load, draw, steps, recommend, start, onJobEnd,
+        load, draw, steps, recommend, start, onJobEnd, onStateChange,
         loadDelivery: () => delivery.load(),
         mode,
         setMode(m) { if (chat) chat.mode = m; },
@@ -3723,7 +3743,10 @@ async function renderMonitor(prefix) {
     // Live events
     const es = new EventSource(`/api/projects/${encodeURIComponent(prefix)}/events`);
     es.addEventListener('log', (e) => appendLog(JSON.parse(e.data)));
-    es.addEventListener('state', () => refreshGrid());
+    es.addEventListener('state', () => {
+        refreshGrid();
+        if (isChat() && running) chatRoute.onStateChange();
+    });
     es.addEventListener('job', (e) => {
         const j = JSON.parse(e.data);
         if (j.running) { setRunning(true); return; }
