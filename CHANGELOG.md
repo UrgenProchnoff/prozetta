@@ -20,6 +20,12 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-18**
+
+- `9b93e2f` — On the monitor the box for running a call by hand no longer
+  folds itself, losing the built prompt and the pasted answer, on coming back
+  from a web console to the tab.
+
 **2026-12-17**
 
 - `0ed0125` — In a batch run through agy the quota in the card is asked again
