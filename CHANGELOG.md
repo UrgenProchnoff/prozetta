@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-18**
 
+- `7018dd3` — A batch run through agy found running when the monitor opens —
+  after a reload, or started in another tab — has its quota refreshed after
+  each turn and at its end too.
 - `9b93e2f` — On the monitor the box for running a call by hand no longer
   folds itself, losing the built prompt and the pasted answer, on coming back
   from a web console to the tab.
