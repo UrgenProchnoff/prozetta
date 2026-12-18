@@ -3449,7 +3449,25 @@ async function renderMonitor(prefix) {
         </details>`;
     }
 
+    /**
+     * Draw the review block again, carrying the manual box over as it is. It
+     * is redrawn whenever the book's state is read again — on every write of
+     * it, and on coming back to the tab, which is just what carrying a prompt
+     * to a web console and its answer back is — and drawn anew the box was
+     * folded, with the built prompt and a pasted answer gone.
+     */
     function drawReview() {
+        const kept = reviewEl.querySelector('.bookcall');
+        drawReviewBody();
+        const box = reviewEl.querySelector('.bookcall');
+        if (!box) return;
+        if (kept && kept !== box && kept.dataset.kind === box.dataset.kind) box.replaceWith(kept);
+        // Asked to open (the manual button, a call too big for the API): once.
+        if (manualOpen) reviewEl.querySelector('.bookcall').open = true;
+        manualOpen = false;
+    }
+
+    function drawReviewBody() {
         if (!summary) { reviewEl.innerHTML = ''; return; }
         const r = summary.translationReview;
         if (!r || r.broken) { reviewEl.innerHTML = queueBox() + manualRunBox(); wireBookCalls(prefix, refreshGrid); return; }
