@@ -2794,8 +2794,19 @@ function createChatRoute(prefix, ctx) {
         }, 5000);
     }
 
+    /**
+     * A job found running when the page opens, started before a reload or
+     * from another tab: whether agy carries it is read off its arguments, so
+     * its quota is asked after its turns and its end as if started here.
+     */
+    function adoptJob(job) {
+        if (!job?.running) return;
+        const args = job.args || [];
+        agentRan = args.some((a, i) => a === '--via' && args[i + 1] === 'cli');
+    }
+
     return {
-        load, draw, steps, recommend, start, onJobEnd, onStateChange,
+        load, draw, steps, recommend, start, onJobEnd, onStateChange, adoptJob,
         loadDelivery: () => delivery.load(),
         mode,
         setMode(m) { if (chat) chat.mode = m; },
@@ -3713,6 +3724,7 @@ async function renderMonitor(prefix) {
         const job = await api(`/api/projects/${encodeURIComponent(prefix)}/job`);
         if (job.fromFile && job.log.length > 0) appendLog(t('mon.logRestored'));
         for (const line of job.log) appendLog(line);
+        chatRoute.adoptJob(job);
         setRunning(job.running);
     } catch { setRunning(false); }
 
