@@ -16,16 +16,5 @@ if [ ! -d node_modules ]; then
     npm install || { read -r -p "npm install failed. Press Enter to close..." _; exit 1; }
 fi
 
-PORT="${GUI_PORT:-3457}"
-URL="http://127.0.0.1:${PORT}"
-
-# Open the browser once the server has had a moment to start.
-(
-    sleep 2
-    if command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" >/dev/null 2>&1
-    elif command -v open >/dev/null 2>&1; then open "$URL"
-    else echo "Откройте в браузере / Open in your browser: $URL"
-    fi
-) &
-
-npm run gui
+# The server opens the browser itself once it is listening (--open).
+npm run gui -- --open

@@ -22,11 +22,6 @@ if not exist node_modules (
     )
 )
 
-set "PORT=%GUI_PORT%"
-if "%PORT%"=="" set "PORT=3457"
-
-rem Open the browser in a detached shell after the server has had time to start.
-start "" cmd /c "timeout /t 3 /nobreak >nul & start "" http://127.0.0.1:%PORT%"
-
-call npm run gui
+rem The server opens the browser itself once it is listening (--open).
+call npm run gui -- --open
 pause

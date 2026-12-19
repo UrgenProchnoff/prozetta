@@ -56,7 +56,7 @@ What happens:
 
 1. On the **first** run the script spends a couple of minutes installing
    dependencies — let it finish.
-2. The server starts, and a few seconds later your browser opens
+2. The server starts, and as soon as it is ready your browser opens
    `http://127.0.0.1:3457` by itself. If it does not, type that address in.
 
 > **Important:** the black window (the terminal) *is* the running program. While a
