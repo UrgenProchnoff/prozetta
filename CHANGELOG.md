@@ -20,6 +20,12 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-19**
+
+- `832db99` — `start.bat` and `start.sh` no longer open the browser before the
+  server is up: the server opens it itself once it is ready. Started a second
+  time, it says the port is taken and opens the page already running.
+
 **2026-12-18**
 
 - `7018dd3` — A batch run through agy found running when the monitor opens —
