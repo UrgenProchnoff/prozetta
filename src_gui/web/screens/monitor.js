@@ -84,11 +84,11 @@ export async function renderMonitor(prefix) {
                     </fieldset>
                     <fieldset class="legend-group">
                         <legend>${esc(t('mon.stepTranslate'))}</legend>
-                        <span><span class="dot" style="background:#1e5e41"></span>${esc(t('status.success'))}</span>
-                        <span><span class="dot" style="background:#6b5320"></span>${esc(t('status.best_effort'))}</span>
-                        <span><span class="dot" style="background:#29456e"></span>${esc(t('status.in_progress'))}</span>
-                        <span><span class="dot" style="background:#5e2020"></span>${esc(t('status.blocked'))}</span>
-                        <span><span class="dot" style="background:#1f242e"></span>${esc(t('status.pending'))}</span>
+                        <span><span class="dot" style="background:var(--st-success)"></span>${esc(t('status.success'))}</span>
+                        <span><span class="dot" style="background:var(--st-best-effort)"></span>${esc(t('status.best_effort'))}</span>
+                        <span><span class="dot" style="background:var(--st-in-progress)"></span>${esc(t('status.in_progress'))}</span>
+                        <span><span class="dot" style="background:var(--st-blocked)"></span>${esc(t('status.blocked'))}</span>
+                        <span><span class="dot" style="background:var(--st-pending)"></span>${esc(t('status.pending'))}</span>
                         <span><span class="dot disputed-dot"></span>${esc(t('legend.disputed'))}</span>
                         <span><span class="legend-scores"><span class="cell-score" data-score="7">7</span>/<span class="cell-score" data-score="8.5">8.5</span>/<span class="cell-score" data-score="9.5">9.5</span></span> ${esc(t('legend.score'))}</span>
                     </fieldset>
