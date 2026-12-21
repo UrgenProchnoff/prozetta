@@ -118,52 +118,53 @@ The book has to be a plain `.txt` file:
 
 1. On the front page (**Projects**) press **"📥 Upload a book (.txt)"** and choose
    the file. The book's **Monitor** page opens.
-2. At the top of the monitor, switch the book to **"Chunk by chunk"**. A new book
-   opens **"In a chat"**: there a model with a million-token window translates
-   the whole book in one chat. That gives a more consistent translation, but it
-   needs the agy program or carrying requests by hand to a web console, so it
-   is described separately, in the [help on translating in a chat](CHAT.en.md).
+2. In the **"Project"** card pick the **"Chunk by chunk"** mode. The other mode,
+   **"In a chat"**, translates the whole book in one chat with a model that has a
+   million-token window. That gives a more consistent translation, but it needs
+   the agy program or carrying requests by hand to a web console, so it is
+   described separately, in the [help on translating in a chat](CHAT.en.md).
    Chunk by chunk works with the free key from Step 4, and this guide follows
    that route.
 3. Set the **target language** and the file suffix (language `English`, suffix
-   `en`, say — the result will be named `Book_en.txt`). The language is set once,
-   on the first run.
-4. Pick a step on the roadmap and press the start button — it names the step it
-   will run: **▶ Start: Translation**. There are two routes:
+   `en`, say — the result will be named `Book_en.txt`) and press **"Create the
+   project"**. The language is set once.
 
-**Just translate it (the quick route).** Pick **Translation** on the roadmap and
-start. The program will warn you that there is no glossary — confirm. The book
-will be split into chunks and translated straight away. Good for short texts and
-for a first look.
+From here the monitor goes by phases: **Project → Glossary and passport →
+Translation → Assess translation → Fixes → Export**. Clicking a phase opens its
+card. The **"Next: …"** line in the card says what to do, and the card's main
+button does it. There are two routes:
 
-**The careful route (recommended for books).** Run **Extraction** first: the
-program reads the whole book and gathers a **glossary** — the names and terms with
-their translations. When the step finishes, open the **Glossary** section, read it
-through and correct the names (this is the most valuable thing you can do by hand;
-it is what makes names the same from beginning to end). Then run **Translation**.
+**Just translate it (the quick route).** Open the **Translation** phase and press
+**"Translate"**. The program will warn you that there is no glossary — confirm.
+Good for short texts and for a first look.
 
-There are two optional steps on the roadmap between them, and both are worth the
-time. **Glossary review** — the model reads the whole book and says what is wrong
-with the list; every finding is yours to accept or dismiss. **Passport** — the
-decisions made once for a whole book: what person the narration is in, what tense,
-the form of address, who the cast are and what gender. Without a passport every
-chunk decides these again, and decides differently.
+**The careful route (recommended for books).** In the **Glossary and passport**
+phase press **"Extract"**: the program reads the whole book and gathers a
+**glossary** — the names and terms with their translations. When the step
+finishes, open the **Glossary** tab, read it through and correct the names (this
+is the most valuable thing you can do by hand; it is what makes names the same
+from beginning to end). Then translate the book in the **Translation** phase.
 
-If you do not know what to press, read the line under the roadmap: it names the
-next step, and the start button is already aimed at it.
+There are two more optional steps in that phase, and both are worth the time.
+**Glossary assessment** — the model reads the whole book and says what is wrong
+with the list; every finding is yours to accept or dismiss. **Book passport** —
+the decisions made once for a whole book: what person the narration is in, what
+tense, the form of address, who the cast are and what gender. Without a passport
+every chunk decides these again, and decides differently.
 
 While the translation runs, the Monitor shows a live log and a map of the book's
 chunks: green ones are translated, grey ones are queued. Any chunk can be opened
 and edited by hand.
 
-> A translation can be interrupted — with the "■ Stop" button or by closing the
-> terminal. The next time Translation runs it picks up where it stopped: finished
-> chunks are not translated again.
+> A translation can be interrupted — with the "■ Stop" button in the card or by
+> closing the terminal. The next run picks up where it stopped: finished chunks
+> are not translated again.
 
 ## Step 7. Collect the result
 
-When every chunk is translated, press **"⬇ Translation"** on the Monitor — a
-`<book>_<suffix>.txt` file downloads. The same file sits in the `txt/` folder
+When every chunk is translated, open the **Export** phase, press **"Assemble the
+text"**, then **"Download the translation"** — a `<book>_<suffix>.txt` file
+downloads. The same file sits in the `txt/` folder
 inside the program's own folder.
 
 That is already a readable translation, and you can stop here. The next three
@@ -177,14 +178,14 @@ chapter three, that a joke went missing, or that the register slipped into
 officialese in one place. So there is a step of its own — **Translation review**:
 one call in which the model reads the finished text whole.
 
-Pick **Translation review** on the roadmap and press start. When it finishes, a
-"Translation review" section appears under the map: a score and a list of
-findings.
+Open the **Assess translation** phase and press **"Assess the translation"**.
+When it finishes, its card shows a score and a list of findings.
 
 > **If the call does not fit.** A request like this is the entire book at once,
 > and on a free tier it may not go through: what blocks it is not the size of the
 > model's window but the quota on input tokens per minute. The program says so
-> with a number and opens the "Run by hand" box for you. Press "Build prompt",
+> with a number and opens the "By hand" box in the card for you. Press "Build the
+> prompt",
 > copy the text, paste it into a web console — [AI Studio](https://aistudio.google.com/),
 > for instance, where the window is a million tokens and no key is needed — then
 > paste the model's whole reply back into the same box and press "Take the
@@ -194,7 +195,7 @@ findings.
 > is refused, the reason stays under the box, with the line, the column and the
 > line itself.
 
-## Step 9. Work through the findings and run Translation again
+## Step 9. Work through the findings and run Fixes
 
 Every finding is **a decision, not a notification**. Nothing applies itself.
 
@@ -204,10 +205,9 @@ Every finding is **a decision, not a notification**. Nothing applies itself.
 - **Done** — you have already fixed it yourself, by hand.
 - The button with the chunk number opens that chunk on the quote itself.
 
-Once you are through them, run **Translation** again. The line under the roadmap
-will say so itself: "Advice queued from the review: 7. Run Translation — it fixes
-only the marked chunks." And so it does: the book is not translated again. Only
-the chunks carrying advice are touched, and not by translating them from scratch
+Once you are through them, open the **Fixes** phase and press **"Fix"**. The
+"Next" line will say so itself: "Edits queued: 7. Run Fixes." The book is not
+translated again. Only the chunks carrying advice are touched, and not by translating them from scratch
 but by correcting the existing text along that advice; the run then checks the
 result, exactly as an ordinary translation does.
 

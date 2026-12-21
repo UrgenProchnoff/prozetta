@@ -230,6 +230,8 @@ export function createDelivery(prefix, ctx) {
         /** The size a chat may grow to by API, at the provider chosen. */
         limit,
         showCost,
+        /** Whether the agent is installed: true, false, or null while not yet asked. */
+        agentInstalled: () => (agent ? !!agent.installed : null),
         /** Nobody but a person can carry it. */
         manual: () => via() === 'manual',
         choose: (v) => { if (v !== via()) choose({ via: v }); },

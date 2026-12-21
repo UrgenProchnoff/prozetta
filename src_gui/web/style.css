@@ -40,6 +40,9 @@
 
 * { box-sizing: border-box; }
 
+/* The gap that pushes what follows to the far end of a row. */
+.spacer { flex: 1; }
+
 body {
     margin: 0;
     background: var(--bg);
@@ -74,7 +77,6 @@ header {
 #breadcrumbs { color: var(--muted); }
 #breadcrumbs a { color: var(--accent); text-decoration: none; }
 
-header .spacer { flex: 1; }
 
 /* A book's screens, as tabs beside the trail: the same five on each of them. */
 .book-tabs { display: flex; gap: 2px; }
@@ -430,7 +432,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
     padding: 8px 0;
     z-index: 5;
 }
-.toolbar .spacer { flex: 1; }
 .toolbar .dirty { color: var(--yellow); font-size: var(--fs-sm); }
 /* Secondary row under the monitor toolbar (language settings), non-sticky so it
    never overlaps the main controls and keeps the layout from shifting. */
@@ -444,19 +445,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
     color: var(--muted);
 }
 .lang-row label { display: inline-flex; align-items: center; gap: 6px; }
-.lang-row-hint { color: var(--muted); font-size: var(--fs-sm); }
-.mon-model { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-md); }
-.mon-model strong { color: var(--text); font-family: ui-monospace, monospace; }
-.mon-model a { color: var(--muted); }
 
 /* --- Monitor: header row, pipeline roadmap, params row --- */
-.mon-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
-.mon-head h2 { margin: 0; }
-.mon-head .spacer { flex: 1; }
 
 .pipe-card { margin-bottom: 14px; }
-.pipe-top { display: flex; align-items: flex-start; gap: 16px; }
-.pipe-reset { font-size: var(--fs-sm); padding: 3px 10px; white-space: nowrap; }
 .pipe-steps { display: flex; flex: 1; align-items: flex-start; min-width: 0; overflow-x: auto; padding-bottom: 2px; }
 .pipe-step {
     display: flex;
@@ -517,22 +509,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 }
 .pipe-line { flex: 1; height: 2px; background: var(--border); margin-top: 15px; min-width: 18px; }
 .pipe-line.done { background: var(--green); }
-.pipe-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
-    flex-wrap: wrap;
-}
-.pipe-actions .spacer { flex: 1; }
-.pipe-hint { font-size: var(--fs-md); }
 .btn-inline { margin-left: 6px; padding: 2px 10px; font-size: var(--fs-md); }
 
-.params-card { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; font-size: var(--fs-md); }
-.params-card label { display: inline-flex; align-items: center; gap: 6px; }
-.params-card .spacer { flex: 1; }
 
 table.glossary { width: 100%; border-collapse: collapse; }
 table.glossary th {
@@ -1227,7 +1205,6 @@ table.glossary .pc input[type="radio"], table.glossary .pc input[type="checkbox"
 .pc-len.over { color: var(--red); }
 .pc-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .pc-acts button, .pc-acts select { font-size: var(--fs-sm); padding: 3px 10px; }
-.pc-acts .spacer { flex: 1; }
 
 /* Passport: the point-of-view map as a strip. The question a person asks of it
    is "does the alternation look right and where are the gaps", which a bar
@@ -1641,7 +1618,6 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .phase-next { margin: 8px 0 0; color: var(--muted); }
 .phase-body { margin-top: 12px; }
 .phase-actions, .xc-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-.phase-actions .spacer, .xc-actions .spacer, .phase-head .spacer { flex: 1; }
 
 /* The ⋯ menu: what is rare or loses something, kept out of the way of the main button. */
 .menu { position: relative; }
@@ -1678,7 +1654,6 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .exchange { display: flex; flex-direction: column; gap: 8px; }
 .xc-row { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .xc-head { display: flex; align-items: center; gap: 8px; }
-.xc-head .spacer { flex: 1; }
 .xc-row textarea { width: 100%; margin-top: 10px; }
 .xc-fields { margin-top: 8px; }
 
@@ -1689,3 +1664,34 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .smp-swatch span { height: 34px; border: 1px solid var(--border); border-radius: var(--radius); }
 .smp-swatch small { color: var(--muted); }
 .smp-radius { padding: 10px 16px; border: 1px solid var(--accent); }
+
+/* --- The monitor: status line, the phase cards' steps, the log that folds --- */
+.mon-status { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; color: var(--muted); font-size: var(--fs-md); }
+.mon-status:empty { display: none; }
+.mon-running { color: var(--accent); }
+.pipe-step.clickable { cursor: pointer; }
+.pipe-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+
+.phase-reason { color: var(--muted); font-size: var(--fs-md); }
+.phase-next .btn-inline { margin-left: 8px; }
+.phase-card a:not(.btn) { color: var(--accent); }
+
+/* A step inside a phase: its name, how it stands, its buttons. */
+.ph-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.ph-row:last-child { border-bottom: none; }
+.ph-row-name { font-weight: 600; }
+.ph-row-state { color: var(--muted); font-size: var(--fs-md); }
+.ph-sub { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.ph-section { margin-bottom: 12px; }
+.ph-section-head { font-weight: 600; margin-bottom: 4px; }
+
+/* Picking the mode of a book not created yet. */
+.ph-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.ph-mode { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); cursor: pointer; }
+.ph-mode:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ph-mode > span { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 700px) { .ph-modes { grid-template-columns: 1fr; } }
+
+.log-head { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+.monitor-grid.log-closed { grid-template-columns: 1fr auto; }
+.monitor-grid.log-closed .log-pane { display: none; }

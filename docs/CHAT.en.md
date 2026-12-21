@@ -4,12 +4,12 @@ Chunk-by-chunk translation translates each chunk on its own: the model sees
 only that chunk and the hints from the glossary. Translating in a chat works
 differently. A model with a million-token window (Gemini 4 Neon, Hydrogen) holds
 the whole book in one chat. It reads the book first and makes the glossary and
-the passport. Then it translates in batches, each batch with the book
-translated so far in view. On Halting State this halved the inconsistencies
+the passport. Then it translates in turns of several chunks, each turn with the
+book translated so far in view. On Halting State this halved the inconsistencies
 between chunks: formal and informal address, recurring terms, references back.
 
-A request reaches the model in one of three ways. They are the tabs at the top
-of a step's card:
+A request reaches the model in one of three ways. They are the tabs in a phase's
+card:
 
 - **"By hand".** The program builds the request. You copy it into a web
   console's chat (Google AI Studio) and paste the answer back into the program.
@@ -37,39 +37,45 @@ When a chat cannot be continued, the program asks whether to open a new one.
 
 ## Turning it on
 
-At the top of the monitor is a switch: **"In a chat" / "Chunk by chunk"**. A new
-book opens in a chat. The mode belongs to the book and can be switched at any
-time: both write into the same chunks, glossary and passport. You can, for
-instance, prepare the glossary and the passport in a chat and translate chunk by
-chunk.
+The mode is picked when the project is created, in the monitor's "Project" card.
+If the program finds agy, "In a chat" is ticked to begin with. Later the
+monitor's status line switches it at any time: both write into the same chunks,
+glossary and passport. You can, for instance, prepare the glossary and the
+passport in a chat and translate chunk by chunk.
+
+Chunks are larger in a chat. While nothing is translated, switching modes offers
+to cut the book again for the new mode.
 
 With only a free Google key, and neither agy nor a million-token web console, it
 is simpler to switch the book to "Chunk by chunk": that route is described in the
 monitor's help. By API on a free key only a small book can be translated in a
 chat ("By API" below says why).
 
-## The steps
+## Phases
 
-In a chat the monitor has steps of its own:
+The monitor's phases are the same as chunk by chunk:
 
-**Project → Preparation → Batch translation → Assess translation → Fixes →
+**Project → Glossary and passport → Translation → Assess translation → Fixes →
 Export**
 
-Between preparation and translation the glossary can be checked against the
-series' previous book and thinned out. Those buttons, "Reference check" and
-"Pruning", are in the glossary editor (below). The line under the steps
-names the next one, and the **"▶ Start"** button does it. Below the steps is the
-card of the selected step, with its settings and buttons.
+In a chat, "Glossary and passport" is the preparation in one chat, and
+"Translation" and "Fixes" go in turns. Between preparation and translation the
+glossary can be checked against the series' previous book and thinned out. Those
+buttons, "Reference check" and "Pruning", are in the glossary editor (below).
+The "Next: …" line in a phase's card says what to do, and the card's main
+button does it.
 
-At the top of the card are the tabs **"By hand"**, **"CLI agent"** and
+In the card are the tabs **"By hand"**, **"CLI agent"** and
 **"API"**. "CLI agent" shows agy's version, the quota left and a **"model"**
 list — the same agy models as the large model's settings. The quota is for the
 chosen model's family. "API" shows the provider and the model. The model and the
 provider from the settings are marked ★.
 
-From "CLI agent" and "API", Start carries a step all the way: it builds the
-requests, sends them and applies the answers. From "By hand" it builds the
-requests, and they appear in the card.
+From "CLI agent" and "API", the main button carries a step all the way: it
+builds the requests, sends them and applies the answers. From "By hand" it builds
+the requests, and they appear in the card; while the program waits for an
+answer there is no main button, and the button under the answer field saves it.
+"Build again" and "Take the turn back" are in the card's ⋯ menu.
 
 ### Project
 
@@ -79,8 +85,7 @@ end of a chapter closes it sooner. Chunks are larger than in chunk-by-chunk
 translation because the chat itself holds the context. Too large gets in the
 way of fixes, since a fix turn rewrites a chunk whole.
 
-The target language and the file suffix are set in the fields under the steps,
-before the project is made. Write the language the way the model's instructions
+The target language and the file suffix are set in the same card. Write the language the way the model's instructions
 expect it: "German" with English instructions, «немецкий» with Russian ones.
 
 The size is recorded in the project, and marking the narrators in the passport
@@ -183,10 +188,10 @@ become findings in the glossary editor too, and nothing is deleted by itself.
 Pruning leaves entries marked "checked" alone. The forms of one word are deleted
 only together.
 
-### Batch translation
+### Translation
 
-Each turn sends a batch of chunks. The chat holds everything translated before
-it.
+Each turn sends several chunks. The chat holds everything translated before
+them.
 
 - **"Chunks a turn"**: 10 by default.
 - **"Turns"**: how many turns to send through agy or by API. Empty means to the
@@ -204,15 +209,16 @@ sending stops.
 
 On the **"By hand"** tab:
 
-1. **"Build a turn"**. The label on the turn says where it goes: **"into the
-   same chat"** or **"into a NEW chat"**.
+1. **"Build a turn"** — the card's main button. The label on the turn says where
+   it goes: **"into the same chat"** or **"into a NEW chat"**.
 2. **"Copy"**, and paste the turn into the model's chat.
 3. Paste the whole answer into the field. If the answer broke off midway, ask
    the model to continue and paste both pieces one after the other.
 4. In **"Chat in the console, tokens"**, enter the chat size the console shows
    after the answer. The model's reasoning stays in the chat, and the program
    cannot see it. Without this number the program may open a new chat too late.
-5. **"Save and import"**.
+5. **"Save and import"**. The next turn is built by itself, unless the chat is
+   nearly full.
 
 ### Changing chats and the summary of decisions
 
@@ -239,23 +245,23 @@ chat. Or go on from the "API" tab: it can continue any chat.
 
 ### Assess translation
 
-The same step as in chunk-by-chunk translation: the model reads the finished
-translation whole and finds what is wrong. You accept the findings on the
-monitor. If the large model in the settings is agy, the assessment also runs on
+The same phase as in chunk-by-chunk translation: the model reads the finished
+translation whole and finds what is wrong. The findings are decided in its
+card. If the large model in the settings is agy, the assessment also runs on
 the subscription.
 
 ### Fixes
 
 Chunks with accepted assessment advice go back into the chat: the advice and the
-current translation. The step works like batch translation, except that
-the buttons here are **"Send the fixes"** and, on the "By hand" tab, **"Build a
-fix turn"**. A fix turn does not rewrite a
+current translation. The phase works like translation, except that the main
+button here is **"Send the fixes"** and, on the "By hand" tab, **"Build a fix
+turn"**. A fix turn does not rewrite a
 chunk you have edited by hand.
 
 ### Export
 
 Assembles the text, as after chunk-by-chunk translation. The FB2 is assembled on
-the "Book" page.
+the "Book" tab.
 
 ## Through agy
 
@@ -289,7 +295,7 @@ How it works:
 - Each chat is one agy conversation. The next turn continues the same
   conversation, and earlier turns are read from the cache.
 - An answer is saved as soon as its turn ends. A turn that ends in an error
-  stops the work. The next Start carries on from what is missing.
+  stops the work. The next run carries on from what is missing.
 - agy compacts a conversation by itself when it fills up, and the chat would
   then hold a retelling of the book instead of the book. So the compaction
   threshold is raised to 950 thousand.
@@ -316,7 +322,7 @@ model is on agy, it is Google, with the model the card keeps for the API.
 
 For Google the model is picked from the list the service gives your key, those
 with a window of 100 thousand tokens or more. For the others its name is typed.
-A strong model is needed: a small one translates worse in batches than chunk by
+A strong model is needed: a small one translates worse in a chat than chunk by
 chunk.
 
 An API keeps no conversation, so **every turn sends the whole chat again**: the

@@ -3,6 +3,7 @@
 import { app, esc, api, toast, fmtDate, setCrumbs, crumbHome, setHelp } from '../ui/core.js';
 import { t } from '../i18n.js';
 import { ask, askFields } from '../ui/dialog.js';
+import { translatorGaps, PROVIDER_GROUP } from '../ui/readiness.js';
 
 export async function renderSettings() {
     setCrumbs(`${crumbHome()} / ${esc(t('settings.title'))}`);
@@ -270,24 +271,10 @@ export async function renderSettings() {
         return gid ? t('cfg.group.' + gid) : p;
     };
 
-    // What is still missing before a book can be translated. Checked from what
-    // is filled in rather than by calling anything: three test calls on every
-    // visit to this page would cost real quota to tell someone what they can
-    // already see.
+    // What is still missing before a book can be translated (ui/readiness.js,
+    // which the monitor asks too).
     function readiness(provider) {
-        const gaps = [];
-        const field = (gid, key) => groups.find(g => g.id === gid)?.fields.find(f => f.key === key);
-        const filled = (gid, key) => {
-            const f = field(gid, key);
-            return f ? (f.type === 'secret' ? !!f.set : String(f.value || '').trim() !== '') : false;
-        };
-        const needs = { local: ['baseUrl'], google: ['apiKey'], groq: ['baseUrl', 'apiKey'] };
-        const gid = Object.keys(groupProvider).find(k => groupProvider[k] === provider);
-        for (const key of needs[provider] || []) {
-            if (!filled(gid, key)) gaps.push(t('cfg.label.' + key));
-        }
-        if (!filled(gid, 'modelName')) gaps.push(t('cfg.label.modelName'));
-        return { gaps, gid };
+        return { gaps: translatorGaps(groups, provider), gid: PROVIDER_GROUP[provider] };
     }
 
     function readyHtml(provider = activeProvider) {

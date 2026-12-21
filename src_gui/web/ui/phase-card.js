@@ -13,8 +13,10 @@ import { t } from '../i18n.js';
  * @param {object} p
  *   title    the phase's name
  *   next     what to do next, one sentence; empty for none
+ *   nextHtml HTML after it: a way to the phase it names
  *   body     the phase's own content, as HTML
- *   primary  { label, disabled, title } — the main action; absent for none
+ *   primary  { label, disabled, title, reason, reasonHtml } — the main action;
+ *            absent for none. `reason` says why it is disabled, beside it.
  *   stop     { disabled } — Stop, while the phase runs; absent for none
  *   menu     [{ action, label, danger, disabled }] — the ⋯ menu; empty for none
  */
@@ -30,10 +32,12 @@ export function phaseCardHtml(p) {
             <span class="spacer"></span>
             ${menu}
         </div>
-        ${p.next ? `<div class="phase-next">${esc(t('phase.next', { text: p.next }))}</div>` : ''}
+        ${p.next ? `<div class="phase-next">${esc(t('phase.next', { text: p.next }))}${p.nextHtml || ''}</div>` : ''}
         ${p.body ? `<div class="phase-body">${p.body}</div>` : ''}
         <div class="phase-error" hidden></div>
         ${p.primary || p.stop ? `<div class="phase-actions">
+            ${p.primary?.disabled && (p.primary.reason || p.primary.reasonHtml)
+                ? `<span class="phase-reason">${p.primary.reason ? esc(p.primary.reason) : ''}${p.primary.reasonHtml || ''}</span>` : ''}
             <span class="spacer"></span>
             ${p.primary ? `<button type="button" class="primary" data-phase-act="primary" ${p.primary.disabled ? 'disabled' : ''}
                 ${p.primary.title ? `title="${esc(p.primary.title)}"` : ''}>▶ ${esc(p.primary.label)}</button>` : ''}

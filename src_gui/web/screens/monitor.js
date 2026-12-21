@@ -1,79 +1,71 @@
-/* The monitor: a book's pipeline, chunk map, findings and log. */
+/* The monitor: a book's phases, the card of the one chosen, the chunk map, and the log. */
 
-import { app, esc, roundPrefix, findingQuote, glossaryEditText, api, toast, statusLabel, STAGE_BOOK_CALL, stageLabel, fmtNum, usagePanelHtml, setCrumbs, crumbHome, setBookTabs, setHelp, crumbBook } from '../ui/core.js';
+import { app, esc, fmtDate, roundPrefix, findingQuote, glossaryEditText, api, toast, statusLabel, fmtNum, usagePanelHtml, setCrumbs, crumbHome, setBookTabs, setHelp, crumbBook } from '../ui/core.js';
 import { setCleanup } from '../ui/router.js';
 import { manualCallBox, wireBookCalls } from '../ui/bookcall.js';
-import { CHAT_STAGES, chatJobStep, undecidedFindings, createChatRoute } from '../ui/chat-route.js';
+import { undecidedFindings, mapMissing, createChatRoute } from '../ui/chat-route.js';
+import { phaseCardHtml, wirePhaseCard } from '../ui/phase-card.js';
+import { showError } from '../ui/notice.js';
+import { translatorGaps, PROVIDER_GROUP } from '../ui/readiness.js';
 import { t } from '../i18n.js';
 import { ask } from '../ui/dialog.js';
 
+/**
+ * A book's phases, the same in both modes. The mode decides what happens
+ * inside a phase — who translates, how the glossary and the passport are made
+ * — not which phases there are: switching it used to swap one map for another.
+ */
+const PHASES = ['book', 'prep', 'translate', 'assess', 'fix', 'export'];
+const PHASE_LABEL = {
+    book: 'ph.book', prep: 'ph.prep', translate: 'mon.stepTranslate',
+    assess: 'mon.stepAssess', fix: 'chat.stepFix', export: 'mon.stepExport',
+};
+/** What a book cannot be finished without; the rest makes it better. */
+const SPINE = new Set(['book', 'prep', 'translate', 'export']);
+/** The chat tool's step behind a phase, in a chat. */
+const CHAT_STEP = { prep: 'c.prep', translate: 'c.batch', fix: 'c.fix' };
+
+/** The phase a running job belongs to, from the stage the server names. */
+function phaseOfJob(rs) {
+    if (!rs) return null;
+    if (rs === 'prep.init' || rs === 'rechunk') return 'book';
+    if (['1', 'glossary', 'passport', 'povmap'].includes(rs) || rs.startsWith('prep.')) return 'prep';
+    if (rs === '2.advice' || rs === 'batch.fix') return 'fix';
+    if (rs === '2' || rs.startsWith('batch.')) return 'translate';
+    if (rs === 'review') return 'assess';
+    if (rs === 'export') return 'export';
+    return null; // the reference check and the clean-up belong to the glossary
+}
+
+const LOG_KEY = 'prozetta.monitor.log';
+
 export async function renderMonitor(prefix) {
+    const P = encodeURIComponent(prefix);
     setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
     setBookTabs(prefix, 'monitor');
     setHelp('monitor');
 
-    // The active model is chosen in Settings; the monitor only displays it.
-    let activeProvider = 'local';
-    try { activeProvider = (await api('/api/config')).activeProvider || 'local'; } catch { /* keep default */ }
-    // Show the same friendly label as the settings card (provider → config group).
-    const providerGroup = { local: 'logic_model', google: 'google_model', groq: 'groq_model' };
-    const activeProviderLabel = t('cfg.group.' + (providerGroup[activeProvider] || 'logic_model'));
+    // The main model is chosen in Settings; the monitor names it and says what
+    // it still lacks, without calling it.
+    let config = null;
+    try { config = await api('/api/config'); } catch { /* named as unknown */ }
+    const provider = config?.activeProvider || 'local';
+    const translatorLabel = t('cfg.group.' + (PROVIDER_GROUP[provider] || 'logic_model'));
+    const translatorModel = config?.groups?.find(g => g.id === PROVIDER_GROUP[provider])?.fields.find(f => f.key === 'modelName')?.value || '—';
+    const gaps = config ? translatorGaps(config.groups, provider) : [];
 
+    const logOpen = localStorage.getItem(LOG_KEY) !== 'closed';
     app.innerHTML = `
-        <div class="mon-head">
-            <h2>${esc(t('mon.heading'))}: ${esc(prefix)}</h2>
-            <span id="m-status" class="badge"></span>
-            <!-- How this book is translated. Both ways write the same chunks,
-                 glossary and passport, so the switch can be made at any point. -->
-            <span id="m-mode" class="mode-switch" title="${esc(t('chat.modeTitle'))}">
-                <button data-mode="chat">${esc(t('chat.modeChat'))}</button>
-                <button data-mode="chunks">${esc(t('chat.modeChunks'))}</button>
-            </span>
-            <span class="spacer"></span>
-            <a id="m-download" class="btn" href="/api/projects/${encodeURIComponent(prefix)}/output">${esc(t('dash.download'))}</a>
-        </div>
-        <div class="card pipe-card">
-            <div class="pipe-top">
-                <div id="m-steps" class="pipe-steps"></div>
-                <button id="m-reset" class="btn danger pipe-reset" title="${esc(t('mon.resetStage1Title'))}">${esc(t('mon.resetStage1'))}</button>
-            </div>
-            <div class="pipe-actions">
-                <div id="m-hint" class="pipe-hint" hidden></div>
-                <span class="spacer"></span>
-                <button id="m-start" class="primary">${esc(t('mon.start'))}</button>
-                <!-- The second route, and for many people the only one: a
-                     subscription to a frontier model is common, an API key is
-                     not. Shown beside Start rather than deduced from a token
-                     count, because which door a person can walk through is not
-                     something the token count knows. -->
-                <button id="m-manual" hidden title="${esc(t('mon.buildPromptTitle'))}">${esc(t('mon.buildPrompt'))}</button>
-                <button id="m-stop" class="danger" disabled>${esc(t('mon.stop'))}</button>
-            </div>
-        </div>
-        <div id="m-chat"></div>
-        <div class="card params-card">
-            <label id="m-lang-wrap" title="${esc(t('mon.langHint'))}">${esc(t('mon.targetLangLabel'))}
-                <input id="m-lang" type="text" placeholder="${esc(t('mon.targetLangPlaceholder'))}" style="width:130px">
-            </label>
-            <label title="${esc(t('mon.langHint'))}">${esc(t('mon.suffixLabel'))}
-                <input id="m-suffix" type="text" placeholder="rus" style="width:56px" maxlength="20">
-            </label>
-            <span class="lang-row-hint">${esc(t('mon.langHint'))}</span>
-            <span class="spacer"></span>
-            <span class="mon-model" id="m-model">${esc(t('mon.modelLabel'))}:
-                <strong>${esc(activeProviderLabel)}</strong>
-                <a href="#/settings" class="cfg-hint">(${esc(t('mon.modelInSettings'))})</a>
-            </span>
-        </div>
-        <div class="monitor-grid">
+        <div id="m-status" class="mon-status"></div>
+        <div class="card pipe-card"><div id="m-steps" class="pipe-steps"></div></div>
+        <div id="m-card"></div>
+        <div class="monitor-grid ${logOpen ? '' : 'log-closed'}">
             <div>
-                <!-- Grouped by the step that made the mark, named as the roadmap
-                     names it. As one line it put "refused by filter" (the cell's
-                     colour, from Translation) beside "refused by the content
-                     filter" (a corner, from Extraction), and a reader who knew a
-                     chunk had been refused took the wrong one of the two. The
-                     groups also show the rule the corners follow: the top two
-                     belong to Extraction, the bottom two to what came after. -->
+                <!-- Grouped by the step that made the mark. As one line it put
+                     "refused by filter" (the cell's colour, from Translation)
+                     beside "refused by the content filter" (a corner, from
+                     Extraction), and a reader who knew a chunk had been refused
+                     took the wrong one of the two. -->
                 <div class="legend">
                     <fieldset class="legend-group" id="m-legend-extract">
                         <legend>${esc(t('mon.stepExtract'))}</legend>
@@ -98,347 +90,69 @@ export async function renderMonitor(prefix) {
                 </div>
                 <div class="grid-hint">${esc(t('mon.gridHint'))}</div>
                 <div id="m-grid" class="chunk-grid"><span class="loading">${esc(t('common.loading'))}</span></div>
-                <div id="m-own-advice"></div>
-                <div id="m-review"></div>
                 <details class="usage-details" open>
                     <summary>${esc(t('usage.heading'))}</summary>
                     <div id="m-usage"></div>
                 </details>
             </div>
-            <div>
+            <div class="log-col">
+                <div class="log-head">
+                    <button id="m-log-toggle" class="btn-sm" aria-expanded="${logOpen}">${esc(t(logOpen ? 'ph.logHide' : 'ph.log'))}</button>
+                </div>
                 <div id="m-log" class="log-pane"></div>
             </div>
         </div>
     `;
 
     const grid = document.getElementById('m-grid');
-    const reviewEl = document.getElementById('m-review');
     const usageEl = document.getElementById('m-usage');
     const logPane = document.getElementById('m-log');
     const statusEl = document.getElementById('m-status');
-    const startBtn = document.getElementById('m-start');
-    const manualBtn = document.getElementById('m-manual');
-    const stopBtn = document.getElementById('m-stop');
     const stepsEl = document.getElementById('m-steps');
-    const hintEl = document.getElementById('m-hint');
-    const langInput = document.getElementById('m-lang');
-    const suffixInput = document.getElementById('m-suffix');
-    const modeEl = document.getElementById('m-mode');
+    const cardEl = document.getElementById('m-card');
+    const gridWrap = document.querySelector('.monitor-grid');
+
+    let summary = null;
+    let running = false;
+    let activeChunk = null;     // 0-based index parsed from the log
+    // The card follows the recommendation until the person picks a phase
+    // themselves; then it stays where they put it.
+    let phaseChosen = false;
+    let selectedPhase = null;
+    // Whole-book calls whose box for carrying them by hand is open, by kind.
+    const manualOpen = new Set();
 
     const chatRoute = createChatRoute(prefix, {
-        el: document.getElementById('m-chat'),
+        el: cardEl,
         summary: () => summary,
-        selected: () => selectedStage,
+        selected: () => (isChat() ? CHAT_STEP[selectedPhase] : null) || null,
         appendSeparator: (text) => appendSeparator(text),
-        langInput, suffixInput,
-        onChange: () => applyRecommendation(),
+        onChange: () => drawAll(),
         onJobStarted: () => watchJob(),
+        drawCard: () => drawCard(),
     });
     const isChat = () => chatRoute.mode() === 'chat';
 
-    // Size the console to the window. In two columns the console's column is
-    // sticky under the header, so it is sized to fill the window from there
-    // down to just above the footer — whatever stands above the grid. It used
-    // to be sized from where the grid starts on the page, which held while the
-    // roadmap was all that stood above it; the chat card is taller and changes
-    // height as it loads, and the console came out at its 320 px floor, or
-    // longer than the window, and changed with every redraw of the card.
-    // In one column nothing sticks, and the console ends above the footer.
+    // --- the log, sized to the window and folded away on request ---
+
+    // In two columns the log's column is sticky under the header, so it is
+    // sized to fill the window from there down to just above the footer.
     const footerEl = document.querySelector('footer');
-    const gridWrap = document.querySelector('.monitor-grid');
     const STICKY_TOP = 56; // .monitor-grid > div:last-child { top }
     function fitLog() {
-        const reserved = (footerEl?.offsetHeight || 0) + 20 /* main bottom padding */;
+        const reserved = (footerEl?.offsetHeight || 0) + 20 /* main bottom padding */ + 36 /* the log's own head */;
         const sticky = getComputedStyle(gridWrap.lastElementChild).position === 'sticky';
         const top = sticky ? STICKY_TOP : gridWrap.getBoundingClientRect().top + window.scrollY;
         logPane.style.height = Math.max(320, window.innerHeight - top - reserved) + 'px';
     }
     window.addEventListener('resize', fitLog);
-
-    // Language is fixed when the project is created (at extraction). For an existing
-    // project show its saved values, disabled; editable only before extraction.
-    let suffixTouched = false;
-    suffixInput.addEventListener('input', () => { suffixTouched = true; });
-    langInput.addEventListener('input', () => {
-        if (suffixTouched) return;
-        // Best-effort auto-suffix from ASCII letters of the language name.
-        const ascii = langInput.value.toLowerCase().replace(/[^a-z]/g, '').slice(0, 3);
-        if (ascii) suffixInput.value = ascii;
+    document.getElementById('m-log-toggle').addEventListener('click', (e) => {
+        const open = gridWrap.classList.toggle('log-closed') === false;
+        localStorage.setItem(LOG_KEY, open ? 'open' : 'closed');
+        e.target.textContent = t(open ? 'ph.logHide' : 'ph.log');
+        e.target.setAttribute('aria-expanded', String(open));
+        if (open) { fitLog(); logPane.scrollTop = logPane.scrollHeight; }
     });
-
-    // Reflect whether the project already exists: once created, the language is
-    // locked in and the inputs become read-only with the saved values.
-    function syncLangControls() {
-        const created = !!summary && summary.total > 0;
-        langInput.disabled = created;
-        suffixInput.disabled = created;
-        if (created) {
-            langInput.value = summary.metadata?.targetLanguage || '';
-            suffixInput.value = summary.metadata?.langSuffix || '';
-        }
-    }
-
-    let activeChunk = null; // 0-based index parsed from the log
-    let running = false;
-    // Start follows the recommendation until the person picks a step themselves.
-    // It used to follow it once, on load, and then hold — but findings are
-    // accepted on this very page, so the line would start saying "run
-    // Translation" while the button still pointed at whatever it pointed at
-    // before, with nothing on screen admitting the two disagreed.
-    let stageChosen = false;
-    let selectedStage = '1'; // which runnable step of the roadmap Start will launch
-
-    // Where is the project in the pipeline? Drives the recommended next stage.
-    function recommend(s) {
-        if (isChat()) return chatRoute.recommend(s);
-        if (!s || s.total === 0)
-            return { stage: '1', text: t('rec.notCreated') };
-        // A glossary made another way — in one chat, from the whole book — is
-        // what extraction would have produced; the step is not owed then.
-        if (s.extracted < s.total && !s.glossaryCount)
-            return { stage: '1', text: t('rec.stage1Incomplete', { done: s.extracted, total: s.total }) };
-        const done = s.statuses.success + s.statuses.best_effort;
-        // Advice accepted from the review is work the person has already agreed
-        // to, waiting on a run that applies it. It has to be said before "the
-        // book is translated, go and export it" — that sentence used to arrive
-        // at exactly the moment the answer was "run Translation again", which is
-        // what sent at least one reader off to make every fix by hand.
-        const queued = (s.adviceQueue || []).reduce((n, q) => n + q.items.length, 0);
-        if (queued)
-            return { stage: '2', text: t('rec.adviceQueued', { n: queued }) };
-        // What is next is a person's decision, not a run: nothing for Start to
-        // aim at. Export stays a click away on the roadmap.
-        if (done >= s.total && undecidedFindings(s))
-            return { stage: null, findings: true, text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
-        if (done >= s.total)
-            return { stage: 'export', text: t('rec.allDone') };
-        if (!s.glossaryCount)
-            return { stage: '2', text: t('rec.glossaryEmpty') };
-        // The passport decides what a single chunk cannot: who narrates, whether
-        // the reader is addressed formally, which gendered forms to use. Without
-        // one those are re-decided per chunk, which is a coin flip — measured 35
-        // masculine against 36 feminine for one female narrator.
-        //
-        // Only before translation starts. Arriving halfway, a passport makes the
-        // second half consistent and the first half different from it, and the
-        // seam is worse than the drift. And only with a glossary in hand: the
-        // passport draws its candidate cast from it, and on two of four measured
-        // books the other source alone found nobody at all.
-        if (needsPassport(s) && done === 0)
-            return { stage: 'passport', text: t('rec.noPassport') };
-        return { stage: '2', text: t('rec.canTranslate', { glossary: s.glossaryCount }) };
-    }
-
-    // A passport is expected only where one could exist: it is built by a single
-    // call to the large model, and with that switched off the step is not
-    // available to take.
-    function needsPassport(s) {
-        if (!s || s.bookModel?.enabled === false) return false;
-        return !s.passport || !!s.passport.broken;
-    }
-
-    // Returns a warning string if the chosen stage breaks the recommended order
-    // (extraction → review glossary → translation), or null if it's safe.
-    function preflight(stage, s) {
-        // Rebuilding a passport replaces narration, the cast, their dossiers and
-        // the map — everything the editor invites you to correct. The stage keeps
-        // a backup, but a call is spent either way, so the question is worth
-        // asking before it is.
-        if (stage === 'passport') {
-            return s?.passport?.edited ? t('pre.passportEdited') : null;
-        }
-        if (stage !== '2') return null;
-        if (!s || s.total === 0)
-            return t('pre.notCreated');
-        if (s.extracted < s.total && !s.glossaryCount)
-            return t('pre.stage1Incomplete', { done: s.extracted, total: s.total });
-        if (!s.glossaryCount)
-            return t('pre.glossaryEmpty');
-        // Not on a resumed book: it is already being translated without one, the
-        // choice was made, and a dialog on every restart is nagging rather than
-        // warning.
-        const started = s.statuses.success + s.statuses.best_effort;
-        if (needsPassport(s) && started === 0)
-            return t('pre.noPassport');
-        // The glossary answering one question twice. Warned, never blocked: on a
-        // suffixing language most groups are a singular beside its plural and
-        // perfectly fine, and the code cannot tell which is which in a language
-        // nobody told it about. Same reason it is only shown before the first
-        // chunk — a book already half translated has lived with the answer.
-        if (s.glossaryForms?.groups && started === 0) {
-            const worst = s.glossaryForms.top?.[0];
-            return t('pre.glossaryForms', {
-                n: s.glossaryForms.groups,
-                example: worst ? worst.entries.map(e => `${e.original} → ${e.translation}`).join('  /  ') : '',
-            });
-        }
-        return null;
-    }
-
-    // Pipeline roadmap: extraction → glossary review → translation → export.
-    // Clicking a runnable step selects what Start will launch; the glossary is
-    // a human step (review the terms), so it has no data-stage and no selection.
-    function drawSteps() {
-        const s = summary;
-        const total = s?.total || 0;
-        const done = s ? s.statuses.success + s.statuses.best_effort : 0;
-        const rec = recommend(s).stage;
-        // Whole-book steps exist only if there is a large model to run them.
-        // Showing them switched off would be worse than not showing them: they
-        // would look like stages the project has failed to complete.
-        const withBook = s?.bookModel ? s.bookModel.enabled !== false : true;
-        const steps = [
-            // `spine` marks what a translated book cannot exist without. The rest
-            // make it better and can be skipped, and seven identical circles gave
-            // no way to tell which was which — a person reading them saw seven
-            // obligations.
-            { stage: '1', spine: !(s?.glossaryCount && s.extracted < total), name: t('mon.stepExtract'), sub: total ? `${s.extracted}/${total}` : '—', done: total > 0 && s.extracted >= total },
-            { stage: null, spine: true, name: t('mon.stepGlossary'), sub: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : '—', done: !!s?.glossaryCount },
-            // The review is optional but sits before translation on purpose: its
-            // whole value is fixing the cheat sheet before it has been used on
-            // 150 chunks.
-            { stage: 'glossary', name: t('mon.stepReview'),
-              sub: s?.glossaryReview ? (s.glossaryReview.broken ? t('mon.reviewBroken')
-                    : roundPrefix(s.glossaryReview.round) + (s.glossaryReview.score != null
-                        ? t('mon.reviewSubScore', { n: s.glossaryReview.findings, score: s.glossaryReview.score })
-                        : t('mon.reviewSub', { n: s.glossaryReview.findings }))) : '—',
-              done: !!(s?.glossaryReview && !s.glossaryReview.broken) },
-            { stage: 'passport', name: t('mon.stepPassport'),
-              sub: s?.passport ? (s.passport.broken ? t('mon.passportBroken')
-                    : t('mon.passportSub', { n: s.passport.characters, person: t('mon.person.' + (s.passport.person || 'unknown')) }))
-                  : '—',
-              done: !!(s?.passport && !s.passport.broken) },
-            { stage: '2', spine: true, name: t('mon.stepTranslate'), sub: total ? `${done}/${total}` : '—', done: total > 0 && done >= total },
-            // After translation, because it reads the finished text. The count
-            // shown is what is still open, not what was returned: a finding acted
-            // on disappears by itself when its quote is no longer in the book.
-            { stage: 'review', name: t('mon.stepAssess'),
-              sub: s?.translationReview ? (s.translationReview.broken ? t('mon.assessBroken')
-                    : roundPrefix(s.translationReview.round) + t('mon.assessSub', { n: s.translationReview.open.length, score: s.translationReview.score ?? '—' })) : '—',
-              done: !!(s?.translationReview && !s.translationReview.broken) },
-            // Was permanently unfinished, which read as "you are never done". The
-            // file on disk is the state, and whether the translation has moved
-            // since it was written is the part worth saying.
-            { stage: 'export', spine: true, name: t('mon.stepExport'),
-              sub: s?.exported ? (s.exported.stale ? t('mon.exportStale') : t('mon.exportFresh')) : '—',
-              done: !!(s?.exported && !s.exported.stale) },
-        ].filter(st => withBook || !['passport', 'glossary', 'review'].includes(st.stage));
-        const shown = isChat() ? chatRoute.steps(s, steps) : steps;
-        const runningStep = chatJobStep(summary?.runningStage) || summary?.runningStage;
-        stepsEl.innerHTML = shown.map((st, i) => {
-            const active = !!(runningStep && st.stage === runningStep);
-            const cls = ['pipe-step',
-                st.done ? 'done' : '',
-                st.spine ? 'spine' : 'optional',
-                active ? 'now' : '',
-                st.stage ? 'clickable' : '',
-                st.stage && st.stage === selectedStage ? 'sel' : '',
-            ].filter(Boolean).join(' ');
-            const title = active ? t('mon.stepRunning', { base: st.name })
-                : st.stage === rec ? t('mon.recommendedTag', { base: st.name })
-                : st.spine ? st.name : t('mon.stepOptional', { base: st.name });
-            const star = st.stage === rec && !active ? ' <span class="pipe-star">★</span>' : '';
-            const line = i < shown.length - 1 ? `<div class="pipe-line ${st.done ? 'done' : ''}"></div>` : '';
-            return `<div class="${cls}" ${st.stage ? `data-stage="${st.stage}"` : ''} title="${esc(title)}">
-                <span class="pipe-dot">${active ? '' : st.done ? '✓' : ''}</span>
-                <span class="pipe-name">${esc(st.name)}${star}</span>
-                <span class="pipe-sub">${esc(st.sub)}</span>
-            </div>${line}`;
-        }).join('');
-
-        // The button says which step it will run. Without the name it was the one
-        // control on the screen that could not be checked before pressing it —
-        // the roadmap showed the selection, but only to somebody who knew to look.
-        startBtn.textContent = t('mon.start', { stage: stageLabel(selectedStage) });
-        startBtn.hidden = !selectedStage;
-    }
-
-    stepsEl.addEventListener('click', (e) => {
-        const step = e.target.closest('.pipe-step[data-stage]');
-        if (!step) return;
-        selectedStage = step.dataset.stage;
-        stageChosen = true; // explicit user choice — stop following the recommendation
-        drawSteps();
-        syncManual();
-        chatRoute.draw();
-    });
-
-    /** Whether a step belongs to the roadmap of the mode on screen. */
-    function validStage(stage) {
-        return isChat() ? (CHAT_STAGES.has(stage) || stage === 'review' || stage === 'export') : !CHAT_STAGES.has(stage);
-    }
-
-    function drawMode() {
-        const m = chatRoute.mode();
-        modeEl.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-        document.getElementById('m-reset').hidden = m === 'chat';
-        document.getElementById('m-legend-extract').hidden = m === 'chat';
-        // The main model translates chunk by chunk; in a chat agy or the
-        // person's console does, and the review uses the large model.
-        document.getElementById('m-model').hidden = m === 'chat';
-        const hint = t(m === 'chat' ? 'chat.langHint' : 'mon.langHint');
-        document.querySelector('.lang-row-hint').textContent = hint;
-        document.getElementById('m-lang-wrap').title = hint;
-        // The chat route has its own article: the monitor's describes the
-        // chunk-by-chunk steps this mode does not show.
-        setHelp(m === 'chat' ? 'chat' : 'monitor');
-    }
-
-    modeEl.addEventListener('click', async (e) => {
-        const b = e.target.closest('[data-mode]');
-        if (!b || b.dataset.mode === chatRoute.mode()) return;
-        // A book not created yet has nothing to record the mode in: the step
-        // that creates it does.
-        if (summary?.total) {
-            try { await api(`/api/projects/${encodeURIComponent(prefix)}/mode`, { method: 'POST', body: { mode: b.dataset.mode } }); }
-            catch (err) { toast(err.message, 'error'); return; }
-        }
-        chatRoute.setMode(b.dataset.mode);
-        stageChosen = false;
-        drawMode();
-        drawGrid();
-        applyRecommendation();
-        chatRoute.draw();
-        if (isChat()) chatRoute.loadDelivery();
-    });
-
-    function applyRecommendation() {
-        const rec = recommend(summary);
-        const before = selectedStage;
-        // Not while a stage runs: the button is disabled anyway, and re-aiming it
-        // under a person's hand is what the previous behaviour was guarding against.
-        if ((!stageChosen || !validStage(selectedStage)) && !running) selectedStage = rec.stage;
-        drawSteps();
-        syncManual();
-        hintEl.hidden = false;
-        hintEl.textContent = t('mon.recommendPrefix', { text: rec.text });
-        if (rec.findings) {
-            const go = document.createElement('button');
-            go.className = 'btn-inline';
-            go.textContent = t('rec.toFindings');
-            go.addEventListener('click', () => reviewEl.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-            hintEl.append(' ', go);
-        }
-        if (rec.passport) {
-            const go = document.createElement('a');
-            go.className = 'btn btn-inline';
-            go.href = `#/passport/${encodeURIComponent(prefix)}`;
-            go.textContent = t('chat.toPassport');
-            hintEl.append(' ', go);
-        }
-        syncLangControls();
-        fitLog();
-        if (selectedStage !== before) chatRoute.draw();
-    }
-
-    function setRunning(v) {
-        running = v;
-        startBtn.disabled = v;
-        stopBtn.disabled = !v;
-        statusEl.textContent = v ? t('mon.running') : t('mon.stopped');
-        statusEl.className = `badge ${v ? 'b-running' : ''}`;
-        if (!v) { activeChunk = null; }
-    }
 
     /** A rule across the log, so one run is visibly not the previous one. */
     function appendSeparator(text) {
@@ -476,22 +190,510 @@ export async function renderMonitor(prefix) {
         if (m) { activeChunk = parseInt(m[1], 10) - 1; refreshGrid(); }
     }
 
-    let summary = null;
+    // --- where the book stands ---
+
+    const doneOf = s => (s ? s.statuses.success + s.statuses.best_effort : 0);
+    const queuedOf = s => (s?.adviceQueue || []).reduce((n, q) => n + q.items.length, 0);
+    const queuedChunksOf = s => (s?.adviceQueue || []).filter(q => q.items.length).length;
+    const bookModelOn = s => s?.bookModel?.enabled !== false;
+    const runningPhase = () => (running ? phaseOfJob(summary?.runningStage) : null);
+    const phaseName = ph => t(PHASE_LABEL[ph]);
+
+    // A passport is expected only where one could exist: it is built by a single
+    // call to the large model, and with that switched off it cannot be.
+    function needsPassport(s) {
+        if (!s || !bookModelOn(s)) return false;
+        return !s.passport || !!s.passport.broken;
+    }
+
+    /** What to do next, as { phase, text, sub }: `sub` names the step inside the phase. */
+    function recommend(s) {
+        const total = s?.total || 0;
+        if (!total) return { phase: 'book', text: t('rec.create') };
+        const done = doneOf(s);
+        if (!s.glossaryCount) {
+            if (isChat()) {
+                const x = chatRoute.data()?.prep;
+                const answered = (x?.prompts || []).filter(p => p.answered).length;
+                return { phase: 'prep', sub: 'chat', text: t(!x?.prompts?.length ? 'chat.rec.prep' : answered === x.prompts.length ? 'chat.rec.prepApply' : 'chat.rec.prepAnswers') };
+            }
+            // A glossary made another way — in one chat, from the whole book —
+            // is what extraction would have produced; the step is not owed then.
+            if (s.extracted < total) return { phase: 'prep', sub: 'extract', text: t('rec.stage1Incomplete', { done: s.extracted, total }) };
+        }
+        // Advice accepted is work the person has already agreed to; it is said
+        // before "the book is translated, assemble it".
+        if (queuedOf(s)) return { phase: 'fix', text: isChat() ? t('chat.rec.fix', { n: queuedChunksOf(s) }) : t('rec.adviceQueued', { n: queuedOf(s) }) };
+        if (done < total) {
+            // The passport decides what a single chunk cannot: who narrates,
+            // "ты" or "вы", gendered forms. Only before translation starts:
+            // arriving halfway, it makes the second half differ from the first.
+            if (!isChat() && s.glossaryCount && needsPassport(s) && done === 0) return { phase: 'prep', sub: 'passport', text: t('rec.noPassport') };
+            if (mapMissing(s.passport)) return { phase: 'prep', sub: 'povmap', text: t(done ? 'chat.rec.povMapLate' : 'chat.rec.povMap', { n: s.passport.characters }) };
+            if (isChat()) return { phase: 'translate', text: t('chat.rec.batch', { done, total }) };
+            return { phase: 'translate', text: s.glossaryCount ? t('rec.canTranslate', { glossary: s.glossaryCount }) : t('rec.glossaryEmpty') };
+        }
+        if (undecidedFindings(s)) return { phase: 'assess', text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
+        return { phase: 'export', text: t('rec.allDone') };
+    }
+
+    /** How each phase stands, for the map: { done, sub }. */
+    function phaseState(ph, s) {
+        const total = s?.total || 0;
+        const done = doneOf(s);
+        const queued = queuedChunksOf(s);
+        switch (ph) {
+            case 'book': return { done: total > 0, sub: total ? t('chat.chunksN', { n: total }) : '—' };
+            case 'prep': return { done: !!s?.glossaryCount, sub: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : '—' };
+            case 'translate': return { done: total > 0 && done >= total, sub: total ? `${done}/${total}` : '—' };
+            case 'assess': {
+                const r = s?.translationReview;
+                return { done: !!(r && !r.broken),
+                    sub: r ? (r.broken ? t('mon.assessBroken') : roundPrefix(r.round) + t('mon.assessSub', { n: r.open.length, score: r.score ?? '—' })) : '—' };
+            }
+            case 'fix': return { done: !!s?.translationReview && !queued && !undecidedFindings(s),
+                sub: queued ? t('chat.queuedSub', { n: queued }) : undecidedFindings(s) ? t('chat.undecidedSub', { n: undecidedFindings(s) }) : '—' };
+            case 'export': return { done: !!(s?.exported && !s.exported.stale),
+                sub: s?.exported ? t(s.exported.stale ? 'mon.exportStale' : 'mon.exportFresh') : '—' };
+        }
+        return { done: false, sub: '—' };
+    }
+
+    // --- the map and the status line ---
+
+    function drawSteps() {
+        const rec = recommend(summary).phase;
+        const now = runningPhase();
+        stepsEl.innerHTML = PHASES.map((ph, i) => {
+            const st = phaseState(ph, summary);
+            const cls = ['pipe-step', 'clickable', st.done ? 'done' : '', SPINE.has(ph) ? 'spine' : 'optional',
+                ph === now ? 'now' : '', ph === selectedPhase ? 'sel' : ''].filter(Boolean).join(' ');
+            const title = ph === now ? t('mon.stepRunning', { base: phaseName(ph) })
+                : ph === rec ? t('mon.recommendedTag', { base: phaseName(ph) })
+                : SPINE.has(ph) ? phaseName(ph) : t('mon.stepOptional', { base: phaseName(ph) });
+            const star = ph === rec && ph !== now ? ' <span class="pipe-star">★</span>' : '';
+            const line = i < PHASES.length - 1 ? `<div class="pipe-line ${st.done ? 'done' : ''}"></div>` : '';
+            return `<div class="${cls}" data-phase="${ph}" title="${esc(title)}" role="button" tabindex="0">
+                <span class="pipe-dot">${ph === now ? '' : st.done ? '✓' : ''}</span>
+                <span class="pipe-name">${esc(phaseName(ph))}${star}</span>
+                <span class="pipe-sub">${esc(st.sub)}</span>
+            </div>${line}`;
+        }).join('');
+    }
+
+    function drawStatus() {
+        const s = summary;
+        if (!s?.total) { statusEl.innerHTML = ''; return; }
+        const now = runningPhase();
+        const m = chatRoute.mode();
+        statusEl.innerHTML = `
+            <span class="mode-switch" title="${esc(t('chat.modeTitle'))}">
+                <button data-mode="chat" class="${m === 'chat' ? 'on' : ''}">${esc(t('chat.modeChat'))}</button>
+                <button data-mode="chunks" class="${m === 'chunks' ? 'on' : ''}">${esc(t('chat.modeChunks'))}</button>
+            </span>
+            <span>${esc(t('ph.langLine', { lang: s.metadata?.targetLanguage || '—', suffix: s.metadata?.langSuffix || '—' }))}</span>
+            <span>${esc(t('chat.chunksN', { n: s.total }))}</span>
+            ${now ? `<button class="btn-inline mon-running" data-goto="${now}">${esc(t('ph.busy', { phase: phaseName(now) }))}</button>`
+                : running ? `<span class="mon-running">${esc(t('mon.running'))}</span>` : ''}`;
+    }
+
+    function selectPhase(ph) {
+        selectedPhase = ph;
+        phaseChosen = true;
+        drawSteps();
+        drawCard();
+    }
+    stepsEl.addEventListener('click', (e) => {
+        const step = e.target.closest('[data-phase]');
+        if (step) selectPhase(step.dataset.phase);
+    });
+    stepsEl.addEventListener('keydown', (e) => {
+        const step = e.target.closest('[data-phase]');
+        if (step && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectPhase(step.dataset.phase); }
+    });
+
+    statusEl.addEventListener('click', async (e) => {
+        const go = e.target.closest('[data-goto]');
+        if (go) { selectPhase(go.dataset.goto); return; }
+        const b = e.target.closest('[data-mode]');
+        if (b && b.dataset.mode !== chatRoute.mode()) await switchMode(b.dataset.mode);
+    });
+
+    const sizeTokens = size => (size ? size.base + size.overflow : 0);
+
+    /**
+     * The mode belongs to the book and can be switched at any time. Its chunk
+     * size goes with the mode it was cut for: a chat's are several times larger.
+     * While nothing is translated the book can be cut again; after, it cannot.
+     */
+    async function switchMode(m) {
+        const c = chatRoute.data();
+        let rechunk = false;
+        if (c?.chunkSize && c.modeSizes && sizeTokens(c.chunkSize) !== sizeTokens(c.modeSizes[m])) {
+            if (c.translatedAny) {
+                toast(t('ph.sizeKept', { n: fmtNum(sizeTokens(c.chunkSize)) }), 'ok');
+            } else {
+                rechunk = await ask({
+                    text: t('ph.rechunkAsk', { from: fmtNum(sizeTokens(c.chunkSize)), to: fmtNum(sizeTokens(c.modeSizes[m])),
+                        mode: t(m === 'chat' ? 'chat.modeChat' : 'chat.modeChunks') }),
+                    confirm: t('ph.rechunk'), cancel: t('ph.keepSize'),
+                });
+            }
+        }
+        try {
+            const r = await api(`/api/projects/${P}/mode`, { method: 'POST', body: { mode: m, rechunk } });
+            if (r.rechunk) { appendSeparator(t('mon.logRunSeparator', { stage: t('ph.rechunk') })); watchJob(); }
+        } catch (err) { toast(err.message, 'error'); return; }
+        chatRoute.setMode(m);
+        phaseChosen = false;
+        drawAll();
+        if (isChat()) chatRoute.loadDelivery();
+    }
+
+    // --- the phase cards ---
+
+    const settingsLink = `<a href="#/settings">${esc(t('nav.settings'))}</a>`;
+    /** Why the main model cannot be called, or null. */
+    const translatorProblem = () => (gaps.length ? { reason: t('ph.noModel', { what: gaps.join(', ') }) + ' ', reasonHtml: settingsLink } : null);
+
+    /** The main action of a phase, disabled while another one runs. */
+    function primaryOf(ph, p) {
+        if (!p) return null;
+        const now = runningPhase() || (running ? ph : null);
+        if (running && now !== ph) return { ...p, disabled: true, reason: t('ph.busy', { phase: phaseName(now || ph) }) };
+        if (running) return { ...p, disabled: true };
+        return p;
+    }
+
+    function bookCard() {
+        const s = summary;
+        const c = chatRoute.data();
+        if (s?.total) {
+            const size = c?.chunkSize ? fmtNum(Math.round(sizeTokens(c.chunkSize) / 2)) : '?';
+            return {
+                body: `<div>${esc(t('ph.made', { n: s.total, tokens: size, lang: s.metadata?.targetLanguage || '—', suffix: s.metadata?.langSuffix || '—' }))}</div>
+                    <div class="cfg-hint">${esc(t(isChat() ? 'ph.modeChatDesc' : 'ph.modeChunksDesc'))}</div>`,
+                menu: c && !c.translatedAny ? [{ action: 'rechunk', label: t('ph.rechunk') }] : [],
+            };
+        }
+        const m = chatRoute.mode();
+        const radio = (mode, desc) => `<label class="ph-mode">
+                <input type="radio" name="ph-mode" id="ph-mode-${mode}" value="${mode}" data-keep ${m === mode ? 'checked' : ''}>
+                <span><strong>${esc(t(mode === 'chat' ? 'chat.modeChat' : 'chat.modeChunks'))}</strong>
+                <span class="cfg-hint">${esc(t(desc))}</span></span></label>`;
+        return {
+            body: `<div class="ph-modes">${radio('chunks', 'ph.modeChunksDesc')}${radio('chat', 'ph.modeChatDesc')}</div>
+                <div class="chat-row">
+                    <label>${esc(t('mon.targetLangLabel'))}
+                        <input id="ph-lang" data-keep type="text" placeholder="${esc(t('mon.targetLangPlaceholder'))}" style="width:150px"></label>
+                    <label>${esc(t('mon.suffixLabel'))}
+                        <input id="ph-suffix" data-keep type="text" placeholder="rus" style="width:64px" maxlength="20"></label>
+                    ${m === 'chat' ? `<label title="${esc(t('chat.chunkTokensHint'))}">${esc(t('chat.chunkTokens'))}
+                        <input id="ph-tokens" data-keep type="number" min="200" step="500" value="${c?.defaults?.chunkTokens || 5000}" style="width:90px"></label>` : ''}
+                </div>`,
+            primary: { label: t('ph.create'), run: () => createProject() },
+        };
+    }
+
+    /** One step inside a phase: its name, how it stands, and a way to run it. */
+    function stepRow({ name, state, optional, run, manual, link, primary }) {
+        return `<div class="ph-row">
+            <span class="ph-row-name">${esc(name)}${optional ? ` <span class="cfg-hint">${esc(t('ph.optional'))}</span>` : ''}</span>
+            <span class="ph-row-state">${esc(state || '')}</span>
+            <span class="spacer"></span>
+            ${link || ''}
+            ${run && !primary ? `<button data-run="${run}" ${running ? 'disabled' : ''}>${esc(t('ph.run'))}</button>` : ''}
+            ${manual ? `<button data-manual="${manual}" aria-expanded="${manualOpen.has(manual)}">${esc(t('ph.manual'))}</button>` : ''}
+        </div>
+        ${manual && manualOpen.has(manual) ? manualCallBox(manual, { open: true }) : ''}`;
+    }
+
+    function prepCard(rec) {
+        const s = summary;
+        const total = s?.total || 0;
+        const sub = rec.phase === 'prep' ? rec.sub : null;
+        const rows = [];
+        let primary = null;
+        if (isChat()) {
+            rows.push(`<div class="ph-sub"><div class="ph-row"><span class="ph-row-name">${esc(t('ph.prepChat'))}</span>
+                <span class="ph-row-state">${esc(s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : '')}</span></div>
+                ${chatRoute.body('c.prep')}</div>`);
+            // Once the glossary is made, preparing again is a choice (⋯ menu),
+            // not the next thing to do — unless a new round is under way.
+            const x = chatRoute.data()?.prep;
+            const underWay = x?.prompts?.some(q => !q.answered);
+            const p = !s?.glossaryCount || underWay ? chatRoute.primary('c.prep') : null;
+            if (p) primary = { ...p, run: () => chatRoute.start('c.prep') };
+        } else {
+            const gap = translatorProblem();
+            rows.push(stepRow({ name: t('ph.extract'), state: total ? `${s.extracted}/${total}` : '—', run: '1', primary: sub === 'extract' }));
+            if (sub === 'extract') primary = gap ? { label: t('ph.extractRun'), disabled: true, ...gap } : { label: t('ph.extractRun'), run: () => runStage('1') };
+        }
+        rows.push(stepRow({ name: t('ph.checkNames'), state: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : '',
+            link: `<a class="btn" href="#/glossary/${P}">${esc(t('ph.openGlossary'))}</a>` }));
+        if (bookModelOn(s) && s?.glossaryCount) {
+            const r = s.glossaryReview;
+            rows.push(stepRow({ name: t('ph.assessGlossary'), optional: true, run: 'glossary', manual: 'glossary',
+                state: r ? (r.broken ? t('mon.reviewBroken') : roundPrefix(r.round) + (r.score != null ? t('mon.reviewSubScore', { n: r.findings, score: r.score }) : t('mon.reviewSub', { n: r.findings }))) : '' }));
+        }
+        if (!isChat() && bookModelOn(s) && total) {
+            const pp = s.passport;
+            rows.push(stepRow({ name: t('ph.passport'), optional: true, run: 'passport', manual: 'passport', primary: sub === 'passport',
+                state: pp ? (pp.broken ? t('mon.passportBroken') : t('mon.passportSub', { n: pp.characters, person: t('mon.person.' + (pp.person || 'unknown')) })) : '' }));
+            if (sub === 'passport') primary = { label: t('ph.passportRun'), run: () => runStage('passport') };
+        }
+        if (mapMissing(s?.passport)) {
+            rows.push(stepRow({ name: t('ph.povmap'), state: '', link: `<a class="btn" href="#/passport/${P}">${esc(t('chat.toPassport'))}</a>` }));
+        }
+        return { body: rows.join(''), primary, menu: isChat() ? chatRoute.menu('c.prep') : [] };
+    }
+
+    function translateCard() {
+        const s = summary;
+        const total = s?.total || 0;
+        const done = doneOf(s);
+        if (isChat()) {
+            // Nothing left to send once every chunk is in and no turn waits.
+            const b = chatRoute.data()?.batch;
+            const waiting = b?.turns?.at(-1) && !b.turns.at(-1).importedAt;
+            const p = total && done >= total && !waiting && !b?.redo
+                ? { label: t('ph.translate'), disabled: true, reason: t('ph.allTranslated') } : chatRoute.primary('c.batch');
+            return { body: chatRoute.body('c.batch'), primary: p && { ...p, run: () => chatRoute.start('c.batch') },
+                menu: [...chatRoute.menu('c.batch'), { action: 'reset', label: t('ph.resetTranslation'), danger: true, disabled: !done }] };
+        }
+        const gap = translatorProblem();
+        const all = total > 0 && done >= total;
+        return {
+            body: `<div>${esc(t('ph.progress', { done, total }))}${s?.statuses?.blocked ? ' ' + esc(t('ph.blocked', { n: s.statuses.blocked })) : ''}</div>
+                <div class="cfg-hint">${esc(t('ph.model', { model: `${translatorLabel} · ${translatorModel}` }))} ${settingsLink}</div>`,
+            primary: gap ? { label: t('ph.translate'), disabled: true, ...gap }
+                : all ? { label: t('ph.translate'), disabled: true, reason: t('ph.allTranslated') }
+                : { label: t('ph.translate'), run: () => runStage('2', { only: 'new' }) },
+            menu: [{ action: 'reset', label: t('ph.resetTranslation'), danger: true, disabled: !done }],
+        };
+    }
+
+    function assessCard() {
+        const s = summary;
+        const done = doneOf(s);
+        const primary = !bookModelOn(s) ? { label: t('ph.assessRun'), disabled: true, reason: t('ph.bookOff') + ' ', reasonHtml: settingsLink }
+            : !done ? { label: t('ph.assessRun'), disabled: true, reason: t('ph.needTranslation') }
+            : { label: t('ph.assessRun'), run: () => runStage('review') };
+        const manual = done ? `<div class="ph-row"><span class="spacer"></span>
+                <button data-manual="translation" aria-expanded="${manualOpen.has('translation')}">${esc(t('ph.manual'))}</button></div>
+            ${manualOpen.has('translation') ? manualCallBox('translation', { variants: true, open: true }) : ''}` : '';
+        return { body: findingsHtml() + manual, primary };
+    }
+
+    function fixCard() {
+        const s = summary;
+        const queued = queuedOf(s);
+        const common = queueHtml() + ownAdviceHtml();
+        if (isChat()) {
+            const p = chatRoute.primary('c.fix');
+            return { body: common + chatRoute.body('c.fix'), primary: p && { ...p, run: () => chatRoute.start('c.fix') }, menu: chatRoute.menu('c.fix') };
+        }
+        const gap = translatorProblem();
+        return {
+            body: common,
+            primary: !queued ? { label: t('ph.fixRun'), disabled: true, reason: t('ph.queueEmpty') }
+                : gap ? { label: t('ph.fixRun'), disabled: true, ...gap }
+                : { label: t('ph.fixRun'), run: () => runStage('2', { only: 'advice' }) },
+        };
+    }
+
+    function exportCard() {
+        const s = summary;
+        const done = doneOf(s);
+        return {
+            body: `<div>${esc(s?.exported ? t(s.exported.stale ? 'ph.exportStale' : 'ph.exportFresh', { at: s.exported.at ? fmtDate(s.exported.at) : '' }) : t('ph.exportNone'))}</div>
+                <div class="chat-row">
+                    <a class="btn ${done ? '' : 'disabled'}" href="/api/projects/${P}/output" ${done ? '' : `title="${esc(t('mon.downloadDisabled'))}"`}>${esc(t('ph.download'))}</a>
+                    <span class="cfg-hint">${esc(t('ph.fb2'))}</span> <a href="#/book/${P}">${esc(t('book.crumb'))}</a>
+                </div>`,
+            primary: done ? { label: t('ph.exportRun'), run: () => runStage('export') } : { label: t('ph.exportRun'), disabled: true, reason: t('ph.needTranslation') },
+        };
+    }
+
+    // Drawing the card while someone types in it would take their caret away:
+    // during a run the book's state is read every few seconds. It waits for
+    // them to leave the field.
+    let drawPending = false;
+    const typing = () => {
+        const a = document.activeElement;
+        return a && cardEl.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'radio' && a.type !== 'checkbox';
+    };
+    cardEl.addEventListener('focusout', () => setTimeout(() => { if (drawPending && !typing()) drawCard(); }, 0));
+
+    let drawnPhase = null;
+    function drawCard() {
+        if (!selectedPhase) { cardEl.innerHTML = ''; return; }
+        if (typing()) { drawPending = true; return; }
+        drawPending = false;
+        const rec = recommend(summary);
+        const ph = selectedPhase;
+        const spec = { book: bookCard, prep: () => prepCard(rec), translate: translateCard, assess: assessCard, fix: fixCard, export: exportCard }[ph]();
+
+        // What was typed into the card stays when it is drawn again, and so
+        // does a box for carrying a call by hand, with its prompt and answer.
+        const keep = {};
+        const boxes = {};
+        if (ph === drawnPhase) {
+            cardEl.querySelectorAll('[data-keep]').forEach(i => { if (i.id) keep[i.id] = i.type === 'checkbox' || i.type === 'radio' ? i.checked : i.value; });
+            cardEl.querySelectorAll('.bookcall').forEach(b => { boxes[b.dataset.kind] = b; });
+        }
+        drawnPhase = ph;
+
+        const now = runningPhase();
+        cardEl.innerHTML = phaseCardHtml({
+            title: phaseName(ph),
+            next: rec.text,
+            nextHtml: rec.phase !== ph ? ` <button class="btn-inline" data-goto="${rec.phase}">${esc(t('ph.goTo', { phase: phaseName(rec.phase) }))}</button>` : '',
+            body: spec.body,
+            primary: primaryOf(ph, spec.primary),
+            stop: running && (now === ph || !now) ? {} : null,
+            menu: spec.menu || [],
+        });
+        for (const [id, v] of Object.entries(keep)) {
+            const i = cardEl.querySelector('#' + CSS.escape(id));
+            if (!i) continue;
+            if (i.type === 'checkbox' || i.type === 'radio') i.checked = v; else if (v !== '') i.value = v;
+        }
+        cardEl.querySelectorAll('.bookcall').forEach(b => { if (boxes[b.dataset.kind]) b.replaceWith(boxes[b.dataset.kind]); });
+        wireBookCalls(prefix, refreshGrid);
+        wirePhaseCard(cardEl, {
+            primary: () => spec.primary?.run?.(),
+            stop: stopRun,
+            menu: (action) => onMenu(action),
+        });
+        if (CHAT_STEP[ph] && isChat()) chatRoute.afterDraw();
+    }
+
+    const cardError = (err) => { const slot = cardEl.querySelector('.phase-error'); if (slot) showError(slot, err); };
+
+    async function onMenu(action) {
+        if (action === 'reset') return resetTranslation();
+        if (action === 'rechunk') {
+            const r = await api(`/api/projects/${P}/mode`, { method: 'POST', body: { mode: chatRoute.mode(), rechunk: true } });
+            if (r.rechunk) { appendSeparator(t('mon.logRunSeparator', { stage: t('ph.rechunk') })); watchJob(); }
+            return;
+        }
+        await chatRoute.perform(action);
+    }
+
+    // The card's own buttons: a step inside a phase, a box for carrying a call
+    // by hand, the way to the recommended phase, the review's findings, the queue.
+    cardEl.addEventListener('click', async (e) => {
+        const go = e.target.closest('[data-goto]');
+        if (go) { selectPhase(go.dataset.goto); return; }
+        const run = e.target.closest('[data-run]');
+        if (run) {
+            try { await runStage(run.dataset.run); } catch (err) { cardError(err); }
+            return;
+        }
+        const man = e.target.closest('[data-manual]');
+        if (man) {
+            const kind = man.dataset.manual;
+            if (manualOpen.has(kind)) manualOpen.delete(kind); else manualOpen.add(kind);
+            drawCard();
+            return;
+        }
+        if (e.target.closest('[data-queue="remove"]')) return removeQueued(e.target.closest('[data-queue="remove"]'));
+        if (e.target.closest('[data-rev]')) return decideFinding(e.target.closest('[data-rev]'));
+        if (e.target.id === 'man-preview') return ownAdvice(e.target, true);
+        if (e.target.id === 'man-add') return ownAdvice(e.target, false);
+    });
+
+    // Before the project exists: the mode picked redraws the map, and the
+    // suffix follows the language until it is typed into.
+    let suffixTouched = false;
+    let modeTouched = false;
+    cardEl.addEventListener('change', (e) => {
+        if (e.target.name === 'ph-mode') { modeTouched = true; chatRoute.setMode(e.target.value); drawAll(); }
+    });
+    cardEl.addEventListener('input', (e) => {
+        if (e.target.id === 'ph-suffix') suffixTouched = true;
+        if (e.target.id !== 'ph-lang' || suffixTouched) return;
+        const ascii = e.target.value.toLowerCase().replace(/[^a-z]/g, '').slice(0, 3);
+        const suffix = cardEl.querySelector('#ph-suffix');
+        if (ascii && suffix) suffix.value = ascii;
+    });
+
+    /** Create the project, in the mode picked, cut at its size. */
+    async function createProject() {
+        const val = id => cardEl.querySelector('#' + id)?.value.trim() || undefined;
+        const tokens = val('ph-tokens');
+        await chatRoute.init({ mode: chatRoute.mode(), lang: val('ph-lang'), suffix: val('ph-suffix'), tokens: tokens ? Number(tokens) : undefined });
+    }
+
+    // --- running the pipeline's stages ---
+
+    // Returns a warning if the chosen stage breaks the recommended order, or null.
+    function preflight(stage, s) {
+        // Rebuilding a passport replaces everything the editor invites you to
+        // correct. The stage keeps a backup, but a call is spent either way.
+        if (stage === 'passport') return s?.passport?.edited ? t('pre.passportEdited') : null;
+        if (stage !== '2') return null;
+        if (!s || s.total === 0) return t('pre.notCreated');
+        if (s.extracted < s.total && !s.glossaryCount) return t('pre.stage1Incomplete', { done: s.extracted, total: s.total });
+        if (!s.glossaryCount) return t('pre.glossaryEmpty');
+        // Not on a resumed book: the choice was made, and a dialog on every
+        // restart is nagging rather than warning.
+        const started = doneOf(s);
+        if (needsPassport(s) && started === 0) return t('pre.noPassport');
+        // The glossary answering one question twice. Warned, never blocked.
+        if (s.glossaryForms?.groups && started === 0) {
+            const worst = s.glossaryForms.top?.[0];
+            return t('pre.glossaryForms', {
+                n: s.glossaryForms.groups,
+                example: worst ? worst.entries.map(e => `${e.original} → ${e.translation}`).join('  /  ') : '',
+            });
+        }
+        return null;
+    }
+
+    const STAGE_NAME = { '1': 'ph.extract', glossary: 'ph.assessGlossary', passport: 'ph.passport', '2': 'mon.stepTranslate', review: 'mon.stepAssess', export: 'mon.stepExport' };
+    const BOOK_CALL_KIND = { glossary: 'glossary', passport: 'passport', review: 'translation' };
+
+    /** Start a stage of the pipeline. Throws, to the card, what stops it. */
+    async function runStage(stage, extra = {}) {
+        const warning = preflight(stage, summary);
+        if (warning && !await ask(warning)) return;
+        const name = stage === '2' && extra.only === 'advice' ? t('chat.stepFix') : t(STAGE_NAME[stage]);
+        const res = await api('/api/run', { method: 'POST', body: { prefix, stage, ...extra } });
+        // Too big for this provider's allowance: not a dead end, the same call
+        // runs from a web console, and the box for it is opened in the card.
+        if (res && res.tooLarge) {
+            manualOpen.add(BOOK_CALL_KIND[stage] || res.kind);
+            drawCard();
+            throw new Error(t('mon.tooLargeForApi', { stage: name, tokens: fmtNum(res.tokens), budget: fmtNum(res.budget) }));
+        }
+        appendSeparator(t('mon.logRunSeparator', { stage: name }));
+        toast(t('mon.stageStarted', { stage: name }), 'ok');
+        watchJob();
+    }
+
+    async function stopRun() {
+        if (!await ask({ text: t('mon.stopConfirm'), confirm: t('dlg.stop') })) return;
+        await api(`/api/projects/${P}/stop`, { method: 'POST' });
+    }
+
+    async function resetTranslation() {
+        if (running) throw new Error(t('mon.resetWhileRunning'));
+        if (!await ask({ text: t('mon.resetConfirm'), confirm: t('dlg.reset'), danger: true })) return;
+        const r = await api(`/api/projects/${P}/reset-stage1`, { method: 'POST' });
+        toast(t('mon.resetDone', { modified: r.modified, total: r.total }), 'ok');
+        refreshGrid();
+    }
+
+    // --- the chunk map ---
+
     function drawUsage() {
         usageEl.innerHTML = usagePanelHtml(summary?.metadata?.usage);
     }
-    function updateDownload() {
-        const dl = document.getElementById('m-download');
-        if (!dl) return;
-        // Download = assemble the book; pointless until at least one chunk is done.
-        const done = summary ? summary.statuses.success + summary.statuses.best_effort : 0;
-        const enabled = done > 0;
-        dl.classList.toggle('disabled', !enabled);
-        dl.title = enabled ? '' : t('mon.downloadDisabled');
-    }
     function drawGrid() {
         drawUsage();
-        updateDownload();
+        document.getElementById('m-legend-extract').hidden = isChat();
         if (!summary) {
             grid.innerHTML = `<span class="loading">${esc(t('mon.gridEmpty'))}</span>`;
             return;
@@ -543,14 +745,9 @@ export async function renderMonitor(prefix) {
             // finished books, 274 of the 324 scored ones read exactly 10 and
             // another 46 sit above 9.5 — so a number on every cell was the same
             // number on every cell, and the four that scored 9.0 hid among them.
-            // Shown only below 10, it means something again.
-            //
-            // The tint follows the same reasoning. It is an inline background and
-            // beats the status class, which is right while it says something and
-            // noise while it does not; a cell that earns its plain status colour
-            // is easier to read than 274 shades of the same green. A chunk the
-            // content filter refused keeps the 10 it earned before anyone
-            // objected to it, and painting that would make it look finished.
+            // Shown only below 10, it means something again. A chunk the content
+            // filter refused keeps the 10 it earned before anyone objected to
+            // it, and painting that would make it look finished.
             const scored = c.score != null && c.score < 10 && c.status !== 'blocked';
             const scoreHtml = scored
                 ? `<span class="cell-score">${Math.round(c.score * 10) / 10}</span>`
@@ -561,120 +758,25 @@ export async function renderMonitor(prefix) {
             // mark every one of them.
             return `<a class="chunk-cell s-${c.status} ${c.extracted || isChat() ? '' : 'no-terms'} ${c.blocked ? 'blocked' : ''} ${c.advice ? 'advice' : ''} ${c.i === activeChunk && running ? 'active' : ''}"
                 ${scored ? `style="${cellTint(c.score)}"` : ''}
-                href="#/chunk/${encodeURIComponent(prefix)}/${c.i}" title="${esc(title)}">${c.i + 1}${scoreHtml}${corners}</a>`;
+                href="#/chunk/${P}/${c.i}" title="${esc(title)}">${c.i + 1}${scoreHtml}${corners}</a>`;
         }).join('');
-        drawReview();
     }
+
+    // --- the review's findings (Assessment) ---
 
     /**
-     * The whole-book review: its verdict, and the findings still open.
-     *
-     * Each finding is a decision, not a notification. A chunk-scoped one can be
-     * taken — its advice is queued on the chunk and the next translation run fixes
-     * that chunk with it — or dismissed. A glossary or passport one names
-     * something no chunk can repair, so it offers a way to the page where it can
-     * be, and dismissal.
+     * The whole-book review: its verdict, and the findings still open. Each
+     * finding is a decision, not a notification: accepted, its advice is queued
+     * on the chunk for Fixes; dismissed, it goes to the folded list below.
      */
-    /**
-     * Running the whole-book review somewhere else.
-     *
-     * Offered whenever there is a translation, not only when the automatic route
-     * is blocked: the same box is the only way to send the original along, which
-     * no free tier will carry and which turns the pass from "is this good
-     * Russian" into "does this say what the book said".
-     */
-    // Which whole-book call the box on this page is for. It follows what the API
-    // route last refused, because that is the moment a person needs it; the
-    // translation review is the default, being the one the API cannot do at any
-    // size in its bilingual form.
-    let manualKind = 'translation';
-    let manualOpen = false;
+    function findingsHtml() {
+        const r = summary?.translationReview;
+        if (!r || r.broken) return r?.broken ? `<div class="cfg-hint">${esc(t('mon.assessBroken'))}</div>` : '';
 
-    /** Keep the manual route pointed at whatever step is selected. */
-    function syncManual() {
-        const kind = STAGE_BOOK_CALL[selectedStage];
-        if (kind && kind !== manualKind) { manualKind = kind; drawReview(); }
-        // A chat step's manual way is a tab of its card.
-        if (manualBtn) manualBtn.hidden = !kind;
-    }
-
-    function manualRunBox() {
-        // Each call needs its own thing to exist first, and they are not the same
-        // thing: the passport reads the source, the glossary review reads the
-        // glossary, and only the review of the translation needs a translation.
-        // Gating all three on the last of those hid the box on exactly the
-        // projects where the other two are what you want.
-        const ready = {
-            translation: (summary?.statuses.success || 0) + (summary?.statuses.best_effort || 0) > 0,
-            glossary: !!summary?.glossaryCount,
-            passport: (summary?.total || 0) > 0,
-        };
-        if (!ready[manualKind]) return '';
-        return manualCallBox(manualKind, { variants: manualKind === 'translation', open: manualOpen });
-    }
-
-    /**
-     * What the next translation run will act on, as a list that can be emptied.
-     *
-     * Drawn from the queue itself rather than from the review, and drawn even
-     * when there is no review at all: advice outlives the findings it came from,
-     * and a second review leaves the first one's advice on the chunks with
-     * nothing on screen pointing at it. Before this, a counter said "8 queued"
-     * and the eight were nowhere — the corners were marked, the next run would
-     * act on them, and there was no way back out.
-     */
-    function queueBox() {
-        const queue = summary?.adviceQueue || [];
-        const total = queue.reduce((n, q) => n + q.items.length, 0);
-        if (!total) return '';
-        const wasOpen = document.getElementById('rev-queue')?.open ?? false;
-        const rows = queue.map(q => q.items.map(a => `
-            <div class="rev-item">
-                <div class="rev-head">
-                    <a class="btn" href="#/chunk/${encodeURIComponent(prefix)}/${q.chunk}">${q.chunk + 1}</a>
-                    <span class="rev-issue">${esc(a.issue === 'manual' ? t('rev.manualIssue') : (a.issue || ''))}</span>
-                    ${a.term ? `<span class="rev-term">${esc(t('rev.term', { term: a.term }))}</span>` : ''}
-                    <span class="spacer"></span>
-                    <button data-queue="remove" data-chunk="${q.chunk}" data-key="${esc(a.key || '')}">${esc(t('rev.queueRemove'))}</button>
-                </div>
-                ${a.quote ? `<div class="rev-quote">«${esc(a.quote)}»</div>` : ''}
-                <div class="rev-advice">→ ${esc(a.advice || '')}</div>
-            </div>`).join('')).join('');
-        return `<details id="rev-queue" class="usage-details" ${wasOpen ? 'open' : ''}>
-            <summary>${esc(t('rev.queueHeading', { n: total }))}</summary>
-            <div class="cfg-hint">${esc(t('rev.queueHint'))}</div>
-            <div>${rows}</div>
-        </details>`;
-    }
-
-    /**
-     * Draw the review block again, carrying the manual box over as it is. It
-     * is redrawn whenever the book's state is read again — on every write of
-     * it, and on coming back to the tab, which is just what carrying a prompt
-     * to a web console and its answer back is — and drawn anew the box was
-     * folded, with the built prompt and a pasted answer gone.
-     */
-    function drawReview() {
-        const kept = reviewEl.querySelector('.bookcall');
-        drawReviewBody();
-        const box = reviewEl.querySelector('.bookcall');
-        if (!box) return;
-        if (kept && kept !== box && kept.dataset.kind === box.dataset.kind) box.replaceWith(kept);
-        // Asked to open (the manual button, a call too big for the API): once.
-        if (manualOpen) reviewEl.querySelector('.bookcall').open = true;
-        manualOpen = false;
-    }
-
-    function drawReviewBody() {
-        if (!summary) { reviewEl.innerHTML = ''; return; }
-        const r = summary.translationReview;
-        if (!r || r.broken) { reviewEl.innerHTML = queueBox() + manualRunBox(); wireBookCalls(prefix, refreshGrid); return; }
-
-        const queued = (summary.adviceQueue || []).reduce((n, q) => n + q.items.length, 0);
-        // An accepted finding leaves the list: it is in the queue above, with
-        // its own way back out, and showing it twice only made the list longer.
-        // It stays a finding until the fix is made and its quote is gone, so
-        // taking it out of the queue brings it back here.
+        const queued = queuedOf(summary);
+        // An accepted finding leaves the list: it is in the queue, on the Fixes
+        // card, with its own way back out. It stays a finding until the fix is
+        // made and its quote is gone, so taking it out of the queue brings it back.
         const waiting = r.open.filter(f => !f.queued);
         const verdict = [
             r.round ? t('rev.round', { n: r.round }) : null,
@@ -683,10 +785,9 @@ export async function renderMonitor(prefix) {
             queued ? t('rev.queued', { n: queued }) : null,
         ].filter(Boolean).join(' · ');
 
-        const where = { glossary: `#/glossary/${encodeURIComponent(prefix)}`, passport: `#/passport/${encodeURIComponent(prefix)}` };
+        const where = { glossary: `#/glossary/${P}`, passport: `#/passport/${P}` };
         // Where the model ranked the finding — it lists them worst first — while
-        // the list itself stays in book order. A review saved before ranks were
-        // kept still has its findings in that order, so every one has a place.
+        // the list itself stays in book order.
         const rankBadge = f => (f.rank && r.total)
             ? `<span class="rev-rank" title="${esc(t('rev.rankTitle', { n: f.rank, total: r.total }))}">${f.rank}/${r.total}</span>` : '';
         // A rule under the last finding of each chunk, so a block of findings on
@@ -695,34 +796,25 @@ export async function renderMonitor(prefix) {
         waiting.forEach((f, i) => { if (waiting[i + 1]?.chunk !== f.chunk) lastOfChunk.add(f.key); });
         const rows = waiting.map(f => {
             // Anything carrying advice can be queued on its chunk, whatever scope
-            // the model filed it under — it gets that wrong, and a misrouted
-            // finding should be one click from useful rather than a dead end. The
-            // link to the page it names stays alongside for the ones that really
-            // do belong there.
+            // the model filed it under — it gets that wrong. The link to the page
+            // it names stays alongside for the ones that really belong there.
             const transfer = f.glossaryEdits?.length && !f.sent ? 'toGlossary'
                 : f.scope === 'passport' && (f.note || f.advice) ? 'toPassport' : null;
             const act = [
                 f.advice ? `<button class="primary" data-rev="accept" data-key="${esc(f.key)}">${esc(t('rev.accept'))}</button>` : '',
-                // What the finding proposes for the glossary or the passport is
-                // carried there in one click, as a proposal: it is accepted or
-                // rejected on that page, with the rest. Where there is nothing to
-                // carry — or it has been carried — the page is a link away.
                 transfer
                     ? `<button class="primary" data-rev="${transfer}" data-key="${esc(f.key)}" title="${esc(t('rev.' + transfer + 'Title'))}">${esc(t('rev.' + transfer))}</button>`
                     : f.scope !== 'chunk' ? `<a class="btn" href="${where[f.scope]}">${esc(t('rev.goTo.' + f.scope))}</a>` : '',
                 // Fixing the glossary changes nothing already translated, so the
-                // finding also offers the work that would: the chunks using the
-                // term. The count is on the button because it is the bill.
+                // finding also offers the work that would. The count is the bill.
                 f.affects ? `<button data-rev="queueTerm" data-key="${esc(f.key)}">${esc(t('rev.queueTerm', { n: f.affects }))}</button>` : '',
-                // Dealt with, as opposed to wrong. A glossary or passport finding
-                // has no other way to close: what it asks for never shows up in
-                // the text it quoted.
+                // Dealt with, as opposed to wrong.
                 `<button data-rev="handled" data-key="${esc(f.key)}">${esc(t('rev.handled'))}</button>`,
             ].filter(Boolean).join(' ');
             return `<div class="rev-item${lastOfChunk.has(f.key) ? ' rev-chunk-end' : ''}">
                 <div class="rev-head">
                     <span class="badge b-${f.scope === 'chunk' ? 'best_effort' : 'disputed'}">${esc(t('rev.scope.' + f.scope))}</span>
-                    <a class="btn" href="#/chunk/${encodeURIComponent(prefix)}/${f.chunk}?finding=${encodeURIComponent(f.key)}"
+                    <a class="btn" href="#/chunk/${P}/${f.chunk}?finding=${encodeURIComponent(f.key)}"
                        title="${esc(t('rev.goToQuote'))}">${f.chunk + 1}</a>
                     ${rankBadge(f)}
                     <span class="rev-issue">${esc(f.issue)}</span>
@@ -741,16 +833,15 @@ export async function renderMonitor(prefix) {
             </div>`;
         }).join('');
 
-        // The dismissed ones, foldable and out of the way. Reading its own open
-        // state off the page it is about to replace: restoring redraws the block,
-        // and a fold that shut itself after every click would make taking back
-        // three findings a matter of opening it three times.
+        // The dismissed ones, foldable and out of the way. Read off the page
+        // before it is replaced: a fold that shut itself after every "restore"
+        // would make taking back three findings a matter of opening it three times.
         const dismissedOpen = document.getElementById('rev-dismissed')?.open ?? false;
         const dismissedRows = (r.dismissed || []).map(f => `
             <div class="rev-item">
                 <div class="rev-head">
                     <span class="badge b-${f.scope === 'chunk' ? 'best_effort' : 'disputed'}">${esc(t('rev.scope.' + f.scope))}</span>
-                    <a class="btn" href="#/chunk/${encodeURIComponent(prefix)}/${f.chunk}"
+                    <a class="btn" href="#/chunk/${P}/${f.chunk}"
                        title="${esc(t('rev.goToQuote'))}">${f.chunk + 1}</a>
                     ${rankBadge(f)}
                     <span class="rev-issue">${esc(f.issue)}</span>
@@ -766,108 +857,16 @@ export async function renderMonitor(prefix) {
                 <div>${dismissedRows}</div>
             </details>`
             : '';
-
-        reviewEl.innerHTML = queueBox() + `<details class="usage-details" ${waiting.length ? 'open' : ''}>
-            <summary>${esc(t('rev.heading'))} <span class="cfg-hint">${esc(verdict)}</span></summary>
+        return `<div class="rev-verdict cfg-hint">${esc(verdict)}</div>
             ${r.summary ? `<div class="rev-summary">${esc(r.summary)}</div>` : ''}
             ${rows || `<div class="cfg-hint">${esc(t('rev.allHandled'))}</div>`}
-            ${dismissedBox}
-        </details>` + manualRunBox();
-        wireBookCalls(prefix, refreshGrid);
+            ${dismissedBox}`;
     }
 
-    // --- Advice of one's own, queued like an accepted finding ---
-    //
-    // Outside the review block on purpose: that block is redrawn on every
-    // refresh, which during a run is every few seconds, and a form inside it
-    // would lose what was being typed. Drawn once; it reads the summary only
-    // when asked to.
-    const manualEl = document.getElementById('m-own-advice');
-    manualEl.innerHTML = `<details class="usage-details" id="man-box">
-        <summary>${esc(t('man.heading'))}</summary>
-        <div class="cfg-hint">${esc(t('man.hint'))}</div>
-        <div class="man-form">
-            <textarea id="man-advice" rows="3" placeholder="${esc(t('man.advice'))}"></textarea>
-            <input id="man-quote" type="text" placeholder="${esc(t('man.quote'))}">
-            <div class="man-row">
-                <input id="man-chunks" type="text" placeholder="${esc(t('man.chunks'))}">
-                <input id="man-search" type="text" placeholder="${esc(t('man.search'))}">
-                <select id="man-where">
-                    <option value="translation">${esc(t('man.where.translation'))}</option>
-                    <option value="original">${esc(t('man.where.original'))}</option>
-                </select>
-            </div>
-            <div class="man-row">
-                <button id="man-preview">${esc(t('man.preview'))}</button>
-                <button id="man-add" class="primary">${esc(t('man.add'))}</button>
-                <span id="man-result" class="cfg-hint"></span>
-            </div>
-        </div>
-    </details>`;
-
-    const manualBody = (preview) => ({
-        advice: document.getElementById('man-advice').value,
-        quote: document.getElementById('man-quote').value,
-        chunks: document.getElementById('man-chunks').value,
-        search: document.getElementById('man-search').value,
-        where: document.getElementById('man-where').value,
-        preview,
-    });
-    const chunkList = list => list.map(i => i + 1).join(', ');
-    const showReach = (res) => {
-        const parts = [res.chunks.length
-            ? t('man.found', { n: res.chunks.length, list: chunkList(res.chunks.slice(0, 40)) + (res.chunks.length > 40 ? '…' : '') })
-            : t('man.none')];
-        if (res.untranslated?.length) parts.push(t('man.untranslated', { list: chunkList(res.untranslated.slice(0, 20)) }));
-        document.getElementById('man-result').textContent = parts.join(' · ');
-    };
-
-    document.getElementById('man-preview').addEventListener('click', async () => {
-        try { showReach(await api(`/api/projects/${encodeURIComponent(prefix)}/advice/add`, { method: 'POST', body: manualBody(true) })); }
-        catch (err) { document.getElementById('man-result').textContent = err.message; }
-    });
-    document.getElementById('man-add').addEventListener('click', async (e) => {
-        e.target.disabled = true;
-        try {
-            const res = await api(`/api/projects/${encodeURIComponent(prefix)}/advice/add`, { method: 'POST', body: manualBody(false) });
-            showReach(res);
-            if (!res.preview) {
-                toast(t('man.added', { n: res.chunks.length }), 'ok');
-                document.getElementById('man-advice').value = '';
-                document.getElementById('man-quote').value = '';
-                refreshGrid();
-            }
-        } catch (err) {
-            toast(t('common.error', { msg: err.message }), 'error');
-        }
-        e.target.disabled = false;
-    });
-
-    reviewEl.addEventListener('click', async (e) => {
-        // Taking something out of the queue goes by chunk, not by finding: the
-        // advice may well have outlived the finding that put it there.
-        const off = e.target.closest('[data-queue="remove"]');
-        if (off) {
-            off.disabled = true;
-            try {
-                await api(`/api/projects/${encodeURIComponent(prefix)}/advice/remove`, {
-                    method: 'POST',
-                    body: { chunk: Number(off.dataset.chunk), key: off.dataset.key || undefined },
-                });
-                toast(t('rev.queueRemoved', { chunk: Number(off.dataset.chunk) + 1 }), 'ok');
-                refreshGrid();
-            } catch (err) {
-                off.disabled = false;
-                toast(t('common.error', { msg: err.message }), 'error');
-            }
-            return;
-        }
-
-        const btn = e.target.closest('[data-rev]');
-        if (!btn) return;
+    async function decideFinding(btn) {
         btn.disabled = true;
         try {
-            const res = await api(`/api/projects/${encodeURIComponent(prefix)}/translation-review/decide`,
+            const res = await api(`/api/projects/${P}/translation-review/decide`,
                 { method: 'POST', body: { key: btn.dataset.key, action: btn.dataset.rev } });
             toast({
                 accept: () => t('rev.accepted', { chunk: res.chunk + 1 }),
@@ -881,9 +880,123 @@ export async function renderMonitor(prefix) {
             refreshGrid();
         } catch (err) {
             btn.disabled = false;
-            toast(t('common.error', { msg: err.message }), 'error');
+            cardError(err);
         }
-    });
+    }
+
+    // --- the queue and advice of one's own (Fixes) ---
+
+    /**
+     * What the next fixes run will act on, as a list that can be emptied. Drawn
+     * from the queue itself rather than from the review: advice outlives the
+     * findings it came from.
+     */
+    function queueHtml() {
+        const queue = summary?.adviceQueue || [];
+        const total = queue.reduce((n, q) => n + q.items.length, 0);
+        if (!total) return '';
+        const rows = queue.map(q => q.items.map(a => `
+            <div class="rev-item">
+                <div class="rev-head">
+                    <a class="btn" href="#/chunk/${P}/${q.chunk}">${q.chunk + 1}</a>
+                    <span class="rev-issue">${esc(a.issue === 'manual' ? t('rev.manualIssue') : (a.issue || ''))}</span>
+                    ${a.term ? `<span class="rev-term">${esc(t('rev.term', { term: a.term }))}</span>` : ''}
+                    <span class="spacer"></span>
+                    <button data-queue="remove" data-chunk="${q.chunk}" data-key="${esc(a.key || '')}">${esc(t('rev.queueRemove'))}</button>
+                </div>
+                ${a.quote ? `<div class="rev-quote">«${esc(a.quote)}»</div>` : ''}
+                <div class="rev-advice">→ ${esc(a.advice || '')}</div>
+            </div>`).join('')).join('');
+        return `<div class="ph-section">
+            <div class="ph-section-head">${esc(t('rev.queueHeading', { n: total }))}</div>
+            <div class="cfg-hint">${esc(t('rev.queueHint'))}</div>
+            <div>${rows}</div>
+        </div>`;
+    }
+
+    async function removeQueued(off) {
+        off.disabled = true;
+        try {
+            await api(`/api/projects/${P}/advice/remove`, {
+                method: 'POST',
+                body: { chunk: Number(off.dataset.chunk), key: off.dataset.key || undefined },
+            });
+            toast(t('rev.queueRemoved', { chunk: Number(off.dataset.chunk) + 1 }), 'ok');
+            refreshGrid();
+        } catch (err) {
+            off.disabled = false;
+            cardError(err);
+        }
+    }
+
+    /** An instruction of one's own, queued like an accepted finding. */
+    function ownAdviceHtml() {
+        return `<details class="usage-details ph-section" id="man-box" ${document.getElementById('man-box')?.open ? 'open' : ''}>
+            <summary>${esc(t('man.heading'))}</summary>
+            <div class="cfg-hint">${esc(t('man.hint'))}</div>
+            <div class="man-form">
+                <textarea id="man-advice" data-keep rows="3" placeholder="${esc(t('man.advice'))}"></textarea>
+                <input id="man-quote" data-keep type="text" placeholder="${esc(t('man.quote'))}">
+                <div class="man-row">
+                    <input id="man-chunks" data-keep type="text" placeholder="${esc(t('man.chunks'))}">
+                    <input id="man-search" data-keep type="text" placeholder="${esc(t('man.search'))}">
+                    <select id="man-where" data-keep>
+                        <option value="translation">${esc(t('man.where.translation'))}</option>
+                        <option value="original">${esc(t('man.where.original'))}</option>
+                    </select>
+                </div>
+                <div class="man-row">
+                    <button id="man-preview">${esc(t('man.preview'))}</button>
+                    <button id="man-add" class="primary">${esc(t('man.add'))}</button>
+                    <span id="man-result" class="cfg-hint"></span>
+                </div>
+            </div>
+        </details>`;
+    }
+
+    async function ownAdvice(btn, preview) {
+        const val = id => cardEl.querySelector('#' + id)?.value || '';
+        const body = { advice: val('man-advice'), quote: val('man-quote'), chunks: val('man-chunks'), search: val('man-search'), where: val('man-where'), preview };
+        const chunkList = list => list.map(i => i + 1).join(', ');
+        const showReach = (res) => {
+            const parts = [res.chunks.length
+                ? t('man.found', { n: res.chunks.length, list: chunkList(res.chunks.slice(0, 40)) + (res.chunks.length > 40 ? '…' : '') })
+                : t('man.none')];
+            if (res.untranslated?.length) parts.push(t('man.untranslated', { list: chunkList(res.untranslated.slice(0, 20)) }));
+            const out = cardEl.querySelector('#man-result');
+            if (out) out.textContent = parts.join(' · ');
+        };
+        btn.disabled = true;
+        try {
+            const res = await api(`/api/projects/${P}/advice/add`, { method: 'POST', body });
+            showReach(res);
+            if (!res.preview) {
+                toast(t('man.added', { n: res.chunks.length }), 'ok');
+                cardEl.querySelector('#man-advice').value = '';
+                cardEl.querySelector('#man-quote').value = '';
+                refreshGrid();
+            }
+        } catch (err) {
+            cardError(err);
+        }
+        btn.disabled = false;
+    }
+
+    // --- everything, from the book's state ---
+
+    function drawAll() {
+        const rec = recommend(summary);
+        // Not while a stage runs: re-aiming the card under a person's hand is
+        // what the previous behaviour was guarding against.
+        if ((!phaseChosen || !selectedPhase) && !running) selectedPhase = rec.phase;
+        // Before the project exists there is nothing to choose but the project.
+        if (!summary?.total) selectedPhase = 'book';
+        drawStatus();
+        drawSteps();
+        drawGrid();
+        drawCard();
+        fitLog();
+    }
 
     let refreshTimer = null;
     function refreshGrid() {
@@ -891,24 +1004,41 @@ export async function renderMonitor(prefix) {
         refreshTimer = setTimeout(async () => {
             refreshTimer = null;
             try {
-                summary = await api(`/api/projects/${encodeURIComponent(prefix)}/summary`);
+                summary = await api(`/api/projects/${P}/summary`);
             } catch { summary = null; }
-            drawGrid();
-            applyRecommendation();
+            drawAll();
         }, 300);
     }
 
-    // Initial load: summary + job backlog
-    try { summary = await api(`/api/projects/${encodeURIComponent(prefix)}/summary`); } catch { summary = null; }
+    function setRunning(v) {
+        running = v;
+        if (!v) activeChunk = null;
+        drawStatus();
+        drawSteps();
+        drawCard();
+    }
+
+    // Initial load: summary, the chat's state, the job's backlog.
+    try { summary = await api(`/api/projects/${P}/summary`); } catch { summary = null; }
     await chatRoute.load();
-    drawMode();
-    drawGrid();
-    applyRecommendation();
-    chatRoute.draw();
-    if (isChat()) chatRoute.loadDelivery();
+    drawAll();
+    // A book not created yet is offered the mode its surroundings suit: a chat
+    // when there is an agent to carry it, chunk by chunk otherwise. Asking agy
+    // takes a few seconds; the page does not wait for it, and a mode the
+    // person has picked meanwhile is theirs.
+    if (!summary?.total) {
+        chatRoute.loadDelivery().then(() => {
+            const agent = chatRoute.agentInstalled();
+            if (agent === null || modeTouched || summary?.total) return;
+            chatRoute.setMode(agent ? 'chat' : 'chunks');
+            drawAll();
+        });
+    } else if (isChat()) {
+        chatRoute.loadDelivery();
+    }
 
     try {
-        const job = await api(`/api/projects/${encodeURIComponent(prefix)}/job`);
+        const job = await api(`/api/projects/${P}/job`);
         if (job.fromFile && job.log.length > 0) appendLog(t('mon.logRestored'));
         for (const line of job.log) appendLog(line);
         chatRoute.adoptJob(job);
@@ -919,27 +1049,27 @@ export async function renderMonitor(prefix) {
      * A run has ended, however that was heard; once a run. Without its exit
      * code nothing carries on after it: what it did is only shown.
      */
-    function jobEnded(code) {
+    async function jobEnded(code) {
         if (!running) return;
         setRunning(false);
         if (code !== null) appendLog(t('mon.processFinished', { code }));
         refreshGrid();
         if (isChat()) chatRoute.onJobEnd(code);
+        else { await chatRoute.load(); drawCard(); }
     }
 
     // The end of a run comes as one event in the stream, and an event sent
-    // while the stream is down is lost: a tab put to sleep in the background,
-    // a dropped tunnel, a restarted server. The page then waited for ever,
-    // until F5. So the server is also asked, now and then, while a run started
-    // here is going, and whenever the tab is looked at again.
+    // while the stream is down is lost. So the server is also asked, now and
+    // then, while a run started here is going, and whenever the tab is looked at.
     async function checkJob() {
         let job;
-        try { job = await api(`/api/projects/${encodeURIComponent(prefix)}/job`); } catch { return; }
+        try { job = await api(`/api/projects/${P}/job`); } catch { return; }
         if (!job.running) jobEnded(job.exitCode ?? null);
     }
     let jobPoll = null;
     function watchJob() {
         setRunning(true);
+        refreshGrid();
         clearInterval(jobPoll);
         jobPoll = setInterval(() => {
             if (!running) { clearInterval(jobPoll); jobPoll = null; return; }
@@ -953,12 +1083,12 @@ export async function renderMonitor(prefix) {
         // from a terminal writes the chat's files with no event about them.
         refreshGrid();
         await chatRoute.load();
-        chatRoute.draw();
+        drawCard();
     };
     document.addEventListener('visibilitychange', onVisible);
 
     // Live events
-    const es = new EventSource(`/api/projects/${encodeURIComponent(prefix)}/events`);
+    const es = new EventSource(`/api/projects/${P}/events`);
     es.addEventListener('log', (e) => appendLog(JSON.parse(e.data)));
     es.addEventListener('state', () => {
         refreshGrid();
@@ -966,87 +1096,10 @@ export async function renderMonitor(prefix) {
     });
     es.addEventListener('job', (e) => {
         const j = JSON.parse(e.data);
-        if (j.running) { setRunning(true); return; }
+        if (j.running) { if (!running) watchJob(); return; }
         // No exit code: the stream has just connected again and says only that
         // nothing runs. A run thought to be going ended while it was down.
         jobEnded(j.exitCode ?? null);
-    });
-
-    startBtn.addEventListener('click', async () => {
-        const stage = selectedStage;
-        if (isChat() && CHAT_STAGES.has(stage)) { await chatRoute.start(stage); return; }
-
-        const warning = preflight(stage, summary);
-        if (warning && !await ask(warning)) return;
-
-        // Language is only sent when the project is first created (extraction or a
-        // direct translation run both bootstrap a fresh project).
-        const body = { prefix, stage };
-        if ((stage === '1' || stage === '2') && !(summary && summary.total > 0)) {
-            if (langInput.value.trim()) body.lang = langInput.value.trim();
-            if (suffixInput.value.trim()) body.suffix = suffixInput.value.trim();
-        }
-
-        try {
-            // A separator rather than wiping the pane. Wiping assumed the new
-            // run would refill it, which holds for a stage that talks. Export
-            // says five lines and takes about half a second to say them:
-            // measured, the request returns in 43 ms and the first line arrives
-            // somewhere past 300, so the pane sat empty long enough to look
-            // broken — and the previous run, the one that had something in it,
-            // was already gone.
-            //
-            // Keeping it costs nothing: the pane caps itself at a thousand lines.
-            const res = await api('/api/run', { method: 'POST', body });
-            // Too big for this provider's per-minute allowance. Not an error and
-            // not a dead end: the same call runs from a web console, and the box
-            // for it is on this page — so it is opened rather than described.
-            if (res && res.tooLarge) {
-                manualKind = res.kind;
-                manualOpen = true;
-                drawReview();
-                document.getElementById('m-review')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                toast(t('mon.tooLargeForApi', {
-                    stage: stageLabel(stage), tokens: fmtNum(res.tokens), budget: fmtNum(res.budget),
-                }), 'error');
-                return;
-            }
-            appendSeparator(t('mon.logRunSeparator', { stage: stageLabel(stage) }));
-            toast(t('mon.stageStarted', { stage: stageLabel(stage) }), 'ok');
-            watchJob();
-        } catch (e) {
-            toast(e.message, 'error');
-        }
-    });
-
-    manualBtn.addEventListener('click', () => {
-        manualKind = STAGE_BOOK_CALL[selectedStage] || manualKind;
-        manualOpen = true;
-        drawReview();
-        const box = document.querySelector('#m-review .bookcall');
-        box?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        // Straight to building: the person pressed a button that says so, and
-        // making them press a second one inside the box that also says so would
-        // be a door behind a door.
-        box?.querySelector('[data-bc="build"]')?.click();
-    });
-
-    stopBtn.addEventListener('click', async () => {
-        if (!await ask({ text: t('mon.stopConfirm'), confirm: t('dlg.stop') })) return;
-        try { await api(`/api/projects/${encodeURIComponent(prefix)}/stop`, { method: 'POST' }); }
-        catch (e) { toast(e.message, 'error'); }
-    });
-
-    document.getElementById('m-reset').addEventListener('click', async () => {
-        if (running) { toast(t('mon.resetWhileRunning'), 'error'); return; }
-        if (!await ask({ text: t('mon.resetConfirm'), confirm: t('dlg.reset'), danger: true })) return;
-        try {
-            const r = await api(`/api/projects/${encodeURIComponent(prefix)}/reset-stage1`, { method: 'POST' });
-            toast(t('mon.resetDone', { modified: r.modified, total: r.total }), 'ok');
-            refreshGrid();
-        } catch (e) {
-            toast(e.message, 'error');
-        }
     });
 
     setCleanup(() => {

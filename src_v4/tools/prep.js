@@ -112,7 +112,9 @@ if (command === 'init') {
     const tokens = chunks.reduce((n, c) => n + (c.tokens || 0), 0);
     console.log(`Project "${name}": ${chunks.length} chunks, ~${Math.round(tokens / 1000)}k tokens, ` +
         `about ${Math.round(tokens / chunks.length)} a chunk; translating into ${meta.targetLanguage} (_${meta.langSuffix}).`);
-    console.log(`Next: node src_v4/tools/prep.js build ${name} [--reference earlier_book.txt]`);
+    console.log(mode === 'chat'
+        ? `Next: node src_v4/tools/prep.js build ${name} [--reference earlier_book.txt]`
+        : `Next: node src_v4/main.js --stage=extract --file=${file}`);
     process.exit(0);
 }
 

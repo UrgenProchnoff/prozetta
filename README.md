@@ -81,7 +81,7 @@ everything it has translated so far and keeps to its own decisions.
    a single part is dropped. If the series' previous book has a published
    translation, the names are taken from it, and each one's quote is looked for
    there.
-2. **Batch translation.** Each turn sends a batch of parts, ten by default, into
+2. **Translation in turns.** Each turn sends several parts, ten by default, into
    the same chat. The answer is checked, accepted parts are written into the
    project, refused ones go into the next turn.
 3. **Changing chats.** When a chat nears the limit of its window, the old chat

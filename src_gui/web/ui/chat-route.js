@@ -39,23 +39,35 @@ export function undecidedFindings(s) {
 }
 
 /**
- * Everything the monitor shows of the chat route: its steps, what Start does on
- * each, and the card under the roadmap where a step's options are and where a
- * request is carried by hand.
+ * Several narrators tell the book in the first or second person, and nobody
+ * has said who tells which chunk: every chunk is then "undetermined", and the
+ * translator is told to avoid gendered forms around "I".
+ */
+export const mapMissing = (p) => p && !p.broken && p.kind !== 'nonfiction'
+    && (p.person === 'first' || p.person === 'second') && p.characters > 1 && !p.spans;
+
+/**
+ * The chat route's part of a phase: what its main button does next, the
+ * options and requests in its card, and the requests carried by hand.
  *
- * Start does the next thing the step needs — build the requests, send them,
- * apply the answers — and carries on to the one after while the page is open.
+ * The main button does the next thing the step needs — build the requests,
+ * send them, apply the answers — and carries on to the one after while the
+ * page is open.
  * How they are sent is the tabs' business (delivery.js). By hand it stops at
  * the requests, and the card is where they go out and the answers come back,
  * written under the names the tools read, so the command line and the page can
  * take turns on one project.
  *
- * The glossary uses the same card for the reference check and the pruning,
- * with `anyMode` (it shows them whatever the book's mode) and `onJobStarted`
- * (it has no event stream and watches the job it started).
+ * On the monitor the phase card is drawn by the monitor (`drawCard`): this
+ * gives it the card's body (`body`), its main action (`primary`, run by
+ * `start`) and its ⋯ menu (`menu`, run by `perform`), and leaves out the
+ * buttons of its own that would repeat them. The glossary draws the same
+ * card itself for the reference check and the pruning, buttons included,
+ * with `anyMode` (whatever the book's mode) and `onJobStarted` (it has no
+ * event stream and watches the job it started).
  *
- * @param {object} ctx  el, summary(), selected(), appendSeparator(), langInput, suffixInput, onChange(),
- *                      [anyMode], [onJobStarted()]
+ * @param {object} ctx  el, summary(), selected(), appendSeparator(), onChange(),
+ *                      [drawCard()], [anyMode], [onJobStarted()]
  */
 export function createChatRoute(prefix, ctx) {
     const P = encodeURIComponent(prefix);
@@ -95,52 +107,6 @@ export function createChatRoute(prefix, ctx) {
             size: num('ch-size'), turns: num('ch-turns'), newChat: box('ch-newchat'), sameChat: box('ch-samechat'), noSummary: box('ch-nosummary'),
             chatTokens: num('ch-chattokens'),
         };
-    }
-
-    function steps(s, pipelineSteps) {
-        const total = s?.total || 0;
-        const done = s ? s.statuses.success + s.statuses.best_effort : 0;
-        const exch = x => x?.prompts?.length ? t('chat.answers', { n: answered(x), total: x.prompts.length }) : '—';
-        const queued = queuedCount(s);
-        const from = stage => pipelineSteps.find(st => st.stage === stage);
-        return [
-            { stage: 'c.project', spine: true, name: t('chat.stepProject'), sub: total ? t('chat.chunksN', { n: total }) : '—', done: total > 0 },
-            { stage: 'c.prep', spine: true, name: t('chat.stepPrep'),
-              sub: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : exch(chat?.prep), done: !!s?.glossaryCount },
-            { stage: 'c.batch', spine: true, name: t('chat.stepBatch'), sub: total ? `${done}/${total}` : '—', done: total > 0 && done >= total },
-            from('review'),
-            { stage: 'c.fix', name: t('chat.stepFix'),
-              sub: queued ? t('chat.queuedSub', { n: queuedChunks(s) }) : undecidedFindings(s) ? t('chat.undecidedSub', { n: undecidedFindings(s) }) : '—',
-              done: !!s?.translationReview && !queued && !undecidedFindings(s) },
-            from('export'),
-        ].filter(Boolean);
-    }
-
-    /**
-     * Several narrators tell the book in the first or second person, and nobody
-     * has said who tells which chunk: every chunk is then "undetermined", and the
-     * translator is told to avoid gendered forms around "I".
-     */
-    const mapMissing = (p) => p && !p.broken && p.kind !== 'nonfiction'
-        && (p.person === 'first' || p.person === 'second') && p.characters > 1 && !p.spans;
-
-    function recommend(s) {
-        const total = s?.total || 0;
-        if (!total) return { stage: 'c.project', text: t('chat.rec.project') };
-        if (!s.glossaryCount) {
-            const x = chat?.prep;
-            return { stage: 'c.prep', text: t(!x?.prompts?.length ? 'chat.rec.prep' : allAnswered(x) ? 'chat.rec.prepApply' : 'chat.rec.prepAnswers') };
-        }
-        const queued = queuedCount(s);
-        if (queued) return { stage: 'c.fix', text: t('chat.rec.fix', { n: queuedChunks(s) }) };
-        const done = s.statuses.success + s.statuses.best_effort;
-        // Start still translates: going on without the map is the person's call.
-        if (done < total && mapMissing(s.passport)) {
-            return { stage: 'c.batch', passport: true, text: t(done ? 'chat.rec.povMapLate' : 'chat.rec.povMap', { n: s.passport.characters }) };
-        }
-        if (done < total) return { stage: 'c.batch', text: t('chat.rec.batch', { done, total }) };
-        if (undecidedFindings(s)) return { stage: null, findings: true, text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
-        return { stage: 'export', text: t('rec.allDone') };
     }
 
     // --- what Start does ---
@@ -250,21 +216,14 @@ export function createChatRoute(prefix, ctx) {
         }
     }
 
-    async function init() {
-        const body = { tokens: values().tokens };
-        if (ctx.langInput.value.trim()) body.lang = ctx.langInput.value.trim();
-        if (ctx.suffixInput.value.trim()) body.suffix = ctx.suffixInput.value.trim();
-        try {
-            await api(`/api/projects/${P}/chat/init`, { method: 'POST', body });
-            ctx.appendSeparator(t('mon.logRunSeparator', { stage: t('chat.cmd.prep.init') }));
-            ctx.onJobStarted?.();
-        } catch (e) {
-            toast(e.message, 'error');
-        }
+    /** Create the project: { mode, lang, suffix, tokens }. Throws to the card that asked. */
+    async function init(body) {
+        await api(`/api/projects/${P}/chat/init`, { method: 'POST', body });
+        ctx.appendSeparator(t('mon.logRunSeparator', { stage: t('chat.cmd.prep.init') }));
+        ctx.onJobStarted?.();
     }
 
     async function start(stage) {
-        if (stage === 'c.project') return init();
         const cmd = nextCommand(stage);
         if (!cmd) return;
         if (cmd.error) { toast(cmd.error, 'error'); return; }
@@ -292,6 +251,10 @@ export function createChatRoute(prefix, ctx) {
         if (next.manual) { toast(t('chat.builtManual'), 'ok'); return; }
         // A turn built by hand is not followed by another.
         if (was.last === 'next' || was.last === 'fix') return;
+        // An answer carried back by hand is followed by the next turn, built,
+        // so that it is there to be copied — unless the chat is nearly full,
+        // when what it needs first is its summary, asked in the same chat.
+        if (was.last === 'import' && (chatNearlyFull() || !(next.command === 'next' || next.command === 'fix'))) return;
         // Replacing a glossary is a decision, not a step.
         if (next.command === 'apply' && was.stage === 'c.prep' && ctx.summary()?.glossaryCount && !values().replace) {
             toast(t('chat.readyToApply'), 'ok');
@@ -312,20 +275,6 @@ export function createChatRoute(prefix, ctx) {
     function books(selected = '') {
         // The book itself is no earlier book of its series.
         return (chat?.books || []).filter(b => b !== `${prefix}.txt`).map(b => `<option value="${esc(b)}" ${b === selected ? 'selected' : ''}>${esc(b)}</option>`).join('');
-    }
-
-    function projectHtml() {
-        const s = ctx.summary();
-        if (s?.total) {
-            const size = chat.chunkSize ? `${chat.chunkSize.base}+${chat.chunkSize.overflow}` : t('chat.sizeUnknown');
-            return `<div class="cfg-hint">${esc(t('chat.projectMade', { n: s.total, size }))}</div>`;
-        }
-        return `<div class="cfg-hint">${esc(t('chat.purpose.project'))}</div>
-            <div class="chat-row">
-                <label>${esc(t('chat.chunkTokens'))}
-                    <input id="ch-tokens" data-keep type="number" min="200" step="500" value="${chat.defaults.chunkTokens}" style="width:90px"></label>
-                <span class="cfg-hint">${esc(t('chat.chunkTokensHint'))}</span>
-            </div>`;
     }
 
     function reportHtml(r) {
@@ -396,9 +345,9 @@ export function createChatRoute(prefix, ctx) {
                 ${x?.prompts?.length ? `<span class="cfg-hint">· ${esc(t('chat.answers', { n: answered(x), total: x.prompts.length }))}</span>` : ''}
                 ${x?.sent ? `<span class="cfg-hint">· ${esc(t('chat.sentUsed', { via: t('chat.held.' + x.sent.via), model: x.sent.model || '?', turns: x.sent.turns, context: fmtNum(x.sent.context || 0) }))}</span>` : ''}
                 <span class="spacer"></span>
-                <button data-ch="build">${esc(t(x?.build ? 'chat.rebuild' : 'chat.build'))}</button>
+                ${ctx.drawCard ? '' : `<button data-ch="build">${esc(t(x?.build ? 'chat.rebuild' : 'chat.build'))}</button>
                 ${!delivery.manual() && x?.prompts?.length && !allAnswered(x) ? `<button data-ch="run" ${delivery.problem() ? 'disabled' : ''}>${esc(t('chat.send.' + delivery.via()))}</button>` : ''}
-                ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}
+                ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}`}
             </div>
             ${stage === 'c.prep' && x?.report ? reportHtml(x.report) : ''}
             ${rows && delivery.manual() ? `<div id="ch-manual"><div class="cfg-hint">${esc(hint)}</div>${rows}</div>` : ''}`;
@@ -424,7 +373,7 @@ export function createChatRoute(prefix, ctx) {
                 + (b.summaries.length ? ' · ' + t('chat.summaries', { list: b.summaries.join(', ') }) : '')
                 + (b.chat.closed ? ' · ' + t('chat.closed') : '')
             : t('chat.noChatYet');
-        const full = b?.epoch && !b.chat.closed && (size.estimate || 0) >= size.limit * 0.9;
+        const full = chatNearlyFull();
         const queued = queuedCount(s);
         // Only a chat this way of sending can go on with: by hand one a console
         // has, through agy one agy holds; by API any.
@@ -477,7 +426,7 @@ export function createChatRoute(prefix, ctx) {
         } else {
             const summaryWaiting = b?.summaryPrompt && !b.chat.closed;
             manual = `<div class="chat-row">
-                    <button data-ch="next" data-kind="${kind}" ${kind === 'fix' && !queued ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.buildFixTurn' : 'chat.buildTurn'))}</button>
+                    ${ctx.drawCard ? '' : `<button data-ch="next" data-kind="${kind}" ${kind === 'fix' && !queued ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.buildFixTurn' : 'chat.buildTurn'))}</button>`}
                     ${b?.epoch && !b.chat.closed && !heldElsewhere() ? `<button data-ch="summary" title="${esc(t('chat.askSummaryTitle'))}">${esc(t('chat.askSummary'))}</button>` : ''}
                 </div>
                 ${summaryWaiting ? promptRow('batch', { name: b.summaryPrompt, answer: `summary_${b.epoch}.txt`, chars: 0 }, 0, 1, true, t('chat.summaryPrompt', { n: b.epoch })).replace('data-ch="save"', 'data-ch="save-summary"') : ''}`;
@@ -490,7 +439,7 @@ export function createChatRoute(prefix, ctx) {
             ${b?.redo && kind === 'next' ? `<div class="cfg-hint">${esc(t('chat.redo', { list: b.redo }))}</div>` : ''}
             <div class="chat-row">${opts}
                 <span class="spacer"></span>
-                ${byHand ? '' : `<button data-ch="run" class="primary" ${delivery.problem() || (kind === 'fix' && !queued) ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.sendFix' : 'chat.send.' + delivery.via()))}</button>`}
+                ${byHand || ctx.drawCard ? '' : `<button data-ch="run" class="primary" ${delivery.problem() || (kind === 'fix' && !queued) ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.sendFix' : 'chat.send.' + delivery.via()))}</button>`}
             </div>
             ${delivery.via() === 'api' ? '<div class="cfg-hint" data-dv="cost" aria-live="polite"></div>' : ''}
             ${byHand || pending?.answers.length
@@ -499,8 +448,59 @@ export function createChatRoute(prefix, ctx) {
                     + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</span><span class="spacer"></span><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button></div>` : ''}`;
     }
 
+    /** Nine tenths of the chat's limit used, for the way of sending chosen. */
+    function chatNearlyFull() {
+        const b = chat?.batch;
+        if (!b?.epoch || b.chat.closed) return false;
+        const size = delivery.via() === 'api' ? { estimate: b.chat.api.estimate, limit: delivery.limit() } : b.chat;
+        return (size.estimate || 0) >= size.limit * 0.9;
+    }
+
+    /** The card's body for a step: the tabs of how it is sent, then its options and requests. */
+    function body(stage) {
+        if (!chat) return '';
+        const html = {
+            'c.prep': () => exchangeHtml('c.prep'),
+            'c.reference': () => exchangeHtml('c.reference'),
+            'c.prune': () => exchangeHtml('c.prune'),
+            'c.batch': () => batchHtml('next'),
+            'c.fix': () => batchHtml('fix'),
+        }[stage];
+        return html ? delivery.html() + html() : '';
+    }
+
+    /**
+     * The card's main action for a step, as { label, disabled, reason }; null
+     * when there is none — by hand, while the answer is the person's to paste,
+     * the paste box's own button is the one to press.
+     */
+    function primary(stage) {
+        if (!chat) return null;
+        if (stage === 'c.fix' && !queuedCount(ctx.summary())) return { label: t('chat.sendFix'), disabled: true, reason: t('chat.fixNothing') };
+        const cmd = nextCommand(stage);
+        if (!cmd || cmd.manual) return null;
+        const label = {
+            build: t('chat.build'), apply: t('chat.apply'), import: t('chat.import'),
+            next: t('chat.buildTurn'), fix: t('chat.buildFixTurn'),
+            run: stage === 'c.fix' ? t('chat.sendFix') : t('chat.send.' + delivery.via()),
+        }[cmd.command] || t('chat.send.' + delivery.via());
+        return cmd.error ? { label: t('chat.send.' + delivery.via()), disabled: true, reason: cmd.error } : { label };
+    }
+
+    /** What is rare or undoes something, for the card's ⋯ menu. */
+    function menu(stage) {
+        const items = [];
+        const x = chat?.[CHAT_TOOL[stage]];
+        if ((stage === 'c.prep') && x?.build) items.push({ action: 'build', label: t('chat.rebuild') });
+        const last = chat?.batch?.turns?.at(-1);
+        if ((stage === 'c.batch' || stage === 'c.fix') && last && !last.importedAt) items.push({ action: 'drop-turn', label: t('chat.dropTurn'), danger: true });
+        return items;
+    }
+
     let drawnStage = null;     // the step whose card was drawn last
     function draw() {
+        // On the monitor the card is the monitor's: it asks for the body.
+        if (ctx.drawCard) { ctx.drawCard(); return; }
         // The glossary shows the reference check and the pruning cards in
         // either mode: they work on the glossary, not on how it is translated.
         if (!chat || (!ctx.anyMode && mode() !== 'chat')) { el.innerHTML = ''; return; }
@@ -513,18 +513,7 @@ export function createChatRoute(prefix, ctx) {
         const keep = {};
         if (stage === drawnStage) el.querySelectorAll('[data-keep]').forEach(i => { keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
         drawnStage = stage;
-        const body = {
-            'c.project': projectHtml,
-            'c.prep': () => exchangeHtml('c.prep'),
-            'c.reference': () => exchangeHtml('c.reference'),
-            'c.prune': () => exchangeHtml('c.prune'),
-            'c.batch': () => batchHtml('next'),
-            'c.fix': () => batchHtml('fix'),
-        }[stage];
-        el.innerHTML = `<div class="card chat-card">
-            ${CHAT_TOOL[stage] ? delivery.html() : ''}
-            ${body ? body() : `<div class="cfg-hint">${esc(t('chat.pipelineStep'))}</div>`}
-        </div>`;
+        el.innerHTML = `<div class="card chat-card">${body(stage)}</div>`;
         for (const [id, v] of Object.entries(keep)) {
             const i = el.querySelector('#' + CSS.escape(id));
             if (!i) continue;
@@ -631,6 +620,8 @@ export function createChatRoute(prefix, ctx) {
                 });
                 area.value = '';
                 if (action === 'save-import') {
+                    // Followed, when it is in, by the next turn built (onJobEnd).
+                    chain = { stage, last: 'import' };
                     await runCommand({ tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } });
                 } else {
                     toast(t(saved.added ? 'chat.povAdded' : action === 'save-summary' ? 'chat.summarySaved' : 'chat.answerTaken'), 'ok');
@@ -647,6 +638,16 @@ export function createChatRoute(prefix, ctx) {
             return;
         }
 
+        await perform(action, btn, row);
+    });
+
+    /**
+     * Do what a button of the card, or an item of the phase card's ⋯ menu,
+     * says. `btn` and `row` are the button and its request, where it has them.
+     */
+    async function perform(action, btn = null, row = null) {
+        const stage = ctx.selected();
+        const v = values();
         let cmd = null;
         if (action === 'build') {
             const x = chat?.[CHAT_TOOL[stage]];
@@ -656,9 +657,9 @@ export function createChatRoute(prefix, ctx) {
         if (action === 'run') cmd = (stage === 'c.batch' || stage === 'c.fix') ? nextCommand(stage) : sendCommand(stage);
         if (action === 'apply') cmd = applyCommand(stage, v);
         if (action === 'import') cmd = { tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } };
-        if (action === 'next') cmd = handTurn(btn.dataset.kind === 'fix' ? 'fix' : 'next', v);
+        if (action === 'next') cmd = handTurn(btn?.dataset.kind === 'fix' || stage === 'c.fix' ? 'fix' : 'next', v);
         if (action === 'rebuild-turn') {
-            cmd = handTurn(row.dataset.kind === 'fix' ? 'fix' : 'next', v);
+            cmd = handTurn((row?.dataset.kind || chat?.batch?.turns?.at(-1)?.kind) === 'fix' ? 'fix' : 'next', v);
             cmd.options.force = true;
             cmd.confirm ||= t('chat.rebuildTurnConfirm');
         }
@@ -676,7 +677,7 @@ export function createChatRoute(prefix, ctx) {
         // itself; the other buttons do the one thing they say.
         chain = action === 'run' ? { stage, last: cmd.command } : null;
         await runCommand(cmd);
-    });
+    }
 
     /**
      * The book's state was written while a job runs. In a run agy carries that
@@ -706,7 +707,13 @@ export function createChatRoute(prefix, ctx) {
     }
 
     return {
-        load, draw, steps, recommend, start, onJobEnd, onStateChange, adoptJob,
+        load, draw, start, onJobEnd, onStateChange, adoptJob,
+        body, primary, menu, perform, init,
+        /** After the monitor has drawn the card: what the next turn would send by API. */
+        afterDraw: () => drawCost(),
+        data: () => chat,
+        /** Whether a command-line agent is there: true, false, or null while not yet asked. */
+        agentInstalled: () => delivery.agentInstalled(),
         loadDelivery: () => delivery.load(),
         mode,
         setMode(m) { if (chat) chat.mode = m; },

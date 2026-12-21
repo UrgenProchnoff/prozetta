@@ -32,7 +32,7 @@ const word = (stem, tail = '') => new RegExp(`(?<!\\p{L})${stem}${tail}`, 'iu');
 
 const RULES = [
     { lang: 'ru', use: 'кусок', avoid: [word('чанк')] },
-    { lang: 'ru', use: 'ход', avoid: [word('пачк')], pending: 'monitor' },
+    { lang: 'ru', use: 'ход', avoid: [word('пачк')] },
     { lang: 'ru', use: 'запрос', avoid: [word('вызов')], pending: 'delivery' },
     { lang: 'ru', use: 'находка / правка', avoid: [word('совет', '(?!у|ова)'), word('предложени')], pending: 'findings' },
     { lang: 'ru', use: 'оценка глоссария / оценка перевода', avoid: [word('разбор'), /Спросить ИИ/u], pending: 'findings' },
