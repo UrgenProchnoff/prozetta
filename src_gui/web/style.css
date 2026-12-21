@@ -750,7 +750,7 @@ table.glossary .del .chk { margin: 0 6px 0 0; vertical-align: middle; cursor: po
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 10px;
-    /* Initial guess only — fitLog() in app.js measures the real offset to the
+    /* Initial guess only — fitLog() in screens/monitor.js measures the real offset to the
        footer and sets the exact height, so the page doesn't get a scrollbar. */
     height: calc(100vh - 380px);
     min-height: 320px;
@@ -1505,7 +1505,7 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .mode-switch button + button { border-left: 1px solid var(--border); }
 .mode-switch button.on { background: var(--accent); color: #fff; }
 .chat-card { margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
-/* How requests are sent (delivery.js): tabs over the card's own content. */
+/* How requests are sent (ui/delivery.js): tabs over the card's own content. */
 .dv { border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 .dv-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
 .dv-tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); padding: 6px 14px; margin-bottom: -1px; }

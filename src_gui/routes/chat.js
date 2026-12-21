@@ -279,7 +279,7 @@ app.post('/api/projects/:prefix/mode', (req, res) => {
     }
 });
 
-/** How this book's chat requests are carried (web/delivery.js): the tab, and what was chosen on it. */
+/** How this book's chat requests are carried (web/ui/delivery.js): the tab, and what was chosen on it. */
 app.post('/api/projects/:prefix/chat/delivery', (req, res) => {
     const prefix = validPrefix(req, res);
     if (!prefix) return;

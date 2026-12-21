@@ -2,11 +2,14 @@
  *
  * Чтобы ДОБАВИТЬ ЯЗЫК: впишите его в LANG_META (название + локаль дат) и
  * добавьте словарь с теми же ключами в MESSAGES. Переключатель языка и весь
- * интерфейс подхватят его автоматически — менять app.js не нужно.
+ * интерфейс подхватят его автоматически — менять остальной код не нужно.
  *
- * Использование: t('ключ') или t('ключ', { name: value }) с подстановкой {name}.
+ * Использование: import { t } from './i18n.js'; затем t('ключ') или
+ * t('ключ', { name: value }) с подстановкой {name}.
+ *
+ * Отступ в четыре пробела остался от обёртки-функции, которой файл был до
+ * модулей: по нему словарь читают npm run i18n и test/vocabulary.test.js.
  */
-(function () {
     const DEFAULT_LANG = 'ru';
     const STORAGE_KEY = 'prozetta.lang';
 
@@ -2018,6 +2021,5 @@
     // Initialise <html lang> on load
     document.documentElement.lang = getLang();
 
-    window.i18n = { t, getLang, setLang, dateLocale, langs: LANG_META };
-    window.t = t; // convenience global used throughout app.js
-})();
+    export const i18n = { t, getLang, setLang, dateLocale, langs: LANG_META };
+    export { t };

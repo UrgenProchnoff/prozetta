@@ -2,7 +2,7 @@
  * How a chat's requests reach the model, as three tabs: by hand, through a
  * command-line agent, by API.
  *
- * The card under it (createChatRoute in app.js) builds requests and takes in
+ * The card under it (createChatRoute in ui/chat-route.js) builds requests and takes in
  * answers the same way whoever carried them, and asks this module
  * which way is chosen, whether it can send now, how large a chat it takes and
  * how much the next turn sends by API, and what to tell the tool about it. Adding a way to send, or another agent, stays in this file.
@@ -12,6 +12,9 @@
  * made it is the agent if there is one, otherwise by hand: the API may cost
  * money, and is never chosen for anybody.
  */
+import { esc, api, fmtDate, fmtNum } from './core.js';
+import { t } from '../i18n.js';
+
 const DELIVERY_TABS = [['manual', 'dv.manual'], ['cli', 'dv.cli'], ['api', 'dv.api']];
 
 /** The command-line agents that can carry a chat. One so far; with two, the tab shows a list. */
@@ -28,7 +31,7 @@ const CHAT_MIN_WINDOW = 100000;
  * @param {string} prefix  the project
  * @param {object} ctx     el — the card; chat() — GET /api/projects/:p/chat as last read; redraw()
  */
-function createDelivery(prefix, ctx) {
+export function createDelivery(prefix, ctx) {
     let picked = null;         // what was chosen on this page; the project's own until then
     let agent = null;          // GET /api/agy
     let agentModels = [];      // GET /api/agy/models

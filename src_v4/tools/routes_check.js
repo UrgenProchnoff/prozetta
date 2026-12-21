@@ -79,7 +79,8 @@ function main() {
     const problems = [];
     let checked = 0;
 
-    for (const file of fs.readdirSync(path.join(GUI, 'web')).filter(f => f.endsWith('.js'))) {
+    // The interface is a tree of modules: main.js, ui/, screens/.
+    for (const file of fs.readdirSync(path.join(GUI, 'web'), { recursive: true }).filter(f => f.endsWith('.js'))) {
         const code = fs.readFileSync(path.join(GUI, 'web', file), 'utf-8');
         for (const call of clientCalls(code)) {
             checked++;
