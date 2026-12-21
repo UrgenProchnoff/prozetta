@@ -22,6 +22,12 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `ad0f97f` — Findings are decided the same way on the monitor, in the glossary and
+  in the passport: Accept, Dismiss, Done, Restore (a passport note has no Done).
+  A decision is saved at once; Save is only for edits made on the page. The
+  book's tabs count the findings still open, and moving one to the glossary or
+  the passport opens that page on it. The interface and the help now use one set
+  of words: assessment, request, turn, clean-up, main entry, name form.
 - `3cd5773` — The "Assess translation" card has its button above the findings,
   not under them.
 - `1f8d812` — The monitor's phase cards are laid out in named parts with room
