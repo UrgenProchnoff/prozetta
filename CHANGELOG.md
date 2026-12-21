@@ -22,6 +22,10 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `b87a0e6` — From the command line: `prep.js init --mode chunks` creates a
+  project for chunk-by-chunk translation, cut at that mode's size, and
+  `--stage=translate --only=new` or `--only=advice` translates new chunks or
+  fixes advised ones, not both.
 - `fcdc9f3` — A book's screens are tabs in the header, the same on each of
   them: Monitor, Glossary, Passport, Book, History. The "?" for the screen's
   article is in the header too. Questions before an action are the program's
