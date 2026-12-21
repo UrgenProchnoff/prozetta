@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `b316483` — From the command line, `--book-via=cli|api` sends one run's
+  whole-book requests (the passport, the reviews) through agy or to an API
+  provider, whatever the large model's settings say.
 - `640661d` — Accepting a finding on the monitor no longer switches the card to
   Fixes while other findings are still to decide.
 - `a03d312` — The monitor has one map of phases for both modes: Project,
