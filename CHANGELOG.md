@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `a1d59e5` — In a chat, requests carried by hand — the preparation's, a
+  turn, the summary — look and work the same as the whole-book ones. After a
+  project is created, the monitor goes on to the next phase.
 - `df030be` — The passport, the narrator map, the glossary and translation
   assessments and the FB2 structure go the way the book's delivery tabs say —
   by hand, through a CLI agent or by API — on the monitor, the glossary, the
