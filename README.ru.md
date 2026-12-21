@@ -309,7 +309,7 @@ node src_v4/main.js --stage=extract   --file=txt/My_Book.txt --lang=немецк
 node src_v4/main.js --stage=glossary  --file=txt/My_Book.txt   # разбор глоссария
 node src_v4/main.js --stage=passport  --file=txt/My_Book.txt
 node src_v4/main.js --stage=povmap    --file=txt/My_Book.txt   # где меняется рассказчик
-node src_v4/main.js --stage=translate --file=txt/My_Book.txt
+node src_v4/main.js --stage=translate --file=txt/My_Book.txt   # [--only=new|advice]
 node src_v4/main.js --stage=review    --file=txt/My_Book.txt   # оценка перевода
 node src_v4/main.js --stage=export    --file=txt/My_Book.txt   # → txt/My_Book_de.txt
 ```
@@ -318,7 +318,9 @@ node src_v4/main.js --stage=export    --file=txt/My_Book.txt   # → txt/My_Book
 нужен, только если паспорт нашёл в книге нескольких рассказчиков: модель
 отмечает, где меняется точка зрения, и программа нарезает текст заново, пока
 ничего не переведено. Разборы (`glossary`, `review`) ничего не меняют сами: их
-находки принимаются в интерфейсе.
+находки принимаются в интерфейсе. `translate` переводит новые куски и правит
+куски с принятыми советами; `--only=new` делает только первое, `--only=advice`
+только второе. Так их запускает интерфейс: шагами «Перевод» и «Исправления».
 
 Облачные ключи можно передать через переменные окружения `GOOGLE_API_KEY` и
 `CUSTOM_API_KEY`.
@@ -331,7 +333,7 @@ API поставщику большой модели, и `build`/`apply` для 
 и проверяются при `apply`.
 
 ```bash
-node src_v4/tools/prep.js init  txt/My_Book.txt --lang немецкий --suffix de   # проект без вызова модели
+node src_v4/tools/prep.js init  txt/My_Book.txt --lang немецкий --suffix de   # проект без вызова модели [--mode chat|chunks]
 node src_v4/tools/prep.js build My_Book [--reference txt/Book1_de.txt]       # запросы подготовки
 node src_v4/tools/prep.js run   My_Book [--via api]                          # через agy или по API
 node src_v4/tools/prep.js apply My_Book                                      # глоссарий и паспорт в проект

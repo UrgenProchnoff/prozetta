@@ -43,6 +43,7 @@ async function main() {
     const modelArg = args.find(a => a.startsWith('--model='));
     const langArg = args.find(a => a.startsWith('--lang='));
     const suffixArg = args.find(a => a.startsWith('--suffix='));
+    const onlyArg = args.find(a => a.startsWith('--only='));
 
     if (!stageArg || !fileArg) {
         console.error('Usage: node src_v4/main.js --stage=<extract|glossary|passport|povmap|translate|review|export> --file=<path/to/book.txt> [--model=google|local|custom] [--lang=<язык>] [--suffix=<код>]');
@@ -51,6 +52,7 @@ async function main() {
         console.error('  --stage=povmap asks where the point of view changes, for a passport with several narrators; re-splits the text while nothing is translated.');
         console.error('  --stage=glossary reviews the glossary against the whole book and writes glossary_review.json (applies nothing).');
         console.error('  --stage=translate is the translation itself, chunk by chunk (also accepted as 2).');
+        console.error('    --only=new translates only what is not translated yet; --only=advice only fixes chunks along queued advice. Without it, both.');
         console.error('  --stage=review reads the finished translation in one call and writes translation_review.json (changes nothing).');
         console.error('  --file is always required to identify the project.');
         console.error('  --lang / --suffix override the target language and output suffix from config.js (set once at extraction).');
@@ -72,6 +74,11 @@ async function main() {
 
     const stage = STAGE_ALIASES[argValue(stageArg)] || argValue(stageArg);
     const filePath = argValue(fileArg);
+    const only = onlyArg ? argValue(onlyArg) : null;
+    if (only && !['new', 'advice'].includes(only)) {
+        console.error('[Error] --only takes new or advice.');
+        process.exit(1);
+    }
 
     // Derive prefix from filename: "txt/Sterling_Junk_DNA.txt" → "Sterling_Junk_DNA"
     const fileExt = path.extname(filePath);
@@ -169,7 +176,7 @@ async function main() {
                 reportUsage();
                 break;
             case 'translate':
-                await runTranslationLoopStage(state);
+                await runTranslationLoopStage(state, { only });
                 reportUsage();
                 // Auto-export after translation loop
                 exportBook(state);

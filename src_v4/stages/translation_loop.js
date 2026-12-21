@@ -13,8 +13,28 @@ import { adviceForChunk } from '../core/translation_review.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
 
-export async function runTranslationLoopStage(state) {
+/**
+ * Whether a run limited by `only` takes this chunk. A fix is a translated chunk
+ * with advice on it; everything else is new work.
+ */
+export function inScope(chunk, advice, only) {
+    const isFix = !!(advice && chunk.translation);
+    if (only === 'new') return !isFix;
+    if (only === 'advice') return isFix;
+    return true;
+}
+
+/**
+ * @param {object} [options]
+ * @param {'new'|'advice'|null} [options.only]  `new`: only chunks not translated
+ *   yet; `advice`: only translated chunks with queued advice, fixed along it.
+ *   Without it, both, in book order. The interface runs them as two steps,
+ *   Translation and Fixes, so that one does not do the other's work unasked.
+ */
+export async function runTranslationLoopStage(state, { only = null } = {}) {
     console.log('--- SYSTEM: Starting the translation (smart loop) ---');
+    if (only === 'new') console.log('[Translation] Only chunks not translated yet; queued advice waits for a fixes run.');
+    if (only === 'advice') console.log('[Translation] Only chunks with queued advice, fixed along it.');
 
     const targetLang = state.data.metadata?.targetLanguage || config.translation.targetLanguage;
     const prompts = getPrompts(config.translation.promptLang);
@@ -102,6 +122,8 @@ export async function runTranslationLoopStage(state) {
         // is otherwise finished, so it has to be looked at before the "already
         // done" test — which would otherwise skip every chunk the review named.
         const advice = adviceForChunk(chunk.advice);
+
+        if (!inScope(chunk, advice, only)) continue;
 
         // Skip if already finalized (success=true) or has good score
         if (chunk.translation && chunk.translation_status === 'success' && !advice) {

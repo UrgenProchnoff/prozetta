@@ -335,7 +335,7 @@ Gemini, не влезет в их окно. Если вписать такую �
 справа видно, какую.
 
 ```bash
-node src_v4/tools/prep.js init txt/Book.txt [--lang ЯЗЫК] [--suffix КОД] [--tokens N]
+node src_v4/tools/prep.js init txt/Book.txt [--lang ЯЗЫК] [--suffix КОД] [--tokens N] [--mode chat|chunks]
 node src_v4/tools/prep.js build Book [--reference txt/Book1_rus.txt]
 node src_v4/tools/prep.js run   Book [--via cli|api] [--provider ИМЯ] [--model ИМЯ] [--effort УРОВЕНЬ]
 node src_v4/tools/prep.js apply Book [--only glossary|passport|pov] [--min-chunks N] [--replace]

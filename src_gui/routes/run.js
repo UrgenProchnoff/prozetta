@@ -17,10 +17,15 @@ import { isValidPrefix, statePath, runLogTail, validPrefix, projectSummary, reso
 // --- API: jobs (run pipeline stages) ---
 
 app.post('/api/run', (req, res) => {
-    const { file, prefix: bodyPrefix, stage, model, lang, suffix } = req.body || {};
+    const { file, prefix: bodyPrefix, stage, model, lang, suffix, only } = req.body || {};
 
     if (!['1', 'passport', 'povmap', 'glossary', '2', 'review', 'export'].includes(String(stage))) {
         return res.status(400).json({ error: 'stage must be 1, passport, povmap, glossary, 2, review or export' });
+    }
+    // Translation (new chunks only) and Fixes (queued advice only) are two
+    // steps on the monitor, one stage underneath.
+    if (only !== undefined && !(String(stage) === '2' && ['new', 'advice'].includes(only))) {
+        return res.status(400).json({ error: 'only is new or advice, and only for stage 2' });
     }
 
     let prefix, sourceFile;
@@ -77,6 +82,7 @@ app.post('/api/run', (req, res) => {
     // Language is set once at extraction; passing it on other steps just overrides.
     if (cleanLang) args.push(`--lang=${cleanLang}`);
     if (typeof suffix === 'string' && suffix.trim() !== '') args.push(`--suffix=${suffix.trim()}`);
+    if (only) args.push(`--only=${only}`);
 
     jobManager.start(prefix, args, ROOT);
     res.json({ ok: true, prefix, args });

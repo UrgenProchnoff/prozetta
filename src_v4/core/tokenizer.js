@@ -32,6 +32,15 @@ export function chunkSizeFor(tokens) {
     return { base: Math.round(n * 0.6), overflow: Math.round(n * 0.5) };
 }
 
+/**
+ * The size a book is cut at in a mode. A chat holds the context itself and
+ * takes chunks of config.batch.chunkTokens; chunk by chunk each one is a call
+ * of its own, at the pipeline's size.
+ */
+export function modeChunkSize(mode) {
+    return mode === 'chunks' ? chunkSizeOf() : chunkSizeFor(config.batch.chunkTokens);
+}
+
 let tokenizer = null;
 
 function initTokenizer() {

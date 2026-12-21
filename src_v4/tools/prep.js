@@ -5,9 +5,12 @@
  * then terms, then the passport — every task after the book, so the book is a
  * shared prefix the chat caches.
  *
- *   node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE] [--tokens N]
+ *   node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE] [--tokens N] [--mode chat|chunks]
  *       Create the project from the book: cut it into chunks of about N tokens
- *       (config.batch.chunkTokens, 5000) and set the target language. No model is called — the stages of main.js create a
+ *       and set the target language. Without --tokens a chunk is as large as the
+ *       mode wants it: config.batch.chunkTokens (5000) in a chat, the pipeline's
+ *       chunk size (config.pipeline, about 1000) chunk by chunk. The mode is chat
+ *       unless --mode says otherwise. No model is called — the stages of main.js create a
  *       project too, but each of them goes on to call one. The project is named
  *       after the file, as there.
  *
@@ -49,7 +52,7 @@ import fs from 'fs';
 import path from 'path';
 import { ProjectState } from '../core/state_manager.js';
 import { projectPaths } from '../core/paths.js';
-import { countTokens, stripInvisibleRuns, splitTextIntoChunks, chunkSizeFor } from '../core/tokenizer.js';
+import { countTokens, stripInvisibleRuns, splitTextIntoChunks, chunkSizeFor, modeChunkSize } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
 import { prepGlossary } from '../core/glossary_prep.js';
 import { sendPromptFiles, sendOptions, saveChatUsage } from '../core/chat_send.js';
@@ -77,7 +80,7 @@ function flag(name) {
 }
 
 if (!['init', 'build', 'run', 'apply'].includes(command) || !prefix) {
-    die('Usage: node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE] [--tokens N]\n' +
+    die('Usage: node src_v4/tools/prep.js init <txt/Book.txt> [--lang LANGUAGE] [--suffix CODE] [--tokens N] [--mode chat|chunks]\n' +
         '       node src_v4/tools/prep.js build <project> [--reference earlier_book.txt]\n' +
         '       node src_v4/tools/prep.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/prep.js apply <project> [--only glossary|passport|pov] [--min-chunks N] [--model NAME] [--replace]');
@@ -92,15 +95,17 @@ if (command === 'init') {
     const meta = state.data.metadata;
     const lang = option('lang');
     const suffix = option('suffix');
-    const chunkTokens = Number(option('tokens') || config.batch.chunkTokens);
-    if (!(chunkTokens >= 200)) die('--tokens takes a number of tokens a chunk, 200 or more.');
+    const mode = option('mode') || 'chat';
+    if (!['chat', 'chunks'].includes(mode)) die('--mode takes chat or chunks.');
+    const asked = option('tokens');
+    if (asked !== undefined && !(Number(asked) >= 200)) die('--tokens takes a number of tokens a chunk, 200 or more.');
     if (suffix !== undefined && !/^[\w-]{1,20}$/.test(suffix)) die('--suffix takes 1-20 letters, digits, _ or -.');
     meta.sourceFile = file;
     meta.filePrefix = name;
     meta.targetLanguage = lang || meta.targetLanguage || config.translation.targetLanguage;
     meta.langSuffix = suffix || meta.langSuffix || config.translation.langSuffix;
-    meta.mode = 'chat';
-    meta.chunkSize = chunkSizeFor(chunkTokens);
+    meta.mode = mode;
+    meta.chunkSize = asked !== undefined ? chunkSizeFor(Number(asked)) : modeChunkSize(mode);
     state.setChunks(splitTextIntoChunks(stripInvisibleRuns(fs.readFileSync(file, 'utf-8')), [], meta.chunkSize));
     state.save();
     const chunks = state.getChunks();

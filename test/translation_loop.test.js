@@ -208,6 +208,30 @@ test('advice on a finished chunk is acted on by a fix, never a redraft', async (
     assert.deepEqual(fix.keys, ['k1']);
 });
 
+test('Translation takes new chunks only, Fixes only advised ones', async (t) => {
+    const finished = () => ({
+        translation: 'Он ответил сухо.', translation_status: 'success',
+        history: [{ step: 'draft', text: 'Он ответил сухо.' }],
+        advice: [{ advice: 'заменить «сухо» на «коротко»', key: 'k1' }],
+    });
+
+    // A book with one advised chunk and one not yet translated.
+    let state = project(t, [finished(), {}]);
+    let calls = scriptedModel({ draft: () => answer('Какой-то текст.'), check: () => verdict() });
+    await runTranslationLoopStage(state, { only: 'new' });
+    assert.deepEqual(calls, ['draft', 'check']);
+    assert.equal(state.getChunks()[0].translation, 'Он ответил сухо.');
+    assert.equal(state.getChunks()[0].advice.length, 1, 'the advice waits for a fixes run');
+    assert.equal(state.getChunks()[1].translation, 'Какой-то текст.');
+
+    state = project(t, [finished(), {}]);
+    calls = scriptedModel({ fix: () => answer('Он ответил коротко.'), check: () => verdict() });
+    await runTranslationLoopStage(state, { only: 'advice' });
+    assert.deepEqual(calls, ['fix', 'check']);
+    assert.equal(state.getChunks()[0].translation, 'Он ответил коротко.');
+    assert.equal(state.getChunks()[1].translation, undefined, 'new work waits for a translation run');
+});
+
 test('under advice a low score still means a fix, and a repeated objection is a dispute', async (t) => {
     const state = project(t, [{
         translation: 'Старый текст.', translation_status: 'success',

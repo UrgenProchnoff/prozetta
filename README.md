@@ -315,7 +315,7 @@ node src_v4/main.js --stage=extract   --file=txt/My_Book.txt --lang=German --suf
 node src_v4/main.js --stage=glossary  --file=txt/My_Book.txt   # glossary review
 node src_v4/main.js --stage=passport  --file=txt/My_Book.txt
 node src_v4/main.js --stage=povmap    --file=txt/My_Book.txt   # where the narrator changes
-node src_v4/main.js --stage=translate --file=txt/My_Book.txt
+node src_v4/main.js --stage=translate --file=txt/My_Book.txt   # [--only=new|advice]
 node src_v4/main.js --stage=review    --file=txt/My_Book.txt   # translation review
 node src_v4/main.js --stage=export    --file=txt/My_Book.txt   # → txt/My_Book_de.txt
 ```
@@ -324,7 +324,10 @@ The target language is set on the first run and stays with the project.
 `povmap` is needed only when the passport found several narrators in the book:
 the model marks where the point of view changes, and the program re-cuts the
 text while nothing is translated. The reviews (`glossary`, `review`) change
-nothing by themselves: their findings are accepted in the interface.
+nothing by themselves: their findings are accepted in the interface. `translate`
+translates new chunks and fixes chunks with accepted advice; `--only=new` does
+only the first, `--only=advice` only the second. That is how the interface runs
+them: as the Translation and Fixes steps.
 
 Cloud keys can be passed in the environment variables `GOOGLE_API_KEY` and
 `CUSTOM_API_KEY`.
@@ -338,7 +341,7 @@ hand: the requests are written into the
 project's files, the answers are saved beside them and checked on `apply`.
 
 ```bash
-node src_v4/tools/prep.js init  txt/My_Book.txt --lang German --suffix de   # the project, no model called
+node src_v4/tools/prep.js init  txt/My_Book.txt --lang German --suffix de   # the project, no model called [--mode chat|chunks]
 node src_v4/tools/prep.js build My_Book [--reference txt/Book1_de.txt]     # preparation requests
 node src_v4/tools/prep.js run   My_Book [--via api]                        # through agy or by API
 node src_v4/tools/prep.js apply My_Book                                    # glossary and passport into the project

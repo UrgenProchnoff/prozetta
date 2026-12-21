@@ -356,7 +356,7 @@ Everything is also available as commands. The interface runs exactly these, and
 the log on the right shows which.
 
 ```bash
-node src_v4/tools/prep.js init txt/Book.txt [--lang LANGUAGE] [--suffix CODE] [--tokens N]
+node src_v4/tools/prep.js init txt/Book.txt [--lang LANGUAGE] [--suffix CODE] [--tokens N] [--mode chat|chunks]
 node src_v4/tools/prep.js build Book [--reference txt/Book1_rus.txt]
 node src_v4/tools/prep.js run   Book [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]
 node src_v4/tools/prep.js apply Book [--only glossary|passport|pov] [--min-chunks N] [--replace]

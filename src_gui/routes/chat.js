@@ -18,6 +18,7 @@ import { chatEstimate, compressRange } from '../../src_v4/core/batch_turns.js';
 import { VIAS, batchSettings } from '../../src_v4/core/chat_send.js';
 import { ownTokenLimit } from '../../src_v4/core/api_chat.js';
 import { syncPrepPovPrompt } from '../../src_v4/stages/03_passport.js';
+import { modeChunkSize } from '../../src_v4/core/tokenizer.js';
 import { llmManager, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER } from '../../src_v4/core/llm_client.js';
 import config from '../../src_v4/config.js';
 import { ROOT, TXT_DIR, app } from '../app.js';
@@ -250,6 +251,10 @@ app.get('/api/projects/:prefix/chat', (req, res) => {
         delivery: state?.metadata?.delivery || null,
         api: apiStatus(),
         chunkSize: state?.metadata?.chunkSize || null,
+        // What each mode cuts a book at, and whether a new cut is still possible:
+        // a translation belongs to its chunk.
+        modeSizes: { chat: modeChunkSize('chat'), chunks: modeChunkSize('chunks') },
+        translatedAny: chunks.some(c => c.translation || c.history?.length),
         defaults: { chunkTokens: Number(config.batch.chunkTokens) || 5000, size: Number(config.batch.size) || 10 },
         source: exists ? null : resolveSourceFile(prefix),
         prep,
@@ -273,7 +278,17 @@ app.post('/api/projects/:prefix/mode', (req, res) => {
         const state = readJson(statePath(prefix));
         state.metadata = { ...(state.metadata || {}), mode };
         writeJsonAtomic(statePath(prefix), state);
-        res.json({ ok: true, mode });
+        // Asked for: cut the book again at the new mode's size. Only while
+        // nothing is translated; rechunk.js refuses otherwise, and keeps the
+        // point-of-view map's edges as hard breaks.
+        let rechunk = false;
+        if (req.body?.rechunk && !(state.chunks || []).some(c => c.translation || c.history?.length)) {
+            const args = ['src_v4/tools/rechunk.js', prefix];
+            if (mode === 'chat') args.push('--tokens', String(Number(config.batch.chunkTokens) || 5000));
+            jobManager.start(prefix, args, ROOT);
+            rechunk = true;
+        }
+        res.json({ ok: true, mode, rechunk });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }
@@ -301,7 +316,7 @@ app.post('/api/projects/:prefix/chat/delivery', (req, res) => {
     }
 });
 
-/** Create the project from the book for the chat route: chunks only, no model. */
+/** Create the project from the book, in either mode: chunks only, no model. */
 app.post('/api/projects/:prefix/chat/init', (req, res) => {
     const prefix = validPrefix(req, res);
     if (!prefix) return;
@@ -309,8 +324,10 @@ app.post('/api/projects/:prefix/chat/init', (req, res) => {
     if (fs.existsSync(statePath(prefix))) return res.status(409).json({ error: 'The project already exists' });
     const file = resolveSourceFile(prefix);
     if (!fs.existsSync(path.join(ROOT, file))) return res.status(404).json({ error: `No book ${file}` });
-    const { lang, suffix, tokens } = req.body || {};
+    const { lang, suffix, tokens, mode } = req.body || {};
+    if (mode !== undefined && !MODES.includes(mode)) return res.status(400).json({ error: `mode must be ${MODES.join(' or ')}` });
     const args = ['src_v4/tools/prep.js', 'init', file];
+    if (mode) args.push('--mode', mode);
     const cleanLang = typeof lang === 'string' ? lang.replace(/[\r\n]/g, ' ').trim().slice(0, 60) : '';
     if (cleanLang) args.push('--lang', cleanLang);
     if (suffix !== undefined && suffix !== '') {

@@ -388,6 +388,9 @@ function runningStage(prefix) {
     if (!jobManager.isRunning(prefix)) return null;
     const args = jobManager.getJob(prefix)?.args || [];
     const arg = args.find(a => String(a).startsWith('--stage='));
+    // A translation run that only fixes is the monitor's Fixes step.
+    if (arg && args.includes('--only=advice')) return '2.advice';
+    if (String(args[0]) === 'src_v4/tools/rechunk.js') return 'rechunk';
     return arg ? String(arg).slice('--stage='.length) : chatJobOf(args);
 }
 
