@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `1f8d812` — The monitor's phase cards are laid out in named parts with room
+  between them: how requests are sent, the chat, the options, the requests, the
+  findings, the queue.
 - `49ded56` — Chunk by chunk, the monitor's Fixes card names the main model
   that does the fixes, as the Translation card does.
 - `9b12870` — Settings: agy has a card of its own, "CLI agents", with its
