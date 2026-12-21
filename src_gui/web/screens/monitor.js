@@ -221,6 +221,10 @@ export async function renderMonitor(prefix) {
             // is what extraction would have produced; the step is not owed then.
             if (s.extracted < total) return { phase: 'prep', sub: 'extract', text: t('rec.stage1Incomplete', { done: s.extracted, total }) };
         }
+        // Findings still to decide come before the fixes they lead to: a fixes
+        // run in the middle of deciding would fix half of what is to be fixed.
+        // Accepting the first of twenty used to send the card off to Fixes.
+        if (done >= total && undecidedFindings(s)) return { phase: 'assess', text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
         // Advice accepted is work the person has already agreed to; it is said
         // before "the book is translated, assemble it".
         if (queuedOf(s)) return { phase: 'fix', text: isChat() ? t('chat.rec.fix', { n: queuedChunksOf(s) }) : t('rec.adviceQueued', { n: queuedOf(s) }) };
@@ -583,6 +587,10 @@ export async function renderMonitor(prefix) {
 
     // The card's own buttons: a step inside a phase, a box for carrying a call
     // by hand, the way to the recommended phase, the review's findings, the queue.
+    // Acting in a card keeps it: from the first click in it, the card no longer
+    // follows the recommendation, which a decision taken there is apt to move.
+    cardEl.addEventListener('click', () => { if (selectedPhase) phaseChosen = true; }, true);
+
     cardEl.addEventListener('click', async (e) => {
         const go = e.target.closest('[data-goto]');
         if (go) { selectPhase(go.dataset.goto); return; }

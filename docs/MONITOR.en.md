@@ -40,7 +40,9 @@ marks the phase the program recommends next. Under the name, how the phase
 stands: `169/169`, `269 terms`, `10 finding(s), score 7`.
 
 Clicking a phase opens its card. Until you choose one yourself, the recommended
-phase is open, and the card follows the recommendation.
+phase is open, and the card follows the recommendation. Once you do something in
+a card, it stays open wherever the recommendation goes. While findings of the
+assessment are undecided, the recommendation is to decide them, and Fixes after.
 
 ## The phase card
 
