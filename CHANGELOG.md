@@ -22,6 +22,12 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `fcdc9f3` — A book's screens are tabs in the header, the same on each of
+  them: Monitor, Glossary, Passport, Book, History. The "?" for the screen's
+  article is in the header too. Questions before an action are the program's
+  own dialog instead of the browser's: one that loses work names the action on
+  its button and starts on "Cancel"; translating a project into another
+  language asks for the language and the suffix in one dialog.
 - `6697f7c` — The interface's sizes and colours come from one set of values,
   so screens built from now on match. Most of it looks as before; some text
   is half a pixel larger and cards are a little less rounded.
