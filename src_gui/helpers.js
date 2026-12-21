@@ -492,7 +492,7 @@ export function bookEffective(cfg, pending = {}) {
     const base = BOOK_ONLY_PROVIDERS.includes(provider) ? {} : (cfg[PROVIDER_CONFIG_KEY[provider]] || {});
     const effective = { ...base };
     for (const [key, value] of Object.entries(book)) {
-        if (key === 'provider' || key === 'enabled') continue;
+        if (key === 'provider' || key === 'apiProvider' || key === 'enabled') continue;
         if (provider !== BOOK_OWN_PROVIDER && BOOK_OWN_FIELDS.includes(key)) continue;
         if (value !== undefined && value !== null && value !== '') effective[key] = value;
     }

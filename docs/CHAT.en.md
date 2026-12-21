@@ -300,13 +300,13 @@ How it works:
   then hold a retelling of the book instead of the book. So the compaction
   threshold is raised to 950 thousand.
 
-### agy as the large model
+### agy in the settings
 
-In the settings, on the large model's card, the provider can be **"agy
-(Antigravity subscription)"**. The passport, the glossary review and the
-translation assessment then run on the subscription too. The card shows the
-models agy offers the subscription and the quota left. The model chosen there is
-also the default for translating in a chat.
+agy is the "CLI agents" card in the settings: whether it is installed, its
+default model, and the quota left. The model chosen there is marked ★ on the
+"CLI agent" tab. If the large model's card says "How to send by default: CLI
+agent", a book that has not picked its tab sends the passport, the assessments
+and the translation through agy.
 
 One such request may be up to 800 thousand tokens, rather than a free API's
 per-minute quota. For Claude and GPT models it is 500 thousand: they count the
@@ -338,14 +338,15 @@ that:
   going on: it opens with the translated part of the book, and if a summary is
   wanted, the whole old chat goes once more first. So in fixes by API "no
   summary" is ticked together with "new chat"; it can be unticked.
-- **The size of a chat.** It is set for each provider, in "chat up to" on the
-  tab, and one request cannot be larger either. Set it 10–15% under the model's
+- **The size of a chat.** It is set for each provider, in the settings, as
+  "Chat limit by API" on the provider's card; the "API" tab shows it. One request
+  cannot be larger either. Set it 10–15% under the model's
   window: a model usually counts a text as more tokens than the program does. A
   model on your own computer has the window its server was started with
   (`--ctx-size` in llama-server). On a free key, set no more than the service
   takes in a minute. An empty field is the common "Limit for one large request"
   from the settings (200 thousand: what free Google takes in a minute). The value
-  is saved in the provider's settings and holds for every book. The lower the
+  holds for every book. The lower the
   limit, the more often a new chat opens, each time with the translated part of
   the book and the summary of decisions. A book over the limit is not sent for
   preparation by API, and the program says so before the call.

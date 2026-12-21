@@ -8,9 +8,10 @@
  * how much the next turn sends by API, and what to tell the tool about it. Adding a way to send, or another agent, stays in this file.
  *
  * The choice belongs to the book and is saved in the project; the size of a
- * chat belongs to the provider, and is saved in its settings. Until one is
- * made it is the agent if there is one, otherwise by hand: the API may cost
- * money, and is never chosen for anybody.
+ * chat belongs to the provider, and is set on its card in the settings: the
+ * API tab shows it. Until the book chooses, its requests go as the large
+ * model's settings send them by default — through the agent, or by API — and
+ * by hand when the agent is not there.
  */
 import { esc, api, fmtDate, fmtNum } from './core.js';
 import { t } from '../i18n.js';
@@ -38,7 +39,6 @@ export function createDelivery(prefix, ctx) {
     let google = null;         // { models } or { error }, once asked
     let cost = {};             // what the next turn sends: { key, text } as last counted
     let costTimer = null;
-    let limitError = null;     // why the provider's limit was not saved
 
     const saved = () => picked || ctx.chat()?.delivery || {};
     // Until the book chooses, as the large model's settings send it; through
@@ -56,21 +56,6 @@ export function createDelivery(prefix, ctx) {
     const model = () => saved().models?.[modelKey()] || settingsModel();
 
     const limit = () => provider()?.own || apiInfo().common || 0;
-
-    /** Set how large a chat the provider takes; nothing typed is the common limit. */
-    async function setLimit(value) {
-        const p = provider();
-        const tokens = Math.max(0, Math.round(Number(value) || 0));
-        if (!p || tokens === p.own) return ctx.redraw();
-        try {
-            await api('/api/config', { method: 'PUT', body: { [p.group]: { chatTokens: tokens } } });
-            limitError = null;
-            // The card may have been read anew meanwhile.
-            const now = apiInfo().providers.find(x => x.id === p.id);
-            if (now) now.own = tokens;
-        } catch (e) { limitError = e.message; }
-        ctx.redraw();
-    }
 
     /** Record a choice. A job running keeps the project's file: the page keeps the choice then. */
     function choose(change) {
@@ -194,14 +179,12 @@ export function createDelivery(prefix, ctx) {
                 <label>${esc(t('dv.provider'))} <select data-dv="provider">${apiInfo().providers.map(x =>
                     `<option value="${esc(x.id)}" ${x.id === p?.id ? 'selected' : ''}>${esc(t(API_PROVIDER_LABEL[x.id]))}${x.id === apiInfo().provider ? ' ★' : ''}</option>`).join('')}</select></label>
                 <label>${esc(t('chat.model'))} ${modelField}</label>
-                <label title="${esc(t('dv.limitTitle'))}">${esc(t('dv.limit'))} <input data-dv="limit" type="number" min="0" step="1000"
-                    value="${p?.own || ''}" placeholder="${apiInfo().common || ''}" ${p ? '' : 'disabled'}></label>
+                <span class="cfg-hint" title="${esc(t('dv.limitTitle'))}">${esc(t('dv.limitShow', { n: fmtNum(limit()) }))}</span>
                 <span class="spacer"></span>
                 <a class="cfg-hint" href="#/settings">${esc(t('dv.settings'))}</a>
             </div>
             ${why ? `<div class="chat-low">${esc(why)}</div>` : ''}
             ${google?.error && p?.id === 'google' ? `<div class="chat-low">${esc(t('dv.modelsFailed', { msg: google.error }))}</div>` : ''}
-            ${limitError ? `<div class="chat-low">${esc(t('dv.limitFailed', { msg: limitError }))}</div>` : ''}
             <div class="cfg-hint">${esc(t('dv.apiHint', { limit: fmtNum(limit()) }))}</div>`;
     }
 
@@ -224,7 +207,6 @@ export function createDelivery(prefix, ctx) {
         const what = e.target.dataset?.dv;
         const value = e.target.value?.trim();
         if (what === 'provider') choose({ provider: value });
-        if (what === 'limit') setLimit(value);
         if (what === 'agent') choose({ agent: value });
         // The settings' own model is not recorded: changed there, it changes here.
         if (what === 'model') choose({ models: { ...saved().models, [modelKey()]: value === settingsModel() ? '' : value } });

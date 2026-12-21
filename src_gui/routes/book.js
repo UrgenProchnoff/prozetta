@@ -216,7 +216,7 @@ app.post('/api/projects/:prefix/structure', async (req, res) => {
         if (route.model !== undefined && !/^[\w.:\/@-]{1,200}$/.test(String(route.model))) return res.status(400).json({ error: 'route.model is not a model name' });
         if (route.via === 'cli') pending = { provider: 'agy', ...(route.model ? { agyModel: route.model } : {}) };
         else {
-            const own = cfg.book_model?.provider === 'agy' ? 'google' : cfg.book_model?.provider;
+            const own = cfg.book_model?.provider === 'agy' ? cfg.book_model?.apiProvider || 'google' : cfg.book_model?.provider;
             const chosen = route.provider || own;
             if (!PROVIDER_CONFIG_KEY[chosen] && chosen !== BOOK_OWN_PROVIDER) return res.status(400).json({ error: `route.provider is not an API provider: ${chosen}` });
             // Another provider than the large model's brings its own model; with

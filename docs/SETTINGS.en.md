@@ -31,17 +31,14 @@ and the thinking spends the same "Answer length limit" as the answer itself —
 raise it with high. Models that cannot think (Gemma, for instance) refuse such a
 request: check with the Test button after changing it.
 
-The book model can have one more provider: **"agy (Antigravity subscription)"**.
-The whole-book calls then go through Antigravity's command-line agent on the
-subscription, with no API key. The card gets shorter: no address, key or limits
-are needed. Instead it has a list of the models agy offers the subscription and
-the quota left. The chosen model is also the default for translating in a chat.
-A request may be up to 800 thousand tokens, 500 thousand for Claude and GPT
-models. agy has to be installed and signed in to once in a terminal. Google does
-not support such use on consumer plans: at your own risk. More in the
-[help on translating in a chat](CHAT.en.md).
+**"How to send by default"** — **CLI agent** or **API**. That is how the
+large model's requests go for a book that has not picked its own delivery tab
+yet: the passport, the assessments, translating in a chat. By hand is the
+book's own choice, on the monitor. **"API provider"** — where its requests by
+API go, also while the default is the CLI agent: the "API" tab marks it ★. The
+model and the other fields below are for the API.
 
-The book model's card shows only what works with the provider chosen. With
+The book model's card shows only what works with the API provider chosen. With
 Google, "Your own computer" and "Another service" the address and key come from
 their cards, and instead of empty boxes one line names the card and says
 whether the key or address is set there. Only "OpenAI-compatible (own address)"
@@ -55,6 +52,18 @@ Each job picks a provider from the cards below. The same card can serve both.
 ## Providers
 
 Where to connect and with what. Filled in once.
+
+A card of its own — **CLI agents**: command-line programs that send requests on
+a subscription, with no API key. One so far, agy (Antigravity). The card shows
+whether it is installed, its default model from the list agy offers the
+subscription, and the quota left. agy has to be installed and signed in to once
+in a terminal. A request through agy may be up to 800 thousand tokens, 500
+thousand for Claude and GPT models. Google does not support such use on consumer
+plans: at your own risk. More in the [help on translating in a chat](CHAT.en.md).
+
+Each API provider has a **"Chat limit by API"** (`chatTokens`) in the detailed view: how
+far a chat by API grows and how large one request may be. The monitor's "API"
+tab shows it; it is changed only here.
 
 - **Google** — a free tier that is enough for a book. Needs a key from AI Studio.
 - **Another service** — anything with an OpenAI-compatible interface:

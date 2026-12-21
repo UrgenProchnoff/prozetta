@@ -127,6 +127,10 @@ const defaults = {
         // modelName here stays the API's. Google does not support wrapping agy on
         // consumer plans: use at your own risk.
         provider: 'google',
+        // The provider a request by API goes to while provider is 'agy': the
+        // book's API tab, and a run told --book-via=api. Empty is Google, as it
+        // was before this could be chosen. modelName below is its model.
+        apiProvider: '',
         // Only for provider 'openai'; empty on the others means "inherit".
         baseUrl: '',
         apiKey: '',

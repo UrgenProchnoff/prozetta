@@ -638,7 +638,7 @@ class LLMClient {
         const book = config.book_model || {};
         const route = providerOverride ? null : this.bookRoute;
         const provider = providerOverride
-            || (route ? (route.via === 'cli' ? BOOK_AGY_PROVIDER : route.provider || (book.provider === BOOK_AGY_PROVIDER ? 'google' : book.provider)) : null)
+            || (route ? (route.via === 'cli' ? BOOK_AGY_PROVIDER : route.provider || (book.provider === BOOK_AGY_PROVIDER ? book.apiProvider || 'google' : book.provider)) : null)
             || book.provider || this.provider;
         if (!PROVIDER_CONFIG_KEY[provider] && !BOOK_ONLY_PROVIDERS.includes(provider)) {
             throw new Error(`Invalid provider in book_model: "${provider}". ` +
@@ -650,7 +650,7 @@ class LLMClient {
         const base = BOOK_ONLY_PROVIDERS.includes(provider) ? {} : (config[PROVIDER_CONFIG_KEY[provider]] || {});
         const conf = { ...base };
         for (const [key, value] of Object.entries(book)) {
-            if (key === 'provider') continue;
+            if (key === 'provider' || key === 'apiProvider') continue;
             if (provider !== BOOK_OWN_PROVIDER && BOOK_OWN_FIELDS.includes(key)) continue;
             if (value !== undefined && value !== null && value !== '') conf[key] = value;
         }
@@ -684,7 +684,7 @@ class LLMClient {
      */
     getChatSettings({ provider, model, effort } = {}) {
         const book = config.book_model || {};
-        const own = book.provider === BOOK_AGY_PROVIDER ? 'google' : book.provider || this.provider;
+        const own = book.provider === BOOK_AGY_PROVIDER ? book.apiProvider || 'google' : book.provider || this.provider;
         const chosen = provider || own;
         if (chosen === BOOK_AGY_PROVIDER) throw new Error('agy is not an API provider.');
         const { conf } = this.getBookSettings(chosen);

@@ -60,12 +60,28 @@ export async function renderSettings() {
         } else if (f.type === 'bool') {
             input = `<input type="checkbox" id="${id}" data-type="bool" data-orig="${f.value ? '1' : ''}" ${f.value ? 'checked' : ''}>`;
         } else if (groupId === 'book_model' && f.key === 'provider') {
+            // How a book's large-model requests go until it chooses: through a
+            // CLI agent or by API. Stored as book_model.provider — 'agy', or the
+            // API provider, which is then the next field's choice too. The
+            // stored field is kept, hidden, and follows the two visible ones.
+            const via = f.value === 'agy' ? 'cli' : 'api';
+            input = `<select id="cfg-book-via">
+                    <option value="cli" ${via === 'cli' ? 'selected' : ''}>${esc(t('settings.viaCli'))}</option>
+                    <option value="api" ${via === 'api' ? 'selected' : ''}>${esc(t('settings.viaApi'))}</option>
+                </select>
+                <select id="${id}" data-type="string" data-orig="${esc(f.value)}" hidden>${BOOK_PROVIDERS.map(v =>
+                    `<option value="${esc(v)}" ${f.value === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>${hint}`;
+        } else if (groupId === 'book_model' && f.key === 'apiProvider') {
             // A free-text provider name is a typo waiting to happen, and the
             // failure it produces ("Invalid provider in book_model: gugle")
             // arrives only when a book pass is run, long after the mistake.
-            const opts = BOOK_PROVIDERS.map(v =>
-                `<option value="${esc(v)}" ${f.value === v ? 'selected' : ''}>${esc(providerName(v))}</option>`).join('');
-            input = `<select id="${id}" data-type="string" data-orig="${esc(f.value)}">${opts}</select>${hint}`;
+            const current = bookField('provider')?.value;
+            const shown = current && current !== 'agy' ? current : (f.value || 'google');
+            // With agy and nothing stored, Google is what is in effect: saving it
+            // unchanged writes nothing.
+            const orig = f.value || (current === 'agy' ? 'google' : '');
+            input = `<select id="${id}" data-type="string" data-orig="${esc(orig)}">${API_PROVIDERS.map(v =>
+                `<option value="${esc(v)}" ${shown === v ? 'selected' : ''}>${esc(providerName(v))}</option>`).join('')}</select>${hint}`;
         } else if (groupId === 'book_model' && f.key === 'thinkingLevel') {
             const opts = ['', 'low', 'medium', 'high'].map(v =>
                 `<option value="${v}" ${(f.value || '') === v ? 'selected' : ''}>${esc(t('cfg.thinking.' + (v || 'default')))}</option>`).join('');
@@ -109,6 +125,7 @@ export async function renderSettings() {
     // endpoint, with no card of its own to inherit an address from.
     // 'agy' too: the agy CLI on its subscription, with no address or key.
     const BOOK_PROVIDERS = ['google', 'local', 'groq', 'openai', 'agy'];
+    const API_PROVIDERS = BOOK_PROVIDERS.filter(p => p !== 'agy');
     const providerName = (p) => {
         const gid = Object.keys(groupProvider).find(k => groupProvider[k] === p);
         return gid ? t('cfg.group.' + gid) : t('cfg.provider.' + p);
@@ -183,9 +200,10 @@ export async function renderSettings() {
             <div class="title">${title}</div>
             ${groupDesc.startsWith('cfg.') ? '' : `<div class="cfg-groupdesc">${esc(groupDesc)}</div>`}
             ${presetsHtml(g)}
-            ${g.fields.map(f => fieldHtml(g.id, f) + (isBook && f.key === 'provider' ? bookConnHtml() : '')).join('')}
+            ${g.fields.map(f => fieldHtml(g.id, f)
+                + (isBook && f.key === 'provider' ? `<div class="cfg-desc cfg-book-agy" hidden>${esc(t('settings.bookAgyModel'))}</div>` : '')
+                + (isBook && f.key === 'apiProvider' ? bookConnHtml() : '')).join('')}
             ${modelsPickerHtml(g)}
-            ${isBook ? agyPanelHtml() : ''}
         </div>`;
     }
 
@@ -199,13 +217,21 @@ export async function renderSettings() {
         </div>`;
     }
 
-    // With agy the large model's card is a different card. There is no address,
-    // key, temperature, timeout or rate to set — agy is signed in on its own and
-    // keeps its own pace — so those rows go, and what is left is the choice of
-    // model from agy's own list and how much of the subscription remains. The
-    // rows are hidden rather than dropped: switching back brings them as they were.
+    // The command-line agents, a provider card like the others: whether each is
+    // there, its default model, and how much of the subscription remains. One
+    // so far, agy. There is no address, key, timeout or rate to set — agy is
+    // signed in on its own and keeps its own pace.
+    function cliAgentsCardHtml() {
+        return `<div class="card cfg-group cfg-agents" data-group="agents">
+            <div class="title"><span class="cfg-title-name">${esc(t('settings.cliAgents'))}</span></div>
+            <div class="cfg-groupdesc">${esc(t('settings.cliAgentsDesc'))}</div>
+            <div class="cfg-name cfg-agent-name">agy</div>
+            ${agyPanelHtml()}
+        </div>`;
+    }
+
     function agyPanelHtml() {
-        return `<div class="cfg-agy-panel" hidden>
+        return `<div class="cfg-agy-panel">
             <div class="cfg-field">
                 <label for="cfg-agy-model"><span class="cfg-name">${esc(t('cfg.label.modelName'))}</span><span class="cfg-key">agy.model</span></label>
                 <div class="cfg-input">
@@ -227,7 +253,7 @@ export async function renderSettings() {
         logic_model: ['baseUrl', 'modelName'],
         google_model: ['apiKey', 'modelName'],
         groq_model: ['baseUrl', 'apiKey', 'modelName'],
-        book_model: ['enabled', 'provider', 'baseUrl', 'apiKey', 'modelName', 'thinkingLevel'],
+        book_model: ['enabled', 'provider', 'apiProvider', 'baseUrl', 'apiKey', 'modelName', 'thinkingLevel'],
         translation: ['targetLanguage', 'langSuffix'],
     };
     const simpleOnly = (g) => SIMPLE_FIELDS[g.id]
@@ -346,7 +372,7 @@ export async function renderSettings() {
         </div>
         <h3>${esc(t('settings.sectionProviders'))}</h3>
         <div class="hint">${esc(t('settings.sectionProvidersHint'))}</div>
-        <div class="cards cards-col">${regularGroups.map(g => groupHtml(simple ? simpleOnly(g) : g)).join('')}</div>
+        <div class="cards cards-col">${regularGroups.map(g => groupHtml(simple ? simpleOnly(g) : g)).join('')}${cliAgentsCardHtml()}</div>
         <h3>${esc(t('settings.sectionTranslation'))}</h3>
         <div class="cards cards-col">${transGroups.map(g => groupHtml(simple ? simpleOnly(g) : g)).join('')}</div>
         <h3>${esc(t('settings.sectionApp'))}</h3>
@@ -392,12 +418,22 @@ export async function renderSettings() {
     // come from the Google card, and which card that is should not have to be
     // worked out from memory.
     const bookProviderEl = document.getElementById(fieldId('book_model', 'provider'));
-    bookProviderEl?.addEventListener('change', (e) => {
-        bookProvider = e.target.value;
+    const bookViaEl = document.getElementById('cfg-book-via');
+    const bookApiEl = document.getElementById(fieldId('book_model', 'apiProvider'));
+    // The API the large model uses: the stored provider, or with agy the API one.
+    const apiProvider = () => (bookProvider === 'agy' ? bookApiEl?.value || 'google' : bookProvider);
+    function syncBookProvider() {
+        bookProvider = bookViaEl?.value === 'cli' ? 'agy' : bookApiEl?.value || 'google';
+        if (bookProviderEl) bookProviderEl.value = bookProvider;
+        // apiProvider is stored only while agy is the way: otherwise it is the
+        // provider itself, and an empty value keeps the file as it was.
+        if (bookApiEl) bookApiEl.dataset.store = bookProvider === 'agy' ? '1' : '';
         document.querySelectorAll('.cfg-group[data-provider]').forEach(card =>
-            card.classList.toggle('cfg-uses-book', card.dataset.provider === bookProvider));
+            card.classList.toggle('cfg-uses-book', card.dataset.provider === apiProvider()));
         updateBookOwnFields();
-    });
+    }
+    bookViaEl?.addEventListener('change', syncBookProvider);
+    bookApiEl?.addEventListener('change', syncBookProvider);
 
     // The card shows what works for the provider chosen, and hides the rest —
     // hidden, not dropped, so switching back brings the rows as they were.
@@ -411,13 +447,14 @@ export async function renderSettings() {
         const enabledEl = document.getElementById(fieldId('book_model', 'enabled'));
         const on = !enabledEl || enabledEl.checked;
         const agy = bookProvider === 'agy';
-        const own = bookProvider === 'openai';
-        const google = bookProvider === 'google';
+        // The API fields describe the API the large model uses, even while
+        // the way by default is the agent: the API tab goes there.
+        const own = apiProvider() === 'openai';
+        const google = apiProvider() === 'google';
         const shows = key => {
             if (key === 'enabled') return true;
             if (!on) return false;
-            if (key === 'provider') return true;
-            if (agy) return false;
+            if (key === 'provider' || key === 'apiProvider') return true;
             if (key === 'baseUrl' || key === 'apiKey' || key === 'chatTokens') return own;
             if (key === 'thinkingLevel') return google;
             return true;
@@ -429,25 +466,24 @@ export async function renderSettings() {
         const card = app.querySelector('.cfg-group[data-group="book_model"]');
         if (!card) return;
         const conn = card.querySelector('.cfg-book-conn');
-        if (conn) conn.hidden = !on || agy || own;
+        if (conn) conn.hidden = !on || own;
         drawBookConn();
         const picker = card.querySelector('.cfg-models');
         if (picker) picker.hidden = !on || !google;
-        const panel = card.querySelector('.cfg-agy-panel');
-        if (panel) panel.hidden = !on || !agy;
-        if (on && agy) loadAgyPanel();
+        const agyLine = card.querySelector('.cfg-book-agy');
+        if (agyLine) agyLine.hidden = !on || !agy;
     }
 
     /** "From the Google card · key set": where the connection comes from, and whether it is there. */
     function drawBookConn() {
         const el = document.getElementById('cfg-book-conn-text');
-        const gid = Object.keys(groupProvider).find(k => groupProvider[k] === bookProvider);
+        const gid = Object.keys(groupProvider).find(k => groupProvider[k] === apiProvider());
         if (!el || !gid) return;
         const field = key => groups.find(g => g.id === gid)?.fields.find(f => f.key === key);
         const input = key => document.getElementById(fieldId(gid, key));
         const from = t('cfg.bookConnFrom', { card: t('cfg.group.' + gid) });
         let what;
-        if (bookProvider === 'google') {
+        if (apiProvider() === 'google') {
             const set = !!input('apiKey')?.value.trim() || !!field('apiKey')?.set;
             what = `<span class="${set ? '' : 'cfg-agy-low'}">${esc(t(set ? 'cfg.bookConnKeySet' : 'cfg.bookConnKeyUnset'))}</span>`;
         } else {
@@ -519,7 +555,8 @@ export async function renderSettings() {
 
     document.getElementById('cfg-agy-model')?.addEventListener('change', drawAgyQuota);
     document.getElementById('cfg-agy-refresh')?.addEventListener('click', () => loadAgyPanel(true));
-    updateBookOwnFields();
+    syncBookProvider();
+    loadAgyPanel();
 
     // The pipeline is shown as several cards but stored as one block, so a card
     // id has to be mapped back to where the value actually lives.
@@ -541,6 +578,7 @@ export async function renderSettings() {
                     if ((el.checked ? '1' : '') !== el.dataset.orig) (payload[storeOf(g.id)] ||= {})[f.key] = el.checked;
                     continue;
                 }
+                if (g.id === 'book_model' && f.key === 'apiProvider' && !el.dataset.store) continue;
                 if (el.value !== el.dataset.orig) (payload[storeOf(g.id)] ||= {})[f.key] = el.value;
             }
         }

@@ -64,4 +64,8 @@ test('by API with the large model on agy, the API is Google', (t) => {
         assert.equal(provider, 'google');
         assert.equal(conf.modelName, 'gemini-book', 'the model book_model keeps for the API');
     });
+    // The API chosen for when the large model is on agy.
+    config.book_model.apiProvider = 'local';
+    withBookRoute({ via: 'api' }, () => assert.equal(llmManager.getBookSettings().provider, 'local'));
+    assert.equal(llmManager.getChatSettings({}).provider, 'local');
 });
