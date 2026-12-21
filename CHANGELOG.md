@@ -22,6 +22,12 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `df030be` — The passport, the narrator map, the glossary and translation
+  assessments and the FB2 structure go the way the book's delivery tabs say —
+  by hand, through a CLI agent or by API — on the monitor, the glossary, the
+  passport and the book pages. The separate "Run by hand" box is gone: by
+  hand, the request is built and its answer pasted in the same place as the
+  chat's.
 - `b316483` — From the command line, `--book-via=cli|api` sends one run's
   whole-book requests (the passport, the reviews) through agy or to an API
   provider, whatever the large model's settings say.
