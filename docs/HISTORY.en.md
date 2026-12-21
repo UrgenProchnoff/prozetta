@@ -13,14 +13,14 @@ The chunk number is a link: it opens that chunk's editor.
 
 ## Kinds of change
 
-Filter buttons with counts across the top: **all 408 · fixed on the review 161 ·
+Filter buttons with counts across the top: **all 408 · corrected on a finding 161 ·
 edited by hand 147 · fix 54 · retranslated 30 · replace 16**.
 
 - **draft** — the chunk's first translation;
 - **fix** — the translator corrected the chunk on the reviewer's objection;
 - **retranslated** — the reviewer rejected it outright and it was drafted afresh;
-- **fixed on the review** — a correction made on advice from the translation
-  review;
+- **corrected on a finding** — a correction made on an accepted finding of the
+  translation assessment;
 - **edited by hand** — you changed the text in the editor;
 - **replace** — a search-and-replace across the book;
 - **undo** — taking one of the above back.

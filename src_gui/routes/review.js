@@ -1,8 +1,8 @@
 /** Decisions on the whole-book translation review, and advice queued on chunks by hand. */
 import fs from 'fs';
 import { jobManager } from '../jobs.js';
-import { findingKey } from '../../src_v4/core/translation_review.js';
-import { findingKey as glossaryFindingKey } from '../../src_v4/core/glossary_review.js';
+import { findingKey, outstandingFindings as translationOutstanding } from '../../src_v4/core/translation_review.js';
+import { findingKey as glossaryFindingKey, outstandingFindings as glossaryOutstanding } from '../../src_v4/core/glossary_review.js';
 import { manualKey, parseChunkList, chunksContaining } from '../../src_v4/core/manual_advice.js';
 import { app } from '../app.js';
 import { statePath, transReviewPath, reviewPath, passportPath, readJson, readGlossaryOrEmpty, writeJsonAtomic, validPrefix, chunksUsingTerm } from '../helpers.js';
@@ -92,7 +92,9 @@ app.post('/api/projects/:prefix/translation-review/decide', (req, res) => {
         // Sent before and dismissed in the editor: sending it again is a new
         // decision, so the dismissal goes.
         const keys = finding.glossaryEdits.map(glossaryFindingKey);
-        glossaryReview.dismissed = (glossaryReview.dismissed || []).filter(k => !keys.includes(String(k).toLowerCase()));
+        for (const list of ['dismissed', 'handled']) {
+            if (glossaryReview[list]) glossaryReview[list] = glossaryReview[list].filter(k => !keys.includes(String(k).toLowerCase()));
+        }
         for (const edit of finding.glossaryEdits) {
             if (!known.has(glossaryFindingKey(edit))) transferred.push({ ...edit, from: 'translation' });
         }
@@ -101,7 +103,7 @@ app.post('/api/projects/:prefix/translation-review/decide', (req, res) => {
         const k = String(key).toLowerCase();
         review.sent = [...new Set([...(review.sent || []), k])];
         writeJsonAtomic(file, review);
-        return res.json({ ok: true, sent: finding.glossaryEdits.length });
+        return res.json({ ok: true, sent: finding.glossaryEdits.length, glossaryKey: keys[0] });
     }
 
     // A passport finding becomes a note for the translator, proposed: it is
@@ -130,7 +132,8 @@ app.post('/api/projects/:prefix/translation-review/decide', (req, res) => {
         const k = String(key).toLowerCase();
         review.handled = [...new Set([...(review.handled || []), k])];
         writeJsonAtomic(file, review);
-        return res.json({ ok: true });
+        // Where the note stands, for the page to open on it.
+        return res.json({ ok: true, note: passport.notes.indexOf(same || passport.notes.at(-1)) });
     }
 
     // Fixing a glossary entry changes nothing already translated. This queues the
@@ -190,6 +193,36 @@ app.post('/api/projects/:prefix/translation-review/decide', (req, res) => {
     state.metadata.updatedAt = new Date().toISOString();
     writeJsonAtomic(statePath(prefix), state);
     res.json({ ok: true, chunk: finding.chunk, queued: chunk.advice?.length || 0 });
+});
+
+/**
+ * How many proposals wait for a decision, by the tab they are decided on: the
+ * translation's findings on the monitor, the glossary's and the passport's on
+ * their own pages. What each counts is what that page lists as open.
+ */
+app.get('/api/projects/:prefix/open-findings', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    const read = (file) => { try { return fs.existsSync(file) ? readJson(file) : null; } catch { return null; } };
+    const state = read(statePath(prefix));
+    const chunks = state?.chunks || [];
+    const translation = read(transReviewPath(prefix));
+    const glossary = read(reviewPath(prefix));
+    const passport = read(passportPath(prefix));
+
+    let glossaryOpen = 0;
+    if (glossary) {
+        // The book is needed only to weigh a merge, and is left out otherwise.
+        const merges = [...(glossary.findings || []), ...(glossary.transferred || [])].some(f => f.action === 'merge');
+        const { byRow, additions } = glossaryOutstanding(glossary, readGlossaryOrEmpty(prefix),
+            merges ? chunks.map(c => c.original || '').join('\n') : '');
+        glossaryOpen = byRow.reduce((n, list) => n + list.length, 0) + additions.length;
+    }
+    res.json({
+        monitor: translation ? translationOutstanding(translation, chunks).open.filter(f => !f.queued).length : 0,
+        glossary: glossaryOpen,
+        passport: (passport?.notes || []).filter(n => (n.status || 'proposed') === 'proposed' && String(n.advice || '').trim()).length,
+    });
 });
 
 /**

@@ -1,13 +1,14 @@
 /* The glossary editor. */
 
-import { app, esc, fromTranslation, api, toast, STAGE_LABEL, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
+import { app, esc, fromTranslation, api, toast, STAGE_LABEL, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, refreshTabCounts, setHelp } from '../ui/core.js';
 import { setCleanup, guardLeaving } from '../ui/router.js';
 import { createBookCallPanel } from '../ui/bookcall.js';
 import { createChatRoute } from '../ui/chat-route.js';
 import { t } from '../i18n.js';
 import { ask } from '../ui/dialog.js';
+import { showError, clearError } from '../ui/notice.js';
 
-export async function renderGlossary(prefix) {
+export async function renderGlossary(prefix, params = new URLSearchParams()) {
     setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
     setBookTabs(prefix, 'glossary');
     setHelp('glossary');
@@ -99,6 +100,7 @@ export async function renderGlossary(prefix) {
             <div id="g-chat-card"></div>
         </div>
         <div id="g-review"></div>
+        <div id="g-decide-error" hidden></div>
         <div id="g-bookcall"></div>
         <table class="glossary">
             <thead><tr>
@@ -118,7 +120,113 @@ export async function renderGlossary(prefix) {
     const dirtyEl = document.getElementById('g-dirty');
     const countEl = document.getElementById('g-count');
 
-    function markDirty() { dirty = true; dirtyEl.hidden = false; updateAsk(); }
+    function markDirty() { dirty = true; dirtyEl.hidden = false; updateAsk(); syncDecisions(); }
+
+    // --- Decisions: written at once ---
+    //
+    // A decision on a finding does not wait for Save. It used to, when it was
+    // an acceptance, while a rejection beside it did not: leaving the page kept
+    // the one and lost the other. Save is for edits made in the table by hand.
+    //
+    // The two do not mix. Save sends the whole glossary, and so does an
+    // acceptance: with unsaved edits in the table, a decision would write them
+    // too, half-typed. So while there are any, the decisions wait, and say so.
+    let deciding = false;
+
+    /** Why nothing can be decided now, or ''. */
+    function decideBlock() {
+        if (dirty) return t('gloss.decideDirty');
+        if (asking || running || chatBusy) return t('gloss.decideBusy');
+        return '';
+    }
+
+    /** Set every deciding button on the page by whether it may be pressed. */
+    function syncDecisions() {
+        const why = decideBlock();
+        document.querySelectorAll('#g-review [data-decides], #g-body [data-decides]').forEach(b => {
+            b.disabled = !!why || deciding;
+            if (why) b.title = why; else if (b.dataset.title) b.title = b.dataset.title; else b.removeAttribute('title');
+        });
+        const note = document.getElementById('rv-block');
+        if (note) { note.textContent = why; note.hidden = !why; }
+    }
+
+    /**
+     * Carry out a decision and write it: `change` alters the glossary on the
+     * page, `close` ({ key, action }) closes a finding without altering it. If
+     * the writing fails, the page goes back to what the disk holds.
+     */
+    async function decide({ change, close }) {
+        if (deciding || decideBlock()) return false;
+        const slot = document.getElementById('g-decide-error');
+        clearError(slot);
+        const before = structuredClone({ terms, counts, findings, people, additions: review?.additions, decided: review?.decided });
+        deciding = true;
+        let failed = null;
+        try {
+            change?.();
+            if (change) await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`, { method: 'PUT', body: terms });
+            if (close) await api(`/api/projects/${encodeURIComponent(prefix)}/glossary-review/decide`, { method: 'POST', body: close });
+        } catch (err) { failed = err; }
+        deciding = false;
+        if (failed) {
+            terms.splice(0, terms.length, ...before.terms);
+            counts.splice(0, counts.length, ...before.counts);
+            findings.splice(0, findings.length, ...before.findings);
+            people = before.people;
+            cards.clear();
+            openCard = null;
+            if (review) Object.assign(review, { additions: before.additions, decided: before.decided });
+            showError(slot, t('gloss.decideError', { msg: failed.message }));
+            await refresh();
+        }
+        renderFilter();
+        renderRows();
+        if (failed) return false;
+        refreshTabCounts();
+        refreshSoon();
+        return true;
+    }
+
+    /**
+     * Read back what the server now sees: occurrence counts, defects, groups of
+     * forms and what is still outstanding are computed from the saved glossary
+     * against the book. With unsaved edits only the findings are taken.
+     */
+    async function refresh() {
+        let fresh;
+        try { fresh = await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`); }
+        catch { return; }   // the screen as it is, rather than blank
+        if (deciding) return;
+        findings.splice(0, findings.length, ...(fresh.findings || []));
+        if (!dirty) {
+            const same = fresh.terms.length === terms.length && fresh.terms.every((x, i) => x.original === terms[i].original);
+            terms.splice(0, terms.length, ...fresh.terms);
+            counts.splice(0, counts.length, ...(fresh.counts || []));
+            forms = fresh.forms || [];
+            people = fresh.people || [];
+            openCard = null;
+            // Picks made on other people's cards are by row: they hold while the rows do.
+            if (!same) cards.clear();
+        }
+        review = fresh.review || null;
+        estimate = fresh.estimate || estimate;
+        running = !!fresh.running;
+        renderFilter();
+        renderRows();
+    }
+
+    // A second or two on a large glossary, so it follows a run of decisions
+    // rather than each — and not under the hand of someone in a field or a card.
+    let refreshTimer = null;
+    cleanupTimers.push(() => clearTimeout(refreshTimer));
+    function refreshSoon() {
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => {
+            if (dirty || openCard || tbody.contains(document.activeElement)) return;
+            refresh();
+        }, 1500);
+    }
 
     // --- "Ask the model": one whole-book call, run from here ---
     //
@@ -148,6 +256,7 @@ export async function renderGlossary(prefix) {
 
     function updateAsk() {
         updateChatButtons();
+        syncDecisions();
         const btn = document.getElementById('g-ask');
         if (!btn) return;
         const { ok, why } = askState();
@@ -242,6 +351,7 @@ export async function renderGlossary(prefix) {
         view = { key, rows, shown };
         tbody.innerHTML = rows.slice(0, shown).map(rowHtml).join('') + moreRow();
         watchMore();
+        syncDecisions();
 
         // Every path that changes a finding ends here, so the guard on the
         // "ask the model" button is refreshed in one place rather than six —
@@ -281,6 +391,7 @@ export async function renderGlossary(prefix) {
         tbody.querySelector('tr.g-more')?.remove();
         tbody.insertAdjacentHTML('beforeend', view.rows.slice(from, view.shown).map(rowHtml).join('') + moreRow());
         watchMore();
+        syncDecisions();
     }
     tbody.addEventListener('click', (e) => { if (e.target.closest('[data-more]')) drawMore(); });
 
@@ -321,6 +432,13 @@ export async function renderGlossary(prefix) {
             + (openCard && openCard.row === idx && openCard.mi === mi && people[openCard.gi] ? personCard(people[openCard.gi], openCard.gi) : '')).join('');
     }
 
+    const VERB = { accept: 'rev.accept', handled: 'rev.handled', dismiss: 'rev.dismiss' };
+    /** A deciding button: `at` is the attribute that says which finding it is about. */
+    const decideButton = (verb, at, title) =>
+        `<button type="button" class="${verb === 'accept' ? 'primary' : ''}" data-decides="${verb}" ${at} data-title="${esc(title)}" title="${esc(title)}">${esc(t(VERB[verb]))}</button>`;
+    // The finding a link from the monitor came for, marked until the page is left.
+    const focusKey = params.get('finding') || '';
+
     // A model finding gets its own row under the entry rather than a tooltip:
     // it carries a quote from the book, and the quote is the whole reason to
     // believe it. Hiding the evidence behind a hover would defeat the contract
@@ -329,17 +447,18 @@ export async function renderGlossary(prefix) {
         const fix = m.fix
             ? Object.entries(m.fix).map(([f, v]) => `<span class="rv-field">${esc(f)}</span> ${esc(String(v))}`).join('<br>')
             : '';
+        const at = `data-at="${idx}:${mi}"`;
         const buttons = [];
-        if (m.action === 'edit' && m.fix) buttons.push(`<button data-apply="${idx}:${mi}">${esc(t('gloss.rvApply'))}</button>`);
-        if (m.action === 'remove') buttons.push(`<button class="danger" data-del="${idx}">${esc(t('gloss.rvRemove'))}</button>`);
-        if (m.action === 'merge') buttons.push(`<button data-find="${esc(m.mergeInto || '')}">${esc(t('gloss.rvFind'))}</button>`);
-        if (m.action === 'link') {
-            buttons.push(`<button data-rvlink="${idx}:${mi}">${esc(t('gloss.rvLink'))}</button>`);
-            buttons.push(`<button data-rvcard="${idx}:${mi}" title="${esc(t('gloss.rvCardTitle'))}">${esc(t('gloss.rvCard'))}</button>`);
+        // The same verbs as for a finding of the translation. A merge has no
+        // single right result to accept: it is made by hand, then marked done.
+        if ((m.action === 'edit' && m.fix) || m.action === 'remove' || (m.action === 'link' && m.linkTo)) {
+            buttons.push(decideButton('accept', at, t('gloss.rvAcceptTitle.' + m.action)));
         }
-        buttons.push(`<button data-dismiss="${idx}:${mi}" data-key="${esc(m.key || '')}" title="${esc(t('gloss.rvDismissTitle'))}">${esc(t('gloss.rvDismiss'))}</button>`);
+        if (m.action === 'link') buttons.push(`<button data-rvcard="${idx}:${mi}" title="${esc(t('gloss.rvCardTitle'))}">${esc(t('gloss.rvCard'))}</button>`);
+        if (m.action === 'merge') buttons.push(`<button data-find="${esc(m.mergeInto || '')}">${esc(t('gloss.rvFind'))}</button>`);
+        buttons.push(decideButton('handled', at, t('gloss.rvHandledTitle')), decideButton('dismiss', at, t('gloss.rvDismissTitle')));
 
-        return `<tr class="rv-row"><td colspan="7">
+        return `<tr class="rv-row${m.key === focusKey ? ' rv-focus' : ''}" data-key="${esc(m.key || '')}"><td colspan="7">
             <div class="rv-head"><span class="rv-action rv-${esc(m.action)}">${esc(t('gloss.rv.' + m.action))}</span>
                 ${fromTranslation(m)}${esc(m.detail)}${m.mergeInto ? ` → <b>${esc(m.mergeInto)}</b>` : ''}${m.linkTo ? ` = <b>${esc(m.linkTo)}</b>` : ''}</div>
             <div class="rv-quote">${esc(m.quote)}</div>
@@ -397,6 +516,8 @@ export async function renderGlossary(prefix) {
         tbody.innerHTML = shown.map(({ g, gi }) => personCard(g, gi)).join('')
             || `<tr><td colspan="7" class="empty-note">${esc(t('gloss.pcNone'))}</td></tr>`;
         updateAsk();
+        syncDecisions();
+        renderReview();
     }
 
     function personCard(g, gi) {
@@ -457,8 +578,8 @@ export async function renderGlossary(prefix) {
                 <button data-pjoin="${gi}">${esc(t('gloss.pcJoin'))}</button>
                 <button data-pllm="${gi}" title="${esc(t('gloss.pcLlmTitle'))}">${esc(t('gloss.pcLlm'))}</button>
                 <span class="spacer"></span>
-                ${anyLinked ? `<button data-punlink="${gi}">${esc(t('gloss.pcUnlink'))}</button>` : ''}
-                <button class="primary" data-papply="${gi}">${esc(t('gloss.pcApply'))}</button>
+                ${anyLinked ? `<button data-punlink="${gi}" data-decides="unlink">${esc(t('gloss.pcUnlink'))}</button>` : ''}
+                <button class="primary" data-papply="${gi}" data-decides="card">${esc(t('gloss.pcApply'))}</button>
             </div>
         </div></td></tr>`;
     }
@@ -491,12 +612,14 @@ export async function renderGlossary(prefix) {
         renderRows();
     }
 
-    function applyCard(gi) {
+    async function applyCard(gi) {
         const g = people[gi];
         const st = cardState(g);
         const idxs = groupIdx(g).filter(i => terms[i]);
         const head = terms[st.prime];
+        const name = trimmed(head.original);
         const inGroup = i => linkOf(terms[i].notes) !== null && !linkedElsewhere(terms[i], idxs);
+        const done = await decide({ change: () => {
         head.notes = st.note.trim();
         head.gender = st.gender || null;
         for (const i of idxs) {
@@ -510,10 +633,8 @@ export async function renderGlossary(prefix) {
             if (findings[i]) findings[i] = findings[i].filter(x => !(isModel(x) && x.action === 'link'));
         }
         if (openCard?.gi === gi) openCard = null;
-        markDirty();
-        renderFilter();
-        renderRows();
-        toast(t('gloss.pcApplied', { name: trimmed(head.original) }), 'ok');
+        } });
+        if (done) toast(t('gloss.pcApplied', { name }), 'ok');
     }
 
     // Rows are addressed by index, so a row added or deleted in the table has
@@ -546,9 +667,6 @@ export async function renderGlossary(prefix) {
         if (!review) { box.innerHTML = ''; return; }
 
         const when = review.generatedAt ? new Date(review.generatedAt).toLocaleString() : '';
-        const hidden = review.hidden
-            ? ` ${esc(t('gloss.rvHidden', { n: review.hidden }))} <a href="#" id="rv-restore">${esc(t('gloss.rvRestore'))}</a>`
-            : '';
         // Which review this is and what the model made of the glossary as a
         // whole, above the findings. A review saved before either existed has
         // neither, and the line is left out rather than filled with dashes.
@@ -561,21 +679,37 @@ export async function renderGlossary(prefix) {
             : '';
         const all = acceptable();
         const acceptAll = all.count
-            ? ` <button id="rv-accept-all" class="primary" title="${esc(t('gloss.rvAcceptAllTitle'))}">${esc(t('gloss.rvAcceptAll', { n: all.count }))}</button>` : '';
+            ? ` <button id="rv-accept-all" class="primary" data-decides="all" data-title="${esc(t('gloss.rvAcceptAllTitle'))}" title="${esc(t('gloss.rvAcceptAllTitle'))}">${esc(t('gloss.rvAcceptAll', { n: all.count }))}</button>` : '';
         // Which call these findings came from: the review, the check against an
         // earlier book, or the pruning all leave them in the same place.
         const barKey = { reference: 'gloss.rvBarReference', prune: 'gloss.rvBarPrune' }[review.source] || 'gloss.rvBar';
         const head = gradeLine + `<div class="rv-bar">${esc(t(barKey, {
-            n: countOutstanding(), total: review.total, model: review.model || '—', when, reference: review.reference || '—' }))}${hidden}${acceptAll}</div>`;
+            n: countOutstanding(), total: review.total, model: review.model || '—', when, reference: review.reference || '—' }))}${acceptAll}</div>
+            <div id="rv-block" class="rv-block" hidden></div>`;
         const adds = (review.additions || []).map((a, i) => `
-            <div class="rv-add">
+            <div class="rv-add${a.key === focusKey ? ' rv-focus' : ''}" data-key="${esc(a.key || '')}">
                 <div class="rv-head"><span class="rv-action rv-add-tag">${esc(t('gloss.rv.add'))}</span>
                     ${fromTranslation(a)}<b>${esc(a.fix?.original || '')}</b> → ${esc(a.fix?.translation || '')} — ${esc(a.problem)}</div>
                 <div class="rv-quote">${esc(a.quote)}</div>
-                <div class="rv-acts"><button data-add="${i}">${esc(t('gloss.rvAdd'))}</button>
-                    <button data-dismiss-add="${i}" data-key="${esc(a.key || '')}" title="${esc(t('gloss.rvDismissTitle'))}">${esc(t('gloss.rvDismiss'))}</button></div>
+                <div class="rv-acts">${a.fix?.original ? decideButton('accept', `data-add="${i}"`, t('gloss.rvAcceptTitle.add')) : ''}
+                    ${decideButton('handled', `data-add="${i}"`, t('gloss.rvHandledTitle'))}
+                    ${decideButton('dismiss', `data-add="${i}"`, t('gloss.rvDismissTitle'))}</div>
             </div>`).join('');
-        box.innerHTML = head + (adds ? `<div class="rv-adds">${adds}</div>` : '');
+        // What has been closed, folded away: read, and taken back one by one.
+        const decided = review.decided || [];
+        const wasOpen = document.getElementById('rv-decided')?.open;
+        const closed = decided.length ? `<details id="rv-decided" class="usage-details rev-dismissed" ${wasOpen ? 'open' : ''}>
+            <summary>${esc(t('rev.decidedHeading', { n: decided.length }))}</summary>
+            <div>${decided.map(d => `<div class="rev-item"><div class="rev-head">
+                <span class="badge">${esc(t('rev.closed.' + d.closed))}</span>
+                <span class="rv-action rv-${esc(d.action)}">${esc(t('gloss.rv.' + d.action))}</span>
+                <b>${esc(d.entry)}</b> <span>${esc(d.detail || '')}</span><span class="spacer"></span>
+                <button type="button" data-decides="restore" data-restore="${esc(d.key)}">${esc(t('rev.restore'))}</button>
+            </div></div>`).join('')}
+            ${decided.length > 1 ? `<div class="chat-row"><span class="spacer"></span><button type="button" data-decides="restoreAll">${esc(t('rev.restoreAll'))}</button></div>` : ''}</div>
+        </details>` : '';
+        box.innerHTML = head + (adds ? `<div class="rv-adds">${adds}</div>` : '') + closed;
+        syncDecisions();
     }
 
     // Every proposal that can be taken without a judgement only a person can
@@ -608,72 +742,36 @@ export async function renderGlossary(prefix) {
         };
     }
 
-    async function acceptAll() {
-        const all = acceptable();
-        if (!all.count) return;
-        if (!await ask(t('gloss.rvAcceptAllConfirm', {
-            edit: all.edits.length, link: all.links.length, remove: all.removes.length, add: all.adds.length, manual: all.manual,
-        }))) return;
-        for (const [idx, m] of all.edits) {
-            Object.assign(terms[idx], m.fix, { checked: true });
-            findings[idx] = findings[idx].filter(x => x !== m);
-        }
-        for (const [idx, m] of all.links) {
-            const term = terms[idx];
-            const head = terms.find(x => trimmed(x.original) === trimmed(m.linkTo));
-            const note = linkOf(term.notes) === null ? trimmed(term.notes) : '';
-            if (head && note && !trimmed(head.notes)) head.notes = note;
-            if (head && !head.gender && term.gender) head.gender = term.gender;
-            term.notes = `= ${trimmed(m.linkTo)}`;
-            term.checked = true;
-            findings[idx] = findings[idx].filter(x => x !== m && !isHint(x));
-        }
-        // From the bottom up, so the indices still to come stay right.
-        for (const idx of [...all.removes].sort((a, b) => b - a)) {
-            terms.splice(idx, 1);
-            counts.splice(idx, 1);
-            findings.splice(idx, 1);
-            reindexPeople(i => (i === idx ? -1 : i > idx ? i - 1 : i));
-        }
-        // Last: each one moves every row down by one.
-        for (const a of [...all.adds].reverse()) {
-            terms.unshift({
-                original: a.fix.original, translation: a.fix.translation || '',
-                type: a.fix.type || 'name', gender: a.fix.gender || null, notes: a.fix.notes || '',
-            });
-            counts.unshift(null);
-            findings.unshift([]);
-            reindexPeople(j => j + 1);
-        }
-        review.additions = (review.additions || []).filter(a => !all.adds.includes(a));
-        markDirty();
-        renderFilter();
-        renderReview();
-        renderRows();
-        toast(t('gloss.rvAcceptedAll', { n: all.count }), 'ok');
+    // What accepting one finding does to the glossary on the page. A person's
+    // decision on the entry marks it checked: the next assessment leaves it be.
+    function applyEdit(idx, m) {
+        Object.assign(terms[idx], m.fix, { checked: true });
+        findings[idx] = findings[idx].filter(x => x !== m);
     }
 
-    document.getElementById('g-review').addEventListener('click', async (e) => {
-        if (e.target.id === 'rv-accept-all') { acceptAll(); return; }
-        if (e.target.id === 'rv-restore') {
-            e.preventDefault();
-            await dismissFinding(null, true);
-            await reloadReview();
-            return;
-        }
-        const skip = e.target.dataset.dismissAdd;
-        if (skip !== undefined) {
-            dismissFinding(e.target.dataset.key || review.additions[+skip]?.key);
-            review.additions.splice(+skip, 1);
-            review.hidden = (review.hidden || 0) + 1;
-            renderReview();
-            return;
-        }
+    function applyLink(idx, m) {
+        const term = terms[idx];
+        const head = terms.find(x => trimmed(x.original) === trimmed(m.linkTo));
+        const note = linkOf(term.notes) === null ? trimmed(term.notes) : '';
+        // The form's note and gender become the main entry's where that has
+        // none — the model often keeps the entry with the thinner dossier.
+        if (head && note && !trimmed(head.notes)) head.notes = note;
+        if (head && !head.gender && term.gender) head.gender = term.gender;
+        term.notes = `= ${trimmed(m.linkTo)}`;
+        term.checked = true;
+        findings[idx] = findings[idx].filter(x => x !== m && !isHint(x));
+    }
 
-        const i = e.target.dataset.add;
-        if (i === undefined) return;
-        const a = review.additions[+i];
-        if (!a?.fix?.original) return;
+    // Findings are indexed like the glossary, so they move with it — otherwise
+    // every marker below a deleted row points one entry too far down.
+    function removeRow(idx) {
+        terms.splice(idx, 1);
+        counts.splice(idx, 1);
+        findings.splice(idx, 1);
+        reindexPeople(i => (i === idx ? -1 : i > idx ? i - 1 : i));
+    }
+
+    function applyAdd(a) {
         terms.unshift({
             original: a.fix.original, translation: a.fix.translation || '',
             type: a.fix.type || 'name', gender: a.fix.gender || null, notes: a.fix.notes || '',
@@ -681,39 +779,82 @@ export async function renderGlossary(prefix) {
         counts.unshift(null);
         findings.unshift([]);
         reindexPeople(j => j + 1);
-        review.additions.splice(+i, 1);
-        markDirty();
-        renderReview();
-        renderRows();
-    });
+        review.additions = review.additions.filter(x => x !== a);
+    }
 
-    // Dismissal is a decision about the finding, not about the glossary, so it
-    // is written straight away rather than waiting for Save — there is nothing
-    // in the glossary for Save to write.
-    async function dismissFinding(key, restoreAll = false) {
-        try {
-            await api(`/api/projects/${encodeURIComponent(prefix)}/glossary-review/dismiss`,
-                { method: 'POST', body: restoreAll ? { restoreAll: true } : { key } });
-        } catch (err) {
-            toast(t('gloss.rvDismissError', { msg: err.message }), 'error');
+    async function acceptAll() {
+        const all = acceptable();
+        if (!all.count) return;
+        if (!await ask({ confirm: t('rev.accept'), text: t('gloss.rvAcceptAllConfirm', {
+            edit: all.edits.length, link: all.links.length, remove: all.removes.length, add: all.adds.length, manual: all.manual,
+        }) })) return;
+        const done = await decide({ change: () => {
+            for (const [idx, m] of all.edits) applyEdit(idx, m);
+            for (const [idx, m] of all.links) applyLink(idx, m);
+            // From the bottom up, so the indices still to come stay right.
+            for (const idx of [...all.removes].sort((a, b) => b - a)) removeRow(idx);
+            // Last: each one moves every row down by one.
+            for (const a of [...all.adds].reverse()) applyAdd(a);
+        } });
+        if (done) toast(t('gloss.rvAcceptedAll', { n: all.count }), 'ok');
+    }
+
+    /** One finding about an entry, by its row and place: accepted, done or dismissed. */
+    async function decideRow(verb, idx, mi) {
+        const m = (findings[idx] || []).filter(isModel)[mi];
+        if (!m) return;
+        if (verb === 'accept') {
+            if (m.action === 'remove') { await decide({ change: () => removeRow(idx) }); return; }
+            if (m.action === 'edit' && m.fix) { await decide({ change: () => applyEdit(idx, m) }); return; }
+            if (m.action !== 'link' || !m.linkTo) return;
+            const head = terms.find(x => trimmed(x.original) === trimmed(m.linkTo));
+            const note = linkOf(terms[idx].notes) === null ? trimmed(terms[idx].notes) : '';
+            // Where both have a note, the form's is shown before it goes: it
+            // stops reaching the translator.
+            if (note && trimmed(head?.notes) && !await ask({ text: t('gloss.rvLinkConfirm', { note, prime: m.linkTo }), confirm: t('gloss.rvLink') })) return;
+            await decide({ change: () => applyLink(idx, m) });
+            return;
         }
+        await decide({
+            // Rejecting is a decision on the entry too, and a reworded finding
+            // would slip past the dismissal, which matches by text. Not a
+            // rejected removal: that says "keep it", not "it is right".
+            change: () => {
+                if (m.action !== 'remove') terms[idx].checked = true;
+                findings[idx] = findings[idx].filter(x => x !== m);
+                noteClosed(verb, { key: m.key, action: m.action, entry: terms[idx].original, detail: m.detail });
+            },
+            close: { key: m.key, action: verb },
+        });
     }
 
-    // Re-read what the server now considers outstanding. Used after restoring
-    // dismissals, where the answer cannot be worked out locally.
-    async function reloadReview() {
-        try {
-            const fresh = await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`);
-            findings.length = 0; findings.push(...(fresh.findings || []));
-            review = fresh.review || null;
-            estimate = fresh.estimate || estimate;
-            running = !!fresh.running;
-            renderFilter();
-            renderReview();
-            renderRows();
-            updateAsk();
-        } catch { /* leave the screen as it is rather than blanking it */ }
+    async function decideAddition(verb, a) {
+        if (!a) return;
+        if (verb === 'accept') { if (a.fix?.original) await decide({ change: () => applyAdd(a) }); return; }
+        const done = await decide({ close: { key: a.key, action: verb } });
+        if (!done) return;
+        review.additions = review.additions.filter(x => x !== a);
+        noteClosed(verb, { key: a.key, action: 'add', entry: a.fix?.original || '', detail: a.problem });
+        renderReview();
+        updateAsk();
     }
+
+    /** Put a finding just closed on the list it can be taken back from. */
+    function noteClosed(verb, d) {
+        if (review) review.decided = [...(review.decided || []), { ...d, closed: verb === 'dismiss' ? 'dismissed' : 'handled' }];
+    }
+
+    document.getElementById('g-review').addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-decides]');
+        if (!btn) return;
+        const verb = btn.dataset.decides;
+        if (verb === 'all') { await acceptAll(); return; }
+        if (verb === 'restore' || verb === 'restoreAll') {
+            if (await decide({ close: { key: btn.dataset.restore, action: verb } })) await refresh();
+            return;
+        }
+        await decideAddition(verb, review.additions[+btn.dataset.add]);
+    });
 
     // The assessment: sent the way the book's tabs say, or carried by hand.
     await createBookCallPanel(prefix, 'glossary', {
@@ -800,30 +941,9 @@ export async function renderGlossary(prefix) {
     });
 
     tbody.addEventListener('click', async (e) => {
-        const { del, apply, dismiss, find, pjoin, pllm, papply, punlink, rvlink, rvcard } = e.target.dataset;
+        const { del, find, pjoin, pllm, papply, punlink, rvcard, decides, at } = e.target.dataset;
 
-        if (rvlink !== undefined) {
-            const [idx, mi] = rvlink.split(':').map(Number);
-            const m = (findings[idx] || []).filter(isModel)[mi];
-            if (!m?.linkTo) return;
-            const term = terms[idx];
-            const head = terms.find(x => trimmed(x.original) === trimmed(m.linkTo));
-            const note = linkOf(term.notes) === null ? trimmed(term.notes) : '';
-            // The clone's note and gender become the prime's where the prime has
-            // none — the model often keeps the entry with the thinner dossier.
-            // Where both have a note, the clone's is shown before it goes: it
-            // stops reaching the translator.
-            if (head && note && !trimmed(head.notes)) head.notes = note;
-            else if (note && !await ask(t('gloss.rvLinkConfirm', { note, prime: m.linkTo }))) return;
-            if (head && !head.gender && term.gender) head.gender = term.gender;
-            term.notes = `= ${trimmed(m.linkTo)}`;
-            term.checked = true;
-            findings[idx] = findings[idx].filter(x => x !== m && !isHint(x));
-            markDirty();
-            renderFilter();
-            renderRows();
-            return;
-        }
+        if (at !== undefined) { await decideRow(decides, ...at.split(':').map(Number)); return; }
 
         if (rvcard !== undefined) {
             const [idx, mi] = rvcard.split(':').map(Number);
@@ -832,7 +952,7 @@ export async function renderGlossary(prefix) {
             return;
         }
 
-        if (papply !== undefined) { applyCard(+papply); return; }
+        if (papply !== undefined) { await applyCard(+papply); return; }
 
         if (pjoin !== undefined) {
             // Free and immediate: every distinct note of the ticked forms, the
@@ -866,60 +986,19 @@ export async function renderGlossary(prefix) {
         if (punlink !== undefined) {
             const g = people[+punlink];
             const idxs = groupIdx(g);
-            for (const i of idxs) {
-                if (linkOf(terms[i].notes) !== null && !linkedElsewhere(terms[i], idxs)) terms[i].notes = '';
-            }
-            cards.delete(trimmed(terms[g.prime].original));
-            markDirty();
-            renderRows();
+            await decide({ change: () => {
+                for (const i of idxs) {
+                    if (linkOf(terms[i].notes) !== null && !linkedElsewhere(terms[i], idxs)) terms[i].notes = '';
+                }
+                cards.delete(trimmed(terms[g.prime].original));
+            } });
             return;
         }
 
         if (del !== undefined) {
-            terms.splice(+del, 1);
-            counts.splice(+del, 1);
-            // Findings are indexed like the glossary, so they have to move with
-            // it — otherwise every marker below a deleted row points one entry
-            // too far down.
-            findings.splice(+del, 1);
-            reindexPeople(i => (i === +del ? -1 : i > +del ? i - 1 : i));
+            removeRow(+del);
             markDirty();
             renderFilter();
-            renderRows();
-            return;
-        }
-
-        if (apply !== undefined) {
-            const [idx, mi] = apply.split(':').map(Number);
-            const m = (findings[idx] || []).filter(isModel)[mi];
-            if (!m || !m.fix) return;
-            // A person's decision on the entry: the next review leaves it be.
-            Object.assign(terms[idx], m.fix, { checked: true });
-            // The proposal has been taken; leaving it on screen would invite
-            // clicking it again on a row that already says exactly that.
-            findings[idx] = findings[idx].filter(x => x !== m);
-            markDirty();
-            renderFilter();
-            renderRows();
-            return;
-        }
-
-        if (dismiss !== undefined) {
-            const [idx, mi] = dismiss.split(':').map(Number);
-            const m = (findings[idx] || []).filter(isModel)[mi];
-            if (!m) return;
-            findings[idx] = findings[idx].filter(x => x !== m);
-            if (review) review.hidden = (review.hidden || 0) + 1;
-            dismissFinding(e.target.dataset.key || m.key);
-            // Rejecting is a decision on the entry too, and a reworded finding
-            // would slip past the dismissal, which matches by text. Not a
-            // rejected removal: that says "keep it", not "it is right".
-            if (m.action !== 'remove') {
-                terms[idx].checked = true;
-                markDirty();
-            }
-            renderFilter();
-            renderReview();
             renderRows();
             return;
         }
@@ -987,7 +1066,7 @@ export async function renderGlossary(prefix) {
                 toast(t('gloss.askFailed'), 'error');
                 return;
             }
-            await reloadReview();
+            await refresh();
             updateAsk();
             toast(t('gloss.askDone', { n: review?.outstanding ?? 0 }), 'ok');
         }, 2000);
@@ -1074,7 +1153,7 @@ export async function renderGlossary(prefix) {
             if (!job.exitCode) chatNote.textContent = '';
             else toast(t('gloss.chatFailed', { msg: line }), 'error');
             await chatRoute.onJobEnd(job.exitCode ?? 0);
-            await reloadReview();
+            await refresh();
             updateAsk();
         }, 2000);
         cleanupTimers.push(() => { clearInterval(chatTimer); chatTimer = null; });
@@ -1181,36 +1260,30 @@ export async function renderGlossary(prefix) {
             dirty = false;
             dirtyEl.hidden = true;
             toast(t('gloss.saved', { count: r.count }), 'ok');
-            // Re-read what the server now sees: occurrence counts and hygiene
-            // findings are computed from the saved file against the source text,
-            // so an edit only shows its effect after a round trip.
-            try {
-                const fresh = await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`);
-                terms.length = 0; terms.push(...fresh.terms);
-                counts.length = 0; counts.push(...(fresh.counts || []));
-                findings.length = 0; findings.push(...(fresh.findings || []));
-                people = fresh.people || [];
-                cards.clear();
-                openCard = null;
-                // Findings resolve against the saved glossary, so the ones just
-                // acted on drop out here and the rest stay outstanding.
-                review = fresh.review || null;
-                estimate = fresh.estimate || estimate;
-                running = !!fresh.running;
-                renderFilter();
-                renderReview();
-                renderRows();
-                updateAsk();
-            } catch { /* the save itself succeeded; stale markers are not worth an error */ }
+            // Findings resolve against the saved glossary, so those answered by
+            // hand drop out here, and the rest can be decided again.
+            await refresh();
+            refreshTabCounts();
         } catch (e) {
             toast(t('gloss.saveError', { msg: e.message }), 'error');
         }
     });
 
     renderFilter();
-    renderReview();
     renderRows();
-    updateAsk();
+    // Come for one finding: shown among the findings, wherever its row is.
+    if (focusKey) {
+        const at = () => app.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
+        if (!at() && findings.some(list => (list || []).some(f => f.key === focusKey))) {
+            rowFilter = 'model';
+            if (issuesBox) issuesBox.value = 'model';
+            renderRows();
+            while (!at() && view.shown < view.rows.length) drawMore();
+        }
+        // Already in the glossary, or decided earlier: said, not left to be looked for.
+        if (at()) at().scrollIntoView({ block: 'center' });
+        else toast(t('gloss.focusGone'));
+    }
 
     setCleanup(() => {
         // The poll outlives the page otherwise, and would keep writing into

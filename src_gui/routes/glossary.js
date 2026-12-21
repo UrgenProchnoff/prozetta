@@ -158,7 +158,7 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
         // Resolved against the glossary as it stands, not as it stood: a finding
         // that has been acted on drops out by itself, so editing one entry never
         // costs the review of the others.
-        const { byRow, additions, hidden } = glossaryOutstanding(review, terms, source);
+        const { byRow, additions, decided } = glossaryOutstanding(review, terms, source);
         if (findings.length === terms.length) byRow.forEach((list, i) => findings[i].push(...list));
         const outstanding = byRow.reduce((n, list) => n + list.length, 0) + additions.length;
 
@@ -178,7 +178,8 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
             reference: review.reference ? path.basename(review.reference) : null,
             total: (review.findings || []).length + (review.transferred || []).length,
             outstanding,
-            hidden,
+            // Closed by a person, to be read and taken back.
+            decided,
             // Proposals that belong to no row: terms the book uses and the
             // glossary lacks. They have nowhere to be marked, so they travel
             // separately and the editor lists them on their own.
@@ -229,33 +230,41 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
     });
 });
 
-// Dismiss a model finding, or bring the dismissed ones back.
+// Decide a finding: dismiss it (wrong), mark it done (dealt with by hand), or
+// take either back; `restoreAll` takes back every one. Accepting is not here:
+// it changes the glossary, and the editor writes that.
 //
-// A finding now outlives a save, which is the point — but it means one a person
+// A finding outlives a save, which is the point — but it means one a person
 // has judged wrong would return on every load forever. The decision is recorded
 // against what the finding says (see findingKey), not where it sat, so it also
 // survives the review being run again.
-app.post('/api/projects/:prefix/glossary-review/dismiss', (req, res) => {
+app.post('/api/projects/:prefix/glossary-review/decide', (req, res) => {
     const prefix = validPrefix(req, res);
     if (!prefix) return;
+    if (jobManager.isRunning(prefix)) {
+        return res.status(409).json({ error: 'Этап выполняется — решения заблокированы' });
+    }
     const rp = reviewPath(prefix);
     if (!fs.existsSync(rp)) return res.status(404).json({ error: 'No glossary review for this project' });
 
-    const { key, restoreAll } = req.body || {};
+    const { key, action } = req.body || {};
+    if (!['dismiss', 'handled', 'restore', 'restoreAll'].includes(action)) {
+        return res.status(400).json({ error: 'action must be dismiss, handled, restore or restoreAll' });
+    }
+    const k = typeof key === 'string' ? key.trim().toLowerCase() : '';
+    if (action !== 'restoreAll' && !k) return res.status(400).json({ error: 'key is required' });
     let review;
     try { review = readJson(rp); }
     catch (e) { return res.status(500).json({ error: `Could not read the review: ${e.message}` }); }
 
-    const dismissed = new Set((review.dismissed || []).map(k => String(k).toLowerCase()));
-    if (restoreAll) {
-        dismissed.clear();
-    } else {
-        if (typeof key !== 'string' || !key.trim()) return res.status(400).json({ error: 'key is required' });
-        dismissed.add(key.trim().toLowerCase());
-    }
-    review.dismissed = [...dismissed];
+    // A key is in one of the lists or in neither.
+    const without = (list) => (action === 'restoreAll' ? [] : (list || []).map(x => String(x).toLowerCase()).filter(x => x !== k));
+    review.dismissed = without(review.dismissed);
+    review.handled = without(review.handled);
+    if (action === 'dismiss') review.dismissed.push(k);
+    if (action === 'handled') review.handled.push(k);
     writeJsonAtomic(rp, review);
-    res.json({ ok: true, dismissed: review.dismissed.length });
+    res.json({ ok: true });
 });
 
 app.put('/api/projects/:prefix/glossary', (req, res) => {

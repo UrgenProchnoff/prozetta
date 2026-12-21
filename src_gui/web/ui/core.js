@@ -240,8 +240,34 @@ const BOOK_TABS = [['monitor', 'mon.heading'], ['glossary', 'dash.glossary'], ['
  */
 export function setBookTabs(prefix, active = null) {
     const P = encodeURIComponent(prefix);
+    tabsOf = prefix;
     bookTabsEl.innerHTML = BOOK_TABS.map(([route, label]) =>
-        `<a href="#/${route}/${P}" ${route === active ? 'aria-current="page"' : ''}>${esc(t(label))}</a>`).join('');
+        `<a href="#/${route}/${P}" data-tab="${route}" ${route === active ? 'aria-current="page"' : ''}>${esc(t(label))}</a>`).join('');
+    refreshTabCounts();
+}
+
+/**
+ * Write on the tabs how many proposals wait for a decision on each: the
+ * translation's findings, the glossary's, the passport's notes. Called again
+ * after every decision, so the numbers follow the work.
+ */
+let tabsOf = null;
+export async function refreshTabCounts() {
+    const prefix = tabsOf;
+    if (!prefix) return;
+    let counts;
+    try { counts = await api(`/api/projects/${encodeURIComponent(prefix)}/open-findings`); } catch { return; }
+    if (prefix !== tabsOf) return;   // another book, or none, by now
+    for (const tab of bookTabsEl.querySelectorAll('[data-tab]')) {
+        tab.querySelector('.tab-count')?.remove();
+        const n = counts[tab.dataset.tab];
+        if (!n) continue;
+        const badge = document.createElement('span');
+        badge.className = 'tab-count';
+        badge.textContent = n;
+        badge.title = t('tabs.open', { n });
+        tab.append(badge);
+    }
 }
 
 /** Point the header's "?" at the article about the screen on it. */
@@ -252,6 +278,7 @@ export function setHelp(topic) {
 
 /** What one screen set in the header, cleared before the next is drawn. */
 export function resetHeader() {
+    tabsOf = null;
     bookTabsEl.innerHTML = '';
     setHelp(null);
     helpEl.title = t('help.screenTitle');

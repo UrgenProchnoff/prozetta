@@ -16,17 +16,17 @@ That is the place to begin.
 ## Two jobs
 
 **The main model** translates the book chunk by chunk and checks the result. There
-is a lot of this work: a book costs hundreds of calls, so price and speed matter
+is a lot of this work: a book costs hundreds of requests, so price and speed matter
 here more than depth.
 
-**The book model** makes the whole-book calls — the passport, the glossary review,
-the translation review. There are only a handful, but each one reads the entire
+**The book model** makes the whole-book requests — the passport, the glossary
+assessment, the translation assessment. There are only a handful, but each one reads the entire
 book, and here depth is exactly what matters. It can be turned off: the passport
-and the reviews then become unavailable, and translation still runs.
+and the assessments then become unavailable, and translation still runs.
 
 The book model has a **thinking level**: how much the model thinks before it
 answers — "model decides", low, medium or high. It applies to Google (Gemini)
-only. High gives a more considered answer to a whole-book call, but takes longer,
+only. High gives a more considered answer to a whole-book request, but takes longer,
 and the thinking spends the same "Answer length limit" as the answer itself —
 raise it with high. Models that cannot think (Gemma, for instance) refuse such a
 request: check with the Test button after changing it.

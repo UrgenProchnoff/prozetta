@@ -1,8 +1,9 @@
 /* The passport view. */
 
-import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
+import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, refreshTabCounts, setHelp } from '../ui/core.js';
 import { setCleanup, guardLeaving } from '../ui/router.js';
 import { createBookCallPanel } from '../ui/bookcall.js';
+import { showError, clearError } from '../ui/notice.js';
 import { t } from '../i18n.js';
 
 /**
@@ -57,7 +58,7 @@ function callPanelOf(prefix, kind) {
     });
 }
 
-export async function renderPassport(prefix) {
+export async function renderPassport(prefix, params = new URLSearchParams()) {
     const callPanel = (kind) => callPanelOf(prefix, kind);
     setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
     setBookTabs(prefix, 'passport');
@@ -157,6 +158,8 @@ export async function renderPassport(prefix) {
             <button id="p-note-add" class="btn">${esc(t('pass.noteAdd'))}</button>
             <span class="cfg-hint" id="p-notes-cost"></span>
         </div>
+        <div id="p-notes-block" class="rv-block" hidden>${esc(t('pass.decideDirty'))}</div>
+        <div id="p-notes-error" hidden></div>
 
         <h3>${esc(t('pass.cast'))}</h3>
         <table class="glossary">
@@ -189,7 +192,16 @@ export async function renderPassport(prefix) {
     await callPanel('passport');
 
     const dirtyEl = document.getElementById('p-dirty');
-    const markDirty = () => { dirty = true; dirtyEl.hidden = false; };
+    const markDirty = () => { dirty = true; dirtyEl.hidden = false; syncNoteDecisions(); };
+    // A decision on a note is written at once, on its own. With unsaved edits on
+    // the page it waits: the note it is about may be one of the edits.
+    const syncNoteDecisions = () => {
+        document.querySelectorAll('#p-notes [data-note-decide]').forEach(b => {
+            b.disabled = dirty;
+            b.title = dirty ? t('pass.decideDirty') : '';
+        });
+        document.getElementById('p-notes-block').hidden = !dirty || !p.notes.some(n => (n.status || 'proposed') === 'proposed');
+    };
 
     // Notes for the translator: the model proposes, a person decides, and only
     // accepted ones reach a prompt — so the decision is the whole interface.
@@ -237,15 +249,18 @@ export async function renderPassport(prefix) {
                 : `<div class="cfg-hint" style="margin-top:6px">${esc(t('book.structureFindNone', { q: picking.query }))}</div>`) : ''}
         </div></td></tr>`;
     };
+    // The note a link from the monitor came for.
+    const focusNote = params.get('note');
     const renderNotes = () => {
         notesBody.innerHTML = p.notes.length ? p.notes.map((n, i) => {
             const status = n.status || 'proposed';
+            const decide = (to, label, cls) => `<button class="${cls}" data-note-decide="${to}" data-ni="${i}">${esc(t(label))}</button>`;
             const actions = [
-                status !== 'accepted' ? `<button class="primary" data-note="accepted" data-ni="${i}">${esc(t('pass.noteAccept'))}</button>` : '',
-                status !== 'rejected' ? `<button class="btn" data-note="rejected" data-ni="${i}">${esc(t('pass.noteReject'))}</button>` : '',
+                status === 'proposed' ? decide('accepted', 'rev.accept', 'primary') : '',
+                status !== 'rejected' ? decide('rejected', 'rev.dismiss', '') : decide('proposed', 'rev.restore', ''),
                 n.source !== 'model' ? `<button class="danger" data-note="delete" data-ni="${i}" title="${esc(t('pass.noteDelete'))}">✕</button>` : '',
             ].join(' ');
-            return `<tr data-ni="${i}" class="note-${status}"${status === 'rejected' ? ' style="opacity:.5"' : ''}>
+            return `<tr data-ni="${i}" class="note-${status}${String(i) === focusNote ? ' rv-focus' : ''}"${status === 'rejected' ? ' style="opacity:.5"' : ''}>
                 <td><input data-nf="topic" value="${esc(n.topic || '')}"></td>
                 <td><div class="grow" data-val="${esc(n.advice || '')}"><textarea data-nf="advice" rows="1">${esc(n.advice || '')}</textarea></div>${boundsRow(n, i)}</td>
                 <td><div class="cfg-hint">${esc(t('pass.noteStatus.' + status))}${n.source === 'hand' ? ' · ' + esc(t('pass.noteHand')) : n.source === 'review' ? ' · ' + esc(t('pass.noteReview')) : ''}</div>${actions}</td>
@@ -261,8 +276,10 @@ export async function renderPassport(prefix) {
         notesCost.textContent = accepted
             ? (notesChanged ? t('pass.notesCostStale', { n: accepted }) : t('pass.notesCost', { n: accepted, tokens: data.notesTokens || 0 }))
             : '';
+        syncNoteDecisions();
     };
     renderNotes();
+    notesBody.querySelector('.rv-focus')?.scrollIntoView({ block: 'center' });
 
     const findPlace = async () => {
         picking.query = document.getElementById('nb-query').value;
@@ -306,11 +323,11 @@ export async function renderPassport(prefix) {
             markDirty();
             return;
         }
+        const decision = e.target.closest('[data-note-decide]');
+        if (decision) { decideNote(+decision.dataset.ni, decision.dataset.noteDecide); return; }
         const btn = e.target.closest('button[data-note]');
         if (!btn) return;
-        const i = +btn.dataset.ni;
-        if (btn.dataset.note === 'delete') p.notes.splice(i, 1);
-        else p.notes[i].status = btn.dataset.note;
+        p.notes.splice(+btn.dataset.ni, 1);
         // Rows below a deleted one move up; a search left open would follow
         // the wrong note.
         picking = null;
@@ -318,6 +335,20 @@ export async function renderPassport(prefix) {
         renderNotes();
         markDirty();
     });
+    async function decideNote(i, status) {
+        if (dirty) return;
+        const slot = document.getElementById('p-notes-error');
+        clearError(slot);
+        try {
+            await api(`/api/projects/${encodeURIComponent(prefix)}/passport/note`, { method: 'POST', body: { index: i, advice: p.notes[i].advice, status } });
+        } catch (err) { showError(slot, err); return; }
+        p.notes[i].status = status;
+        // Accepted notes go with every chunk: the count of what they cost follows.
+        try { data.notesTokens = (await api(`/api/projects/${encodeURIComponent(prefix)}/passport`)).notesTokens; } catch { /* the count only */ }
+        renderNotes();
+        refreshTabCounts();
+    }
+
     document.getElementById('p-note-add').addEventListener('click', () => {
         // Written by the person, so accepted from the start.
         p.notes.push({ topic: '', advice: '', status: 'accepted', source: 'hand' });
@@ -378,6 +409,8 @@ export async function renderPassport(prefix) {
             dirty = false;
             dirtyEl.hidden = true;
             toast(t('pass.saved'), 'ok');
+            syncNoteDecisions();
+            refreshTabCounts();
             if (notesChanged) {
                 try { data.notesTokens = (await api(`/api/projects/${encodeURIComponent(prefix)}/passport`)).notesTokens; } catch { /* the count only */ }
                 notesChanged = false;

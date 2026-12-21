@@ -7,10 +7,10 @@ locally, through a web interface in the browser.
 
 A book can be translated in two ways:
 
-- **chunk by chunk**: each part is translated by a call of its own and goes
-  through a review. A free Google key or a local model is enough;
+- **chunk by chunk**: each part is translated by a request of its own and is
+  then checked. A free Google key or a local model is enough;
 - **in a chat**: a model with a million-token window holds the whole book in one
-  chat and translates it in batches, with what it has translated so far in view.
+  chat and translates it in turns, with what it has translated so far in view.
   The translation comes out more consistent, but it needs a strong model:
   through the agy command-line agent on a subscription, by API with a key, or by
   hand, through a web console such as Google AI Studio.
@@ -23,7 +23,7 @@ the same parts, glossary and passport.
 ![The monitor: the pipeline, the chunk map and the log](docs/img/monitor.en.png)
 
 *The monitor for R. L. Stevenson's* Strange Case of Dr Jekyll and Mr Hyde
-*(public domain), translated into Russian. Every step is done, and five review
+*(public domain), translated into Russian. Every step is done, and five
 findings are queued for fixing.*
 
 ## The problem
@@ -49,14 +49,14 @@ the whole text:
 
 **The part level.** Each part is translated separately. Along with it, the model
 receives an extract of the glossary, only the terms that occur in that part, and
-the relevant parts of the passport. A separate model call checks the draft.
+the relevant parts of the passport. A separate model request checks the draft.
 Depending on its score, the part is accepted, corrected or translated again.
 
-Two calls read the book as a whole. The glossary review runs before translation,
-the translation review after it. They find what cannot be seen from a single
+Two requests read the book as a whole. The glossary assessment runs before
+translation, the translation assessment after it. They find what cannot be seen from a single
 part: inconsistent terms, a broken register, errors of meaning.
 
-Review findings are not applied automatically: a person accepts or dismisses
+Findings are not applied automatically: a person accepts or dismisses
 each one. Accepted findings are queued on their parts, and the next translation
 run corrects only those parts.
 
@@ -87,14 +87,14 @@ everything it has translated so far and keeps to its own decisions.
 3. **Changing chats.** When a chat nears the limit of its window, the old chat
    sums up its decisions: names outside the glossary, forms of address, voices.
    The new chat opens with that summary and with the text translated so far.
-4. **Assessment and fixes.** The translation review is the same as in
+4. **Assessment and fixes.** The translation assessment is the same as in
    chunk-by-chunk translation. Parts with accepted findings go back into the
    chat with the advice and their current translation.
 
 On the first twenty parts of Halting State, with the same model (Gemma 4 31B),
 a blind assessment found half as many notable inconsistencies between parts in
 the chat translation as in the chunk-by-chunk one: 3 against 6. But a small
-model's prose suffers in batches, so the chat is meant for strong models: in the
+model's prose suffers in large turns, so the chat is meant for strong models: in the
 same check, Gemini 4 Neon made 2 notable errors in 20 parts against 18 for
 chunk-by-chunk translation on Gemma.
 
@@ -107,10 +107,10 @@ begun any way can be continued like this. By hand a request is copied into a web
 console and the answer is pasted back into the program. The answer goes through
 the same checks in every case. Details: [docs/CHAT.en.md](docs/CHAT.en.md).
 
-![The monitor in chat mode: steps, the chunk map and the translation review findings](docs/img/monitor-chat.en.png)
+![The monitor in chat mode: steps, the chunk map and the translation assessment findings](docs/img/monitor-chat.en.png)
 
 *Jules Verne's "Around the World in Eighty Days" (public domain), translated from
-French into Russian through agy. The book is translated in batches; the review
+French into Russian through agy. The book is translated in turns; the assessment
 found 14 places to fix.*
 
 ## Installation and start
@@ -137,9 +137,9 @@ in the program under the "?" in the header.
 The program uses models in two roles:
 
 - **The main model** extracts terms, translates and checks parts. There are many
-  calls, so cost and speed matter here.
-- **The book model** makes the calls that read the whole book: the passport, the
-  glossary review, the translation review. There are few such calls, and each
+  requests, so cost and speed matter here.
+- **The book model** makes the requests that read the whole book: the passport, the
+  glossary assessment, the translation assessment. There are few such requests, and each
   takes tens or hundreds of thousands of tokens.
 
 You can connect:
@@ -165,8 +165,8 @@ Keys are entered on the settings page. They are stored in
 
 ## How a book is translated
 
-In a chat, the monitor's steps are: project, preparation, batch translation,
-translation review, fixes, export. They are described above and in
+In a chat, the monitor's steps are: project, preparation, translation in turns,
+translation assessment, fixes, export. They are described above and in
 [docs/CHAT.en.md](docs/CHAT.en.md). What follows are the steps of
 chunk-by-chunk translation.
 
@@ -174,13 +174,13 @@ chunk-by-chunk translation.
    places and terms.
 2. **Glossary.** What was recorded is merged into one list, which a person
    checks and corrects.
-3. **Glossary review.** The book model checks the list against the text and
+3. **Glossary assessment.** The book model checks the list against the text and
    proposes changes: a translation, a gender, a note, a link between forms of one
    name.
 4. **Passport.** The book model determines the book-level decisions, and a
    person checks them.
-5. **Translation.** Parts are translated in order, each through the review loop.
-6. **Translation review.** The book model reads the finished translation and
+5. **Translation.** Parts are translated in order, each through the check loop.
+6. **Translation assessment.** The book model reads the finished translation and
    lists findings with verbatim quotes.
 7. **Export.** The book is assembled into a text file or into FB2 with a cover
    and a table of contents.
@@ -188,7 +188,7 @@ chunk-by-chunk translation.
 Steps 3, 4 and 6 are optional: the book can be translated without them, but
 with them the translation is more consistent.
 
-### The review loop for a part
+### The check loop for a part
 
 The check gives a score from 0 to 10 and says separately whether the translation
 is acceptable as a whole (`like`):
@@ -204,9 +204,9 @@ If no attempt is accepted, the best one is kept. If the translator and the check
 never agree, the part is marked as disputed and left to a person. An interrupted
 translation resumes from the part where it stopped.
 
-### Whole-book calls
+### Whole-book requests
 
-A whole-book call is usually limited not by the model's context window but by
+A whole-book request is usually limited not by the model's context window but by
 the provider's quota on input tokens per minute. On the free Gemini tier this
 quota is stated as 250,000 tokens, but the actual limit is lower. Measured on
 gemini-3.8-flash in October 2026: a request of 200,000 tokens (as counted by
@@ -214,10 +214,10 @@ gemini-3.8-flash in October 2026: a request of 200,000 tokens (as counted by
 including after several idle minutes. The limit did not depend on the language
 of the text.
 
-So by default a call is limited to 200,000 tokens (`bookCallTokenBudget`). For
+So by default a request is limited to 200,000 tokens (`bookCallTokenBudget`). For
 paid tiers and other providers it can be raised to their own limits.
 
-If a call does not fit the quota, it can be run by hand:
+If a request does not fit the quota, it can be run by hand:
 
 1. the program builds the prompt;
 2. the prompt is pasted into a web console, such as Google AI Studio;
@@ -231,24 +231,24 @@ doubles in size, but it finds errors of meaning.
 
 A book refers to one person in several ways: "Maria Johnson", "Johnson", "Ms
 Johnson". Each form stays a separate glossary entry, because it is found in the
-text by its own spelling. One entry is made the main one (the prime), and the
-others become its clones: a clone's note reads `= Maria Johnson`. A clone takes
-its gender and dossier from the prime and keeps only its own translation.
+text by its own spelling. One entry is made the main one, and the
+others become its name forms: a form's note reads `= Maria Johnson`. A form takes
+its gender and note from the main entry and keeps only its own translation.
 
 The glossary finds likely forms of one name and shows them as a card, where the
-prime and the clones are chosen together. The glossary review can also propose a
+main entry and the forms are chosen together. The glossary assessment can also propose a
 link. Details: [docs/GLOSSARY.en.md](docs/GLOSSARY.en.md).
 
 ### Corrections
 
 The correction queue holds:
 
-- accepted translation review findings;
+- accepted translation assessment findings;
 - corrections written by hand for one or several parts. Parts are chosen by
   number, by range, or by searching the translation or the original.
 
 The next translation run corrects only the parts that have corrections, with the
-same review loop. Everything that changed the translation is recorded in the
+same check loop. Everything that changed the translation is recorded in the
 history, and any change can be undone.
 
 ## The interface
@@ -260,14 +260,14 @@ are in `docs/`.
   file is detected automatically. Translating the same book into another
   language reuses the chunking and extraction already done.
 - [Monitor](docs/MONITOR.en.md): the "In a chat" / "Chunk by chunk" switch, the
-  state of the book, a recommended next step, the chunk map, translation review
+  state of the book, a recommended next step, the chunk map, translation assessment
   findings, the correction queue, the run log, token spend.
 - [Glossary](docs/GLOSSARY.en.md): the term table with search, filters and the
-  review; a check against the series' previous book's translation, and pruning
+  assessment; a check against the series' previous book's translation, and clean-up
   of an overgrown glossary.
 - [Passport](docs/PASSPORT.en.md): the book-level decisions, open to editing.
 - [Chunk editor](docs/CHUNK.en.md): original and translation side by side, the
-  review findings for that part, search and replace across the book.
+  findings for that part, search and replace across the book.
 - [History](docs/HISTORY.en.md): every change to the translation, with the
   difference shown and an undo.
 - [Book](docs/BOOK.en.md): FB2 assembly. The book model marks the headings of
@@ -277,7 +277,7 @@ are in `docs/`.
 
 ![The projects screen: a translated book and its copy for German](docs/img/projects.en.png)
 
-![The chunk editor: a review finding above the original and the translation](docs/img/chunk.en.png)
+![The chunk editor: a finding above the original and the translation](docs/img/chunk.en.png)
 
 ## Languages
 
@@ -312,24 +312,24 @@ used.
 
 ```bash
 node src_v4/main.js --stage=extract   --file=txt/My_Book.txt --lang=German --suffix=de
-node src_v4/main.js --stage=glossary  --file=txt/My_Book.txt   # glossary review
+node src_v4/main.js --stage=glossary  --file=txt/My_Book.txt   # glossary assessment
 node src_v4/main.js --stage=passport  --file=txt/My_Book.txt
 node src_v4/main.js --stage=povmap    --file=txt/My_Book.txt   # where the narrator changes
 node src_v4/main.js --stage=translate --file=txt/My_Book.txt   # [--only=new|advice]
-node src_v4/main.js --stage=review    --file=txt/My_Book.txt   # translation review
+node src_v4/main.js --stage=review    --file=txt/My_Book.txt   # translation assessment
 node src_v4/main.js --stage=export    --file=txt/My_Book.txt   # → txt/My_Book_de.txt
 ```
 
 The target language is set on the first run and stays with the project.
 `povmap` is needed only when the passport found several narrators in the book:
 the model marks where the point of view changes, and the program re-cuts the
-text while nothing is translated. The reviews (`glossary`, `review`) change
+text while nothing is translated. The assessments (`glossary`, `review`) change
 nothing by themselves: their findings are accepted in the interface. `translate`
 translates new chunks and fixes chunks with accepted advice; `--only=new` does
 only the first, `--only=advice` only the second. That is how the interface runs
 them: as the Translation and Fixes steps. `--book-via=cli|api` (with
 `--book-provider=NAME` and `--book-model=NAME`) sends the whole-book requests —
-the passport and the reviews — through agy or to a provider by API, not as the
+the passport and the assessments — through agy or to a provider by API, not as the
 large model's settings say.
 
 Cloud keys can be passed in the environment variables `GOOGLE_API_KEY` and
@@ -349,16 +349,16 @@ node src_v4/tools/prep.js build My_Book [--reference txt/Book1_de.txt]     # pre
 node src_v4/tools/prep.js run   My_Book [--via api]                        # through agy or by API
 node src_v4/tools/prep.js apply My_Book                                    # glossary and passport into the project
 
-node src_v4/tools/batch.js run    My_Book [--turns N] [--via api]   # batches through agy or by API
+node src_v4/tools/batch.js run    My_Book [--turns N] [--via api]   # turns through agy or by API
 node src_v4/tools/batch.js run    My_Book --fix                     # fixes from the findings
-node src_v4/tools/batch.js next   My_Book                           # the next batch, by hand
+node src_v4/tools/batch.js next   My_Book                           # the next turn, by hand
 node src_v4/tools/batch.js import My_Book                           # take in the answer
 node src_v4/tools/batch.js status My_Book
 
 node src_v4/tools/reference.js      build My_Book txt/Book1_de.txt  # check against the earlier book
-node src_v4/tools/glossary_prune.js build My_Book [--target 800]    # prune the glossary
+node src_v4/tools/glossary_prune.js build My_Book [--target 800]    # clean up the glossary
 
-node src_v4/main.js --stage=review --file=txt/My_Book.txt   # translation review, shared by both modes
+node src_v4/main.js --stage=review --file=txt/My_Book.txt   # translation assessment, shared by both modes
 node src_v4/main.js --stage=export --file=txt/My_Book.txt
 ```
 
@@ -384,9 +384,9 @@ npm run changelog   # every commit is recorded in the changelog, in both languag
 Defaults are in [src_v4/config.js](src_v4/config.js). Changes made in the
 interface are written to `src_v4/config.overrides.json`. The main parameters:
 
-- `approvalScoreThreshold`, `redraftScoreThreshold`: the review loop
+- `approvalScoreThreshold`, `redraftScoreThreshold`: the check loop
   thresholds, 9.1 and 7.5 by default.
-- `bookCallTokenBudget`: the largest whole-book call, 200,000 tokens by default.
+- `bookCallTokenBudget`: the largest whole-book request, 200,000 tokens by default.
 - `targetLanguage`, `langSuffix`: the default target language and file suffix.
   The language is written in the form the model's instructions expect:
   "German" with `promptLang: 'en'`, «немецкий» with `'ru'`.
@@ -405,10 +405,10 @@ src_v4/                 the pipeline
   config.js             parameters and defaults
   prompts.js            instructions for the models
   stages/               stages: extraction, glossary consolidation, passport,
-                        glossary review, translation review, translation loop
+                        glossary and translation assessment, translation loop
   core/                 models, project state, chunking, the glossary and links
                         between forms, the passport and narrators, direct speech,
-                        reviews, the correction queue, history, book assembly,
+                        assessments, the correction queue, history, book assembly,
                         token accounting, chat translation turns, the chat by agy and API
   tools/                translation in a chat (prep, batch, reference, prune),
                         utility commands and checks
@@ -418,7 +418,7 @@ src_gui/                the web interface over the same pipeline
                         ui/ (what the screens share), i18n.js, style.css
 test/                   tests (npm test)
 docs/                   help articles, one per screen
-projects/<book>/        a book's state, glossary, passport and reviews
+projects/<book>/        a book's state, glossary, passport and assessments
 txt/                    source texts and results
 ```
 

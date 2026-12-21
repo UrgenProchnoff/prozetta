@@ -61,7 +61,7 @@ Export**
 In a chat, "Glossary and passport" is the preparation in one chat, and
 "Translation" and "Fixes" go in turns. Between preparation and translation the
 glossary can be checked against the series' previous book and thinned out. Those
-buttons, "Reference check" and "Pruning", are in the glossary editor (below).
+buttons, "Reference check" and "Clean-up", are in the glossary editor (below).
 The "Next: …" line in a phase's card says what to do, and the card's main
 button does it.
 
@@ -120,7 +120,7 @@ no fourth request.
 The buttons are **"Build the requests"**, **"Send through agy"** or **"Send by API"** while answers
 are missing, and **"Apply"** once every answer is in.
 
-"Apply" writes the glossary at once, with no entry-by-entry review: there are
+"Apply" writes the glossary at once, with no entry-by-entry decisions: there are
 hundreds. Before that it checks every entry:
 
 - every form of a word must be found in the text as a whole word, the way the
@@ -156,7 +156,7 @@ The **"Reference check"** button on the glossary editor's toolbar. It opens,
 under the toolbar, the same card the monitor's steps have: options, "Build the
 requests", the sending tabs, "Send", "Apply". While the glossary has
 unsaved edits the card is unavailable: the requests are built from the saved
-file. The reference check and the pruning also work for a book translated chunk
+file. The reference check and the clean-up also work for a book translated chunk
 by chunk.
 
 The check is needed when the previous book's translation is published but was
@@ -170,7 +170,7 @@ each.
 - **"with the original"**: the first part also carries this book's original.
   The model understands the entries better, but the request is twice as large.
 - **"separately"**: each part goes into a new chat of its own.
-- **"replace earlier findings"**: drop the findings of the previous review.
+- **"replace earlier findings"**: drop the findings of the previous assessment.
 
 Only the translation and the gender are taken from the previous book. Every
 change's quote is looked for in the previous book, and a change whose quote is
@@ -178,14 +178,14 @@ not found is dropped. The rest become findings in the glossary editor. The line
 above them begins "Checked against the earlier book’s translation", and a change
 reaches the glossary only when you accept it.
 
-### Pruning
+### Clean-up
 
-The **"Pruning"** button in the glossary editor, with the same kind of card as
+The **"Clean-up"** button in the glossary editor, with the same kind of card as
 the reference check. If the glossary has grown too large, the model proposes
 what to delete. **"Keep
 entries"** is how many entries should remain, 800 by default. The deletions
 become findings in the glossary editor too, and nothing is deleted by itself.
-Pruning leaves entries marked "checked" alone. The forms of one word are deleted
+Clean-up leaves entries marked "checked" alone. The forms of one word are deleted
 only together.
 
 ### Translation
@@ -349,7 +349,7 @@ that:
   holds for every book. The lower the
   limit, the more often a new chat opens, each time with the translated part of
   the book and the summary of decisions. A book over the limit is not sent for
-  preparation by API, and the program says so before the call.
+  preparation by API, and the program says so before the request.
 - **The size of a turn.** An answer cannot be longer than the large model's
   answer length limit, and reasoning spends the same allowance. If there are so
   many chunks that the answer would not fit, the turn takes fewer than "Chunks a
@@ -420,7 +420,7 @@ Answers saved by hand lie beside the requests: `prep/answer_N.txt`,
 |---|---|
 | `prep/prompt_N.txt`, `answer_N.txt` | the preparation's requests and their answers |
 | `prep/report.json` | the report of applying the preparation |
-| `reference/…`, `prune/…` | the same for the reference check and the pruning |
+| `reference/…`, `prune/…` | the same for the reference check and the clean-up |
 | `*/build.json` | when and from what a request was built; it tells old answers apart |
 | `*/chat.json` | who sent it, the agy conversation and the tokens spent turn by turn |
 | `batch/turn_NNN.txt`, `answer_NNN.txt` | translation turns and their answers |

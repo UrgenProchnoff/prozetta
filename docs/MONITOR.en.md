@@ -104,12 +104,15 @@ Each finding is **a decision, not a notification**:
 
 - **Accept** — its advice is queued on its chunk, and the cell gets a violet
   frame. Fixes apply it.
-- **Dismiss** — the finding is wrong. Dismissed ones sit in a folded list below,
-  each with **Take back**.
+- **Dismiss** — the finding is wrong.
 - **Done** — you fixed it yourself.
-- **Move to the glossary** or **Move to the passport** — the edit goes where it
-  is accepted with the rest.
+- **Move to the glossary** or **Move to the passport** — the edit goes there, and
+  the page opens on it: it is decided there.
 - The button with the chunk's number opens it right at the quote.
+
+Dismissed and done findings sit in the folded **"Decided findings"** list, each
+with **Restore**. The numbers on the book's tabs say how many findings wait for a
+decision on the monitor, in the glossary and in the passport.
 
 The list is in book order; a number like `3/56` is the finding's place in the
 model's list, worst first. A finding leaves by itself once the text it

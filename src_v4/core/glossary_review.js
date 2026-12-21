@@ -409,8 +409,12 @@ export function findingKey(f) {
 export function outstandingFindings(review, glossary, bookText = '') {
     const byRow = glossary.map(() => []);
     const additions = [];
-    const dismissed = new Set((review?.dismissed || []).map(k => String(k).toLowerCase()));
-    let hidden = 0;
+    const lower = list => new Set((list || []).map(k => String(k).toLowerCase()));
+    const dismissed = lower(review?.dismissed);
+    const handled = lower(review?.handled);
+    // Closed by a person — wrong, or dealt with by hand — and still about
+    // something in the glossary, so that taking one back brings it back.
+    const decided = new Map();
 
     const byOriginal = new Map();
     glossary.forEach((term, index) => {
@@ -427,13 +431,15 @@ export function outstandingFindings(review, glossary, bookText = '') {
         // Keyed as recorded, so a dismissal made before a merge was recast as a
         // link still holds.
         const key = findingKey(recorded);
-        if (dismissed.has(key)) { hidden++; continue; }
+        const closed = dismissed.has(key) ? 'dismissed' : handled.has(key) ? 'handled' : null;
         const f = recastMerge(recorded, byOriginal, glossary);
 
         // A proposed entry that is now in the glossary was accepted.
         if (f.action === 'add') {
             const original = String(f.fix?.original || '').trim();
-            if (original && !has(original)) additions.push({ ...f, key });
+            if (!original || has(original)) continue;
+            if (closed) decided.set(key, { key, closed, action: f.action, entry: original, detail: f.problem });
+            else additions.push({ ...f, key });
             continue;
         }
 
@@ -477,6 +483,11 @@ export function outstandingFindings(review, glossary, bookText = '') {
             if (!Object.keys(fix).length) continue;
         }
 
+        if (closed) {
+            decided.set(key, { key, closed, action: f.action, entry: target.term.original, detail: f.problem });
+            continue;
+        }
+
         byRow[target.index].push({
             kind: 'model',
             ...(f.from ? { from: f.from } : {}),
@@ -490,5 +501,5 @@ export function outstandingFindings(review, glossary, bookText = '') {
             key,
         });
     }
-    return { byRow, additions, hidden };
+    return { byRow, additions, decided: [...decided.values()] };
 }

@@ -15,6 +15,7 @@ import { entryRegex } from '../src_v4/core/text_stats.js';
 import { normalize as normalizeUsage } from '../src_v4/core/usage_tracker.js';
 import { writeFileAtomic } from '../src_v4/utils/atomic_write.js';
 import { outstandingFindings as reviewOutstanding, adviceQueue, spanIn } from '../src_v4/core/translation_review.js';
+import { findingKey as glossaryFindingKey } from '../src_v4/core/glossary_review.js';
 import { ROOT, TXT_DIR, CONFIG_PATH } from './app.js';
 
 // --- Helpers ---
@@ -295,7 +296,7 @@ export function projectSummary(prefix) {
     if (fs.existsSync(transReviewPath(prefix))) {
         try {
             const r = readJson(transReviewPath(prefix));
-            const { open, done, hidden, dismissed, total } = reviewOutstanding(r, chunks);
+            const { open, done, hidden, decided, total } = reviewOutstanding(r, chunks);
             // For a glossary finding that names its entry: how many chunks use
             // that term. Fixing the glossary changes nothing already translated,
             // so this is the size of the work the finding actually implies, and
@@ -307,6 +308,8 @@ export function projectSummary(prefix) {
                 if (inText) f.inText = inText;
                 // Its glossary edit already sent to the glossary editor.
                 if (sent.has(f.key)) f.sent = true;
+                // Under what key the glossary editor knows it, to open it there.
+                if (f.glossaryEdits?.length) f.glossaryKey = glossaryFindingKey(f.glossaryEdits[0]);
                 const term = f.term || f.glossaryEdits?.find(e => e.action !== 'add')?.entry;
                 if (f.scope !== 'glossary' || !term) continue;
                 glossary = glossary || readGlossaryOrEmpty(prefix);
@@ -323,12 +326,12 @@ export function projectSummary(prefix) {
                 returned: r.returned ?? null,
                 rejected: r.rejected || null,
                 open, done, hidden, total,
-                // The dismissed ones, so they can be read and taken back. Trimmed
+                // The ones a person closed, so they can be read and taken back. Trimmed
                 // to what identifies a finding and what it objected to: the rest
                 // comes with it when it returns to the open list, and this list
                 // rides along on every summary the monitor asks for.
-                dismissed: dismissed.map(f => ({
-                    key: f.key, chunk: f.chunk, scope: f.scope, rank: f.rank,
+                decided: decided.map(f => ({
+                    key: f.key, closed: f.closed, chunk: f.chunk, scope: f.scope, rank: f.rank,
                     issue: f.issue, quote: f.quote, problem: f.problem,
                 })),
             };

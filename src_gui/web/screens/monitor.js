@@ -1,6 +1,6 @@
 /* The monitor: a book's phases, the card of the one chosen, the chunk map, and the log. */
 
-import { app, esc, fmtDate, roundPrefix, findingQuote, glossaryEditText, api, toast, statusLabel, fmtNum, usagePanelHtml, setCrumbs, crumbHome, setBookTabs, setHelp, crumbBook } from '../ui/core.js';
+import { app, esc, fmtDate, roundPrefix, findingQuote, glossaryEditText, api, toast, statusLabel, fmtNum, usagePanelHtml, setCrumbs, crumbHome, setBookTabs, refreshTabCounts, setHelp, crumbBook } from '../ui/core.js';
 import { setCleanup } from '../ui/router.js';
 import { createBookCall } from '../ui/bookcall.js';
 import { undecidedFindings, mapMissing, createChatRoute } from '../ui/chat-route.js';
@@ -841,7 +841,7 @@ export async function renderMonitor(prefix) {
                 f.advice ? `<button class="primary" data-rev="accept" data-key="${esc(f.key)}">${esc(t('rev.accept'))}</button>` : '',
                 transfer
                     ? `<button class="primary" data-rev="${transfer}" data-key="${esc(f.key)}" title="${esc(t('rev.' + transfer + 'Title'))}">${esc(t('rev.' + transfer))}</button>`
-                    : f.scope !== 'chunk' ? `<a class="btn" href="${where[f.scope]}">${esc(t('rev.goTo.' + f.scope))}</a>` : '',
+                    : f.scope !== 'chunk' ? `<a class="btn" href="${where[f.scope]}${f.scope === 'glossary' && f.sent && f.glossaryKey ? `?finding=${encodeURIComponent(f.glossaryKey)}` : ''}">${esc(t('rev.goTo.' + f.scope))}</a>` : '',
                 // Fixing the glossary changes nothing already translated, so the
                 // finding also offers the work that would. The count is the bill.
                 f.affects ? `<button data-rev="queueTerm" data-key="${esc(f.key)}">${esc(t('rev.queueTerm', { n: f.affects }))}</button>` : '',
@@ -870,13 +870,14 @@ export async function renderMonitor(prefix) {
             </div>`;
         }).join('');
 
-        // The dismissed ones, foldable and out of the way. Read off the page
+        // The ones closed, dismissed or done, foldable and out of the way. Read off the page
         // before it is replaced: a fold that shut itself after every "restore"
         // would make taking back three findings a matter of opening it three times.
-        const dismissedOpen = document.getElementById('rev-dismissed')?.open ?? false;
-        const dismissedRows = (r.dismissed || []).map(f => `
+        const decidedOpen = document.getElementById('rev-decided')?.open ?? false;
+        const decidedRows = (r.decided || []).map(f => `
             <div class="rev-item">
                 <div class="rev-head">
+                    <span class="badge">${esc(t('rev.closed.' + f.closed))}</span>
                     <span class="badge b-${f.scope === 'chunk' ? 'best_effort' : 'disputed'}">${esc(t('rev.scope.' + f.scope))}</span>
                     <a class="btn" href="#/chunk/${P}/${f.chunk}"
                        title="${esc(t('rev.goToQuote'))}">${f.chunk + 1}</a>
@@ -888,16 +889,16 @@ export async function renderMonitor(prefix) {
                 <div class="rev-quote">«${esc(f.quote)}»</div>
                 <div class="rev-problem">${esc(f.problem)}</div>
             </div>`).join('');
-        const dismissedBox = dismissedRows
-            ? `<details id="rev-dismissed" class="usage-details rev-dismissed" ${dismissedOpen ? 'open' : ''}>
-                <summary>${esc(t('rev.dismissedHeading', { n: r.dismissed.length }))}</summary>
-                <div>${dismissedRows}</div>
+        const decidedBox = decidedRows
+            ? `<details id="rev-decided" class="usage-details rev-dismissed" ${decidedOpen ? 'open' : ''}>
+                <summary>${esc(t('rev.decidedHeading', { n: r.decided.length }))}</summary>
+                <div>${decidedRows}</div>
             </details>`
             : '';
         return `<div class="rev-verdict cfg-hint">${esc(verdict)}</div>
             ${r.summary ? `<div class="rev-summary">${esc(r.summary)}</div>` : ''}
             ${rows || `<div class="cfg-hint">${esc(t('rev.allHandled'))}</div>`}
-            ${dismissedBox}`;
+            ${decidedBox}`;
     }
 
     async function decideFinding(btn) {
@@ -914,7 +915,12 @@ export async function renderMonitor(prefix) {
                 toGlossary: () => t('rev.sentToGlossary', { n: res.sent }),
                 toPassport: () => t('rev.sentToPassport'),
             }[btn.dataset.rev](), 'ok');
+            // Carried to the page where it is decided: on to it, at that very
+            // proposal, rather than leaving it to be looked for there.
+            if (btn.dataset.rev === 'toGlossary') { location.hash = `#/glossary/${P}?finding=${encodeURIComponent(res.glossaryKey)}`; return; }
+            if (btn.dataset.rev === 'toPassport') { location.hash = `#/passport/${P}?note=${res.note}`; return; }
             refreshGrid();
+            refreshTabCounts();
         } catch (err) {
             btn.disabled = false;
             cardError(err);
@@ -956,6 +962,7 @@ export async function renderMonitor(prefix) {
             });
             toast(t('rev.queueRemoved', { chunk: Number(off.dataset.chunk) + 1 }), 'ok');
             refreshGrid();
+            refreshTabCounts();
         } catch (err) {
             off.disabled = false;
             cardError(err);
@@ -1088,6 +1095,7 @@ export async function renderMonitor(prefix) {
         setRunning(false);
         if (code !== null) appendLog(t('mon.processFinished', { code }));
         refreshGrid();
+        refreshTabCounts();
         if (isChat()) chatRoute.onJobEnd(code);
         else { await chatRoute.load(); drawCard(); }
     }

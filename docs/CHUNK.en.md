@@ -2,7 +2,7 @@
 
 One chunk of the book — around four thousand characters. The original on the left,
 the editable translation on the right, and this chunk's whole history below. Every
-cell of the monitor's map leads here, and so does every finding of the review.
+cell of the monitor's map leads here, and so does every finding of the assessment.
 
 ## The toolbar
 
@@ -21,19 +21,19 @@ human should look.
 - **A− 15 A+** — text size in both panes. Clicking the number restores the default.
 - **Save** — write the edit.
 - **Save and approve** — write it and mark the chunk approved. This clears the
-  "disputed" mark and any review advice queued on the chunk: the decision is made,
+  "disputed" mark and any edits queued on the chunk from findings: the decision is made,
   and the next Translation run will not "fix" a text you accepted. A finding whose
-  quote the edit left alone returns to the review list, undecided.
+  quote the edit left alone is open again.
 - **Reset the chunk** — wipe this chunk's translation and history, to translate it
-  from scratch. The "disputed" mark and queued advice go with them, since they were
-  about the text being wiped; if there is advice, the confirmation says so.
+  from scratch. The "disputed" mark and queued edits go with them, since they were
+  about the text being wiped; if there are any, the confirmation says so.
 
 What you type lives in the browser until you press Save. Reloading the page loses
 it.
 
-## What the review found here
+## Findings in this chunk
 
-If the translation review said anything about this chunk, its findings sit above
+If the translation assessment found anything in this chunk, its findings sit above
 the text: the kind of error, the quote, what the problem is and what is advised.
 "Show in the text" **selects the quote in the translation itself** — the cursor
 lands on the words being objected to.
@@ -63,8 +63,8 @@ A "Replace with…" field and a "Replace all" button, plus a per-hit "replace" f
 single occurrence.
 
 **Replace works on translations only.** The original is what everything else is
-measured against — the review's quotes, chunk offsets, the fingerprint for
-whole-book calls — and editing it would leave all of them describing a book that
+measured against — the findings' quotes, chunk offsets, the fingerprint for
+whole-book requests — and editing it would leave all of them describing a book that
 no longer exists.
 
 **A replace saves immediately**; it needs no Save. It touches chunks that are not
@@ -82,7 +82,7 @@ panel closes: it is permission for the thing being done now.
 
 The **Queue a correction** button on the toolbar opens a field for an instruction
 to the translator about this chunk. The next Translation run carries it out — it
-fixes the saved translation and sends it for review, as with an accepted review
+fixes the saved translation and has it checked, as with an accepted
 finding. Select a phrase in the translation before pressing it, and the phrase
 becomes the quote. The same correction can go on other chunks at once: the "also on
 chunks" field takes numbers and ranges (`5, 7-12`), and the search finds chunks by
@@ -97,7 +97,7 @@ At the bottom, every step this chunk went through, newest first. Opening one sho
 the text as it then stood and, when the step has something to say, **why it
 happened**:
 
-- **fixed on the review** — the advice it was given;
+- **corrected on a finding** — what the finding said;
 - **replace** — which words became which, and how many times;
 - **undo** — what it undid;
 - **check** — the score, the verdict and the error count, plus the reviewer's
@@ -107,5 +107,5 @@ Checks do not change the text; they judge it.
 
 ## What next
 
-Changes across the whole book read better on the **History** screen, and the
-review's findings are worked through on the **Monitor**.
+Changes across the whole book read better on the **History** screen, and
+findings are decided on the **Monitor**.

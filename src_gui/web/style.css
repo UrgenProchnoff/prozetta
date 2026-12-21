@@ -1719,3 +1719,15 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .ph-gap { margin-top: 12px; }
 .ph-advice { margin-top: 16px; }
 .ph-advice > summary { font-size: var(--fs-md); }
+
+/* --- Deciding on findings: the count on a tab, the one come for, why it must wait --- */
+.tab-count {
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--text);
+    font-size: var(--fs-xs);
+}
+.rv-focus > td, .rv-add.rv-focus { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.rv-block { margin: 8px 0; color: var(--yellow); font-size: var(--fs-md); }

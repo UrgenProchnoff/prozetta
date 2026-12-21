@@ -61,8 +61,8 @@ export function route() {
     if (parts[0] === 'changelog') return screens.renderChangelog();
     if (parts[0] === 'ui') return screens.renderSamples();
     if (parts[0] === 'help') return screens.renderHelp(parts[1] || '');
-    if (parts[0] === 'glossary' && parts[1]) return screens.renderGlossary(decodeURIComponent(parts[1]));
-    if (parts[0] === 'passport' && parts[1]) return screens.renderPassport(decodeURIComponent(parts[1]));
+    if (parts[0] === 'glossary' && parts[1]) return screens.renderGlossary(decodeURIComponent(parts[1]), params);
+    if (parts[0] === 'passport' && parts[1]) return screens.renderPassport(decodeURIComponent(parts[1]), params);
     if (parts[0] === 'history' && parts[1]) return screens.renderHistory(decodeURIComponent(parts[1]), params);
     if (parts[0] === 'monitor' && parts[1]) return screens.renderMonitor(decodeURIComponent(parts[1]));
     if (parts[0] === 'book' && parts[1]) return screens.renderBook(decodeURIComponent(parts[1]));

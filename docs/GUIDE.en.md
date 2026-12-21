@@ -175,13 +175,13 @@ steps are about making it noticeably better and turning it into a book.
 The translating went chunk by chunk, and that has a blind spot: from inside one
 chunk you cannot see that a term in chapter seven came out differently from
 chapter three, that a joke went missing, or that the register slipped into
-officialese in one place. So there is a step of its own — **Translation review**:
-one call in which the model reads the finished text whole.
+officialese in one place. So there is a step of its own — **Translation assessment**:
+one request in which the model reads the finished text whole.
 
 Open the **Assess translation** phase and press **"Assess the translation"**.
 When it finishes, its card shows a score and a list of findings.
 
-> **If the call does not fit.** A request like this is the entire book at once,
+> **If the request does not fit.** A request like this is the entire book at once,
 > and on a free tier it may not go through: what blocks it is not the size of the
 > model's window but the quota on input tokens per minute. The program says so
 > with a number. Pick the **"By hand"** tab in the card and press "Build the
@@ -201,7 +201,7 @@ Every finding is **a decision, not a notification**. Nothing applies itself.
 
 - **Accept** — the advice is queued on its chunk.
 - **Dismiss** — the finding is wrong. Changed your mind? At the end of the list
-  there is a folded "Dismissed findings" block, each with a **Take back** button.
+  there is a folded "Decided findings" block, each with a **Restore** button.
 - **Done** — you have already fixed it yourself, by hand.
 - The button with the chunk number opens that chunk on the quote itself.
 
@@ -212,7 +212,7 @@ but by correcting the existing text along that advice; the run then checks the
 result, exactly as an ordinary translation does.
 
 A finding leaves the list by itself once the text it complained about is gone. If
-you want another round, run "Translation review" again: it reads the corrected
+you want another round, run the assessment again: it reads the corrected
 text.
 
 ## Step 10. Build the book as FB2

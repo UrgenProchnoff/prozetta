@@ -5,7 +5,7 @@ decided the same way from beginning to end. Without it every chunk decides again
 and decides differently: the narrator is "I" in chapter three and "he" in chapter
 seven, a character is addressed formally in one scene and familiarly in the next.
 
-It is built by one call over the whole book: the model reads the entire text. The
+It is built by one request over the whole book: the model reads the entire text. The
 button is in the "Ask the model: Book passport" card on this page; when there is no passport yet,
 that card is the whole of the screen.
 
@@ -37,11 +37,17 @@ you have typed there a rebuild leaves alone. If the model gave the title of a
 published translation, the Book page says so — worth checking.
 
 **Notes for the translator.** Whatever else the model thinks a translator of this
-book should know: its own markup, recurring devices, traps. You accept or reject
+book should know: its own markup, recurring devices, traps. You accept or dismiss
 each note; only accepted ones go into every chunk's prompt. You can add your own.
-Notes also come from the translation review, by the "Move to the passport" button
-on the monitor; those are marked "from the translation review" and, like the
-model's own, wait for your decision.
+
+A decision on a note is saved at once. A dismissed note can be **restored**. Edits
+to the text, the boundaries and the page's other fields are written by "Save";
+until they are saved, the decision buttons are unavailable. The number on the
+"Passport" tab says how many notes wait for a decision.
+
+Notes also come from the translation assessment, by the "Move to the passport"
+button on the monitor: the passport opens on the new note. It is marked "from the
+translation assessment" and, like the model's own, waits for your decision.
 
 **A note's boundaries.** Sometimes a rule changes in the course of a book: a
 character takes a new name and with it a new gender, two people go from formal to
@@ -53,14 +59,14 @@ two halves is two notes: the first "up to a place", the second "from a place", t
 same place for both. A boundary is kept as a quote from the original, so it
 survives the text being cut into chunks again. If the quote is not in the text,
 the page warns you, and the note holds for the whole book as if it had no
-boundary. The translation review sees the boundaries and can propose its own —
+boundary. The translation assessment sees the boundaries and can propose its own —
 the "Move to the passport" button then carries the note over with them.
 
 **The point-of-view map.** Who narrates each chunk. When there are several
-narrators, a separate whole-book call sits under the map: the model reads the book
+narrators, a separate whole-book request sits under the map: the model reads the book
 through and quotes the start of each stretch, and the program checks that every
 quote occurs in the text exactly once. While nothing is translated, the text is
-re-split on these boundaries so that no chunk is shared by two narrators. The call
+re-split on these boundaries so that no chunk is shared by two narrators. The request
 can be repeated. Until there is a map, the translator is told to avoid gendered
 forms around the narrator. Maps counted earlier from names in dialogue are no
 longer used — for such books, ask for the boundaries again.

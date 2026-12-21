@@ -370,7 +370,8 @@ function appliedInHistory(chunk, key, advice, since) {
  * Dismissals come back alongside the count, because a dismissal is a judgement
  * and a judgement can be wrong: the list is what makes it reversible.
  *
- * @returns {{open: Array, done: number, hidden: number, dismissed: Array}}
+ * @returns {{open: Array, done: number, hidden: number, decided: Array}}  `decided`:
+ *   those a person closed, each with `closed` — dismissed or handled — to be taken back
  */
 export function outstandingFindings(review, chunks) {
     const dismissed = new Set((review?.dismissed || []).map(k => String(k).toLowerCase()));
@@ -382,7 +383,7 @@ export function outstandingFindings(review, chunks) {
     // nothing it asks for shows up in the text it quoted.
     const handled = new Set((review?.handled || []).map(k => String(k).toLowerCase()));
     const open = [];
-    const dismissedList = [];
+    const decided = [];
     const rank = new Map();
     let done = 0, hidden = 0;
 
@@ -408,8 +409,16 @@ export function outstandingFindings(review, chunks) {
         // the finding done the moment it queues the work.
         const queued = (chunk?.advice || []).some(a => a.key === key);
         if (!queued) {
-            if (dismissed.has(key)) { hidden++; dismissedList.push({ ...f, key, rank: rank.get(f) }); continue; }
-            if (handled.has(key)) { done++; continue; }
+            if (dismissed.has(key)) { hidden++; decided.push({ ...f, key, rank: rank.get(f), closed: 'dismissed' }); continue; }
+            if (handled.has(key)) {
+                done++;
+                // Listed to be taken back only while its text still stands:
+                // once that is gone, there is nothing it would come back to.
+                if (text && !appliedInHistory(chunk, key, f.advice, review?.generatedAt) && spanIn(text, f, true)) {
+                    decided.push({ ...f, key, rank: rank.get(f), closed: 'handled' });
+                }
+                continue;
+            }
             if (!text) { done++; continue; }
         }
 
@@ -434,9 +443,9 @@ export function outstandingFindings(review, chunks) {
     open.sort((a, b) => (a.chunk - b.chunk)
         || (Number(a.queued) - Number(b.queued))
         || String(a.issue).localeCompare(String(b.issue)));
-    dismissedList.sort((a, b) => (a.chunk - b.chunk) || String(a.issue).localeCompare(String(b.issue)));
+    decided.sort((a, b) => (a.chunk - b.chunk) || String(a.issue).localeCompare(String(b.issue)));
 
-    return { open, done, hidden, dismissed: dismissedList, total };
+    return { open, done, hidden, decided, total };
 }
 
 /**

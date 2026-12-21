@@ -45,36 +45,37 @@ start of the note. It follows that:
   decides whether case matters in matching and whether gender is passed on.
 - **Gender** — masculine, feminine, neuter. For Russian this matters: agreement
   around a name depends on it ("Элейн сказала", not "сказал").
-- **Notes** — the entry's dossier, see above. A clone has a `= …` link here —
+- **Notes** — the entry's dossier, see above. A name form has a `= …` link here —
   see below.
 - **#** — how many chunks the entry is found in. Zero means the book never uses
   that spelling: the entry is invented or written in the wrong form.
 - **✕** — delete the row.
 
-Edits are not saved on their own — press "Save". Until then, any edit can be
-undone by simply leaving the page.
+Edits in the table are not saved on their own — press "Save". Until then they can
+be undone by simply leaving the page. Decisions on findings, by contrast, are
+saved at once — see "Glossary assessment".
 
 ## The toolbar
 
 - **Search** — across original, translation and notes at once.
 - **+ Term** — add a row by hand.
-- **Reference check**, **Pruning** — check the glossary against the series'
-  previous book's translation, and thin it out; described below.
+- **Reference check**, **Clean-up** — check the glossary against the series'
+  previous book's translation, and remove what it does not need; described below.
 - **Counter** — how many rows are shown out of how many.
 - **Filter** — show one group of rows rather than all. Options appear only when
-  they have something in them: "model review", "errors", "forms of one word",
+  they have something in them: "model findings", "errors", "forms of one word",
   "people: forms of names", "untranslated", "not confirmed by the earlier book".
   Each is described below.
 - **Order** — as in the file, by original or by translation. It changes the view
   only: the file is saved in its own order.
 
-## One person under several names: prime and clones
+## One person under several names: the main entry and name forms
 
 ### The problem
 
 A book calls one person several things: "Maria Johnson", "Johnson", "Ms
 Johnson". Extraction files each spelling as a separate entry, and each gets its
-own dossier — from whichever chunk it was found in:
+own note — from whichever chunk it was found in:
 
 ```
 Maria Johnson   Мария Джонсон   f   Supreme leader of Las Águilas Rojas (title: Phoenix)
@@ -85,17 +86,16 @@ Ms Johnson      г-жа Джонсон    f   Maria Johnson — secret leader of
 Deleting the extra ones is not an option: in a chunk that says only "Johnson",
 only the entry "Johnson" fires — delete it and the translator never learns who
 this is. But leaving them as they are is bad too: in that chunk the translator
-gets the thin dossier "a participant in events" and the masculine gender.
+gets the thin note "a participant in events" and the masculine gender.
 
 ### The solution
 
-One entry is made the **prime** — it "speaks for the person". The others become
-its **clones**. A clone stays in the table and is still found in the text by its
-own spelling, but **takes its gender and dossier from the prime**. Only the
-translation is the clone's own: "Ms Johnson → г-жа Джонсон" still shows how to
-render the form of address.
+One entry is made the **main** one, the others its **name forms**. A form stays in
+the table and is still found in the text by its own spelling, but **takes its
+gender and note from the main entry**. Only the translation is its own: "Ms
+Johnson → г-жа Джонсон" still shows how to render the form of address.
 
-What makes an entry a clone is its note: an `=` sign and the prime's name, and
+What makes an entry a form is its note: an `=` sign and the main entry's name, and
 nothing else:
 
 ```
@@ -121,16 +121,17 @@ Maria Johnson / Johnson -> Мария Джонсон / Джонсон (жен) �
 
 ### Rules of the link
 
-- After `=` you may write the prime's original or its translation: "= Maria
+- After `=` you may write the main entry's original or its translation: "= Maria
   Johnson" and "= Мария Джонсон" work the same.
 - Both entries must be of type `name`.
-- There must be exactly one prime, and it must not be a clone itself: no chains.
+- There must be exactly one main entry, and it must not be a form itself: no
+  chains.
 - If any of these fails, the entry works as an ordinary one, and the "errors"
-  filter marks the link as not working, and why.
-- The clone's own gender and note are not used — they can stay empty.
-- Renaming the prime in the table updates its clones' links by itself.
-- To unlink a clone, erase the link from its note (or press "Unlink" on the
-  card, see below).
+  filter says why the link does not work.
+- The form's own gender and note are not used — they can stay empty.
+- Renaming the main entry in the table updates its forms' links by itself.
+- To unlink a form, erase the link from its note or press "Unlink" on the card,
+  see below.
 
 ### A surname several people share
 
@@ -154,7 +155,7 @@ words are in that other name**:
 - "Johnson" and "Ms Johnson" are forms of "Maria Johnson";
 - "Ida Willie" and "Mrs. Ida Willie West" are forms of "Ida Willie West";
 - "Captain Zephyr" is a form of "Zephyr" (the same words; the name without the
-  title becomes the prime).
+  title becomes the main entry).
 
 A form is offered to the fullest name that has all its words. If there are
 several ("Redman" beside Rex Redman and Candy Redman, "Deborah" beside Deborah
@@ -171,24 +172,24 @@ Delia". So a card is only a proposal. Nothing changes until you press "Apply".
 
 ### Working with a card
 
-1. **"prime" column** — pick the entry that will speak for the person. The
-   fullest name is picked by default.
-2. **"clone" column** — tick the forms that belong to this person. Untick those
-   that do not.
-3. **Notes** — use the round button to pick the best existing dossier; it goes
-   into the "Shared note" field. The field can be edited by hand. The counter to
-   its right shows the length — the translator gets at most 120 characters. "Join
-   notes" strings together the notes of all ticked forms with ";" — quick and
-   free, but usually long. "Combine with LLM" asks the main model to condense
-   them into one dossier; only names and notes are sent, not the book.
+1. **"main entry" column** — pick the entry whose gender and note all the forms
+   will get. The fullest name is picked by default.
+2. **"name form" column** — tick the forms that belong to this person. Untick
+   those that do not.
+3. **Notes** — use the round button to pick the best existing one; it goes into
+   the "Shared note" field, where it can be edited. The counter to its right shows
+   the length: the translator gets at most 120 characters. "Join notes" strings
+   together the notes of the ticked forms with ";" — no model, but usually long.
+   "Combine with LLM" asks the main model to condense them into one; only names
+   and notes are sent, not the book.
 4. **Gender** — one for the whole group. A ⚠ on a form means its gender or
-   translation differs from the prime's: check it.
-5. **"Apply"** — the prime gets the shared note and gender, the clones get `= …`
-   links.
-6. **"Save"** at the top of the page — write the glossary to disk.
+   translation differs from the main entry's: check it.
+5. **"Apply"** — the main entry gets the shared note and gender, the forms get
+   `= …` links. This is saved at once.
 
-"Unlink" removes all the group's links. Forms already linked appear on the card
-too, so a group can be rebuilt at any time.
+"Unlink" removes all the group's links, also at once. Forms already linked appear
+on the card, so a group can be rebuilt at any time. While the table has unsaved
+edits, both buttons are unavailable.
 
 ## The "forms of one word" filter
 
@@ -218,11 +219,11 @@ Only what can be checked against the book and the glossary itself:
   the wrong form. Correct the original or delete the entry.
 - **Case duplicate** — "ELAINE" and "Elaine". Keep one.
 - **One name translated two ways** — "Ida Willie West → Ида Уилли Уэст" but "Ida
-  Willie → Айда Уилли". Make them agree. For clones the check is stricter: if a
-  clone and its prime share a word in the original, they must share a word in the
+  Willie → Айда Уилли". Make them agree. For name forms the check is stricter:
+  if a form and its main entry share a word in the original, they must share a word in the
   translation too («Редмен» beside «Рекс Редман» is marked).
 - **A "= …" link that does not work** — with the reason: no such entry, several
-  of them, the target is a clone, the entry has the wrong type.
+  of them, the target is a name form, the entry has the wrong type.
 
 Gender is not in it. The program can guess gender from the pronouns in the
 text, but it is wrong more often than it helps: a pronoun next to a name often
@@ -232,75 +233,88 @@ The "untranslated" filter is separate: entries left in Latin script. That is not
 a mistake but a transliteration decision — though it is worth checking that the
 decision is the same for similar terms.
 
-## The glossary review by the model
+## Glossary assessment
 
-The "Ask the model" button on the card of the same name sends the model **the
-whole book and the whole glossary** in one request. The model looks for what can
-only be seen with everything at once: wrong dossiers, one person in several
-entries, missing names, wrong translations and genders.
+The model reads **the whole book and the whole glossary** in one request and
+finds what can only be seen with everything at once: wrong notes, one person in
+several entries, missing names, wrong translations and genders.
 
-- Above the findings: which review this is, and the model's score from 1 to 10
-  with its reason. It is one call's opinion, not a precise measure.
-- Every finding carries a **quotation from the book**, and the program checks
-  that the quotation is really there. Findings it cannot confirm are discarded.
-- **Nothing is applied on its own.** Each finding has its own buttons: accept the
-  correction, delete the entry, "Hide". The line at the top says how many are
-  left. A new review can be asked for once the old findings are dealt with.
+The request goes from the "Ask the model: Glossary assessment" card: by hand,
+through a CLI agent or by API. If the book and the glossary do not fit the API
+limit, pick the "By hand" tab: the program builds the text for a web console,
+Google AI Studio for instance, and the answer goes through the same checks.
 
-A **"link"** finding means the model thinks the entry is a form of another
-entry's name ("Captain Zephyr" is "Zephyr"). Instead of a merge, which would
-delete a spelling the book needs, it proposes making the entry a clone:
+Above the findings are the assessment's number and a score from 1 to 10 with its
+reason. It is the model's opinion, not a precise measure. Every finding has a
+quotation from the book; findings whose quotation the program cannot find are
+discarded.
 
-- "Link" sets the link at once. If the prime has no note or gender, it takes the
-  clone's; if both have notes, the program first shows that the clone's note will
+### Deciding the findings
+
+None applies itself. A finding has three answers:
+
+- **Accept** — the edit goes into the glossary: the entry is corrected, deleted,
+  added or made a name form.
+- **Dismiss** — the finding is wrong. A new assessment will not repeat it.
+- **Done** — you have already fixed it yourself.
+
+**A decision is saved at once**; it needs no "Save". While the table has unsaved
+edits the decision buttons are unavailable: save the table first. They are also
+unavailable while a stage is running.
+
+Dismissed and done findings sit in the **"Decided findings"** list, each with a
+**"Restore"** button. An accepted edit is undone in the table, like any other.
+The number on the "Glossary" tab says how many findings wait for a decision. A
+new assessment can be asked for once all the earlier findings are decided.
+
+**"Accept all"** takes at once everything that needs no choice and saves the
+glossary straight away. The program first shows how many entries will be edited,
+linked, removed and added. Merges, and links where both entries have a note, are
+left to decide one by one.
+
+### Link and duplicate
+
+A **"link"** means the model takes the entry for a form of another entry's name
+("Captain Zephyr" is "Zephyr"). Instead of "Accept" it has two buttons:
+
+- **Link** — make the entry a name form. If the main entry has no note or gender,
+  it takes the form's; if both have notes, the program first shows which one will
   be replaced.
-- "Duplicates" opens that person's card under the finding — the same card as in
-  the "people" filter: there you can choose the prime, the note and the gender
-  for all forms at once.
+- **Duplicates** — open that person's card, the same one as in the "people"
+  filter: there the main entry, the note and the gender are chosen for all forms
+  at once.
 
-A **"duplicate"** finding remains for real repeats — one spelling twice, with and
-without an article ("The Scavenger" and "Scavenger"). A merge that would leave
-part of the text without an entry is discarded by the program itself.
+A **"duplicate"** is a real repeat: one spelling twice, with and without an
+article ("The Scavenger" and "Scavenger"). A merge that would leave part of the
+text without an entry is discarded by the program.
 
-The request goes the way the tabs above the button say: by hand, through agy or
-by API. If the book and glossary do not fit the API quota, the button goes grey:
-pick the "By hand" tab and the program builds the text for a web console (Google
-AI Studio, for instance), where the limits are larger. The answer is pasted back
-and goes through the same checks.
+### Findings from the translation assessment
 
-Proposals also come from the translation review, by the "Move to the glossary" button
-on the monitor. They sit in the same list marked "from the translation review"
-(their quote is from the translation, not the original), pass the same checks and
-are accepted the same way. A new glossary review does not wipe them.
+On the monitor, a finding of the translation assessment has a "Move to the
+glossary" button. The edit becomes a finding here, and the glossary opens on it.
+It is marked "from the translation assessment", and its quotation is from the
+translation, not the original. It is decided the same way, and a new glossary
+assessment does not wipe it.
 
-**"Accept all"** above the list takes at once everything that needs no choice:
-edits, additions, removals and links. Left to decide one by one are merges, and
-links where both entries have a note — taking those would throw the clone's note
-away. The program first shows how many of each it is about to do. Nothing reaches
-the glossary file until you press Save, so you can still change your mind by
-leaving the page without saving.
-
-## Reference check and pruning
+## Reference check and clean-up
 
 Two buttons on the toolbar, whichever way the book is translated:
 
-- **"Reference check"**: check the glossary against the published translation of
-  the series' previous book, so names and terms sound the way they did there.
-  The model sees the glossary and the previous book's translation; every change
-  it proposes has its quote looked for in the previous book, and a change whose
-  quote is not found is dropped.
-- **"Pruning"**: if the glossary has grown too large, the model proposes what to
-  delete. It leaves entries marked "checked" alone.
+- **"Reference check"** — check the glossary against the published translation of
+  the series' previous book, so names and terms sound the same. Every change's
+  quotation is looked for in the previous book; a change whose quotation is not
+  found is dropped.
+- **"Clean-up"** — the model proposes what to delete from a glossary grown too
+  large. It leaves entries marked "checked" alone.
 
-A button opens a card under the toolbar: the sending tabs ("By hand", "CLI
-agent", "API"), options, "Build the requests", "Send", "Apply". All of it is
-described in the [help on translating in a chat](CHAT.en.md). The requests are
-large: by API they go only if they fit the provider's chat limit ("chat up to"). While the glossary has unsaved edits the card is
-unavailable: the requests are built from the saved file.
+A button opens a card with the sending tabs and the buttons "Build the requests",
+"Send", "Apply"; the details are in the [help on translating in a
+chat](CHAT.en.md). The requests are large: by API they go only if they fit the
+provider's chat limit ("chat up to"). While the glossary has unsaved edits the
+card is unavailable: the requests are built from the saved file.
 
-The findings join the same list as the review's and are accepted the same way.
-The line above the findings says where they came from: "Checked against the
-earlier book’s translation "…"", "Pruning", or the glossary review.
+The answer joins the same list of findings and is decided the same way. The line
+above the findings says where they came from.
 
 ## Not confirmed by the earlier book
 
@@ -320,8 +334,8 @@ project…" takes the glossary of another project translated into the same
 language.
 
 Only entries this book uses come across — found by the same whole-word search
-that puts terms into the prompt. A clone that comes across brings its prime, so
-the link stays whole. Before anything is applied you see:
+that puts terms into the prompt. A name form that comes across brings its main
+entry, so the link stays whole. Before anything is applied you see:
 
 - **new entries** — listed with ticks; untick any you do not want;
 - **different renderings** — one original translated differently in the two
@@ -332,8 +346,8 @@ the link stays whole. Before anything is applied you see:
 The import changes the glossary on the page only: the usual Save writes it.
 Entries that came across are marked "series", and the "from another book" filter
 gathers them. Their notes describe that book — in a sequel ranks, relationships
-and fates may have changed, and the glossary review by the model helps bring
-them up to date.
+and fates may have changed, and the glossary assessment helps bring them up
+to date.
 
 The best moment is right after term extraction: the book has its glossary, and
 translation has not started.
@@ -342,8 +356,8 @@ translation has not started.
 
 The ✕ on the right deletes a row at once, without asking — but only on screen:
 until "Save", leaving the page brings it back. Before deleting, consider whether
-the entry is needed to be found in the text: a form of a name is better made a
-clone than deleted.
+the entry is needed to be found in the text: another spelling of a name is better
+linked to its main entry than deleted.
 
 ## What next
 

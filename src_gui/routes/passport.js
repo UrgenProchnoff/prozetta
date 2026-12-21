@@ -85,3 +85,24 @@ app.put('/api/projects/:prefix/passport', (req, res) => {
     writeJsonAtomic(passportPath(prefix), { ...passport, updatedAt: new Date().toISOString() });
     res.json({ ok: true });
 });
+
+// Decide one note: accepted, rejected, or back among the proposed. Written at
+// once and on its own, so a decision neither waits for the page's Save nor
+// carries the rest of the form with it. The note is named by its place and its
+// text: the place alone could mean another note by now.
+app.post('/api/projects/:prefix/passport/note', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    if (jobManager.isRunning(prefix)) {
+        return res.status(409).json({ error: 'Этап выполняется — редактирование заблокировано' });
+    }
+    const { index, advice, status } = req.body || {};
+    if (!['accepted', 'rejected', 'proposed'].includes(status)) return res.status(400).json({ error: 'status must be accepted, rejected or proposed' });
+    let passport;
+    try { passport = readJson(passportPath(prefix)); } catch { return res.status(404).json({ error: 'No passport for this project' }); }
+    const note = passport.notes?.[index];
+    if (!note || note.advice !== advice) return res.status(409).json({ error: 'The passport has changed since this page was opened — reload it' });
+    note.status = status;
+    writeJsonAtomic(passportPath(prefix), { ...passport, updatedAt: new Date().toISOString() });
+    res.json({ ok: true });
+});

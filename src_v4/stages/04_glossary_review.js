@@ -101,12 +101,15 @@ export function applyGlossaryReview(state, raw, meta) {
     // Counted before the file is replaced: the number lives inside it.
     const round = nextReviewRound(reviewPath);
     let carriedDismissals = [];
+    let carriedHandled = [];
     let carriedTransfers = [];
     if (fs.existsSync(reviewPath)) {
         try {
             const previous = JSON.parse(fs.readFileSync(reviewPath, 'utf-8'));
             carriedDismissals = Array.isArray(previous.dismissed) ? previous.dismissed : [];
             if (carriedDismissals.length) notes.push(`Carrying over ${carriedDismissals.length} finding(s) you had dismissed.`);
+            carriedHandled = Array.isArray(previous.handled) ? previous.handled : [];
+            if (carriedHandled.length) notes.push(`Carrying over ${carriedHandled.length} finding(s) you had marked done.`);
             // Sent here from the translation review by a person: theirs, not the
             // previous review's, so a new review does not replace them.
             carriedTransfers = Array.isArray(previous.transferred) ? previous.transferred : [];
@@ -157,6 +160,7 @@ export function applyGlossaryReview(state, raw, meta) {
         glossarySize: glossary.length,
         returned: list.length,
         dismissed: carriedDismissals,
+        ...(carriedHandled.length ? { handled: carriedHandled } : {}),
         ...(carriedTransfers.length ? { transferred: carriedTransfers } : {}),
         rejected,
         findings,
