@@ -22,6 +22,8 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `640661d` — Accepting a finding on the monitor no longer switches the card to
+  Fixes while other findings are still to decide.
 - `a03d312` — The monitor has one map of phases for both modes: Project,
   Glossary and passport, Translation, Assess translation, Fixes, Export. The
   phase chosen has a card with what to do next, one main button and a ⋯ menu;
