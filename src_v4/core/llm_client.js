@@ -416,10 +416,28 @@ export const BOOK_ONLY_PROVIDERS = [BOOK_OWN_PROVIDER, BOOK_AGY_PROVIDER];
  * model that counts the same text as more tokens (agy.bookTokenBudgetClaude).
  */
 export function bookCallBudget() {
-    if (config.book_model?.provider !== BOOK_AGY_PROVIDER) return config.pipeline.bookCallTokenBudget;
-    return isCountedLarger(config.agy?.model)
+    const route = llmManager.bookRoute;
+    const { provider, conf } = llmManager.getBookSettings();
+    if (provider !== BOOK_AGY_PROVIDER) {
+        // A provider chosen for this run brings its own limit, where it has one.
+        const own = route ? Number(conf.chatTokens) || 0 : 0;
+        return own || config.pipeline.bookCallTokenBudget;
+    }
+    return isCountedLarger(conf.modelName)
         ? Number(config.agy?.bookTokenBudgetClaude) || 500000
         : Number(config.agy?.bookTokenBudget) || 800000;
+}
+
+/**
+ * Run `fn` with whole-book calls going another way than the settings say:
+ * { via: 'cli' | 'api', provider, model }, as a book's delivery tabs choose
+ * it. The route is set for the call and taken back after, so one process can
+ * weigh a call for several routes (the GUI server does, before it starts one).
+ */
+export function withBookRoute(route, fn) {
+    const before = llmManager.bookRoute;
+    llmManager.setBookRoute(route);
+    try { return fn(); } finally { llmManager.setBookRoute(before); }
 }
 
 /**
@@ -595,6 +613,8 @@ export function createRawClient(provider, conf) {
 
 class LLMClient {
     constructor() {
+        // Where whole-book calls go for this run, if not as book_model says (setBookRoute).
+        this.bookRoute = null;
         this.clients = {
             logic: null,
             book: null
@@ -616,7 +636,10 @@ class LLMClient {
      */
     getBookSettings(providerOverride) {
         const book = config.book_model || {};
-        const provider = providerOverride || book.provider || this.provider;
+        const route = providerOverride ? null : this.bookRoute;
+        const provider = providerOverride
+            || (route ? (route.via === 'cli' ? BOOK_AGY_PROVIDER : route.provider || (book.provider === BOOK_AGY_PROVIDER ? 'google' : book.provider)) : null)
+            || book.provider || this.provider;
         if (!PROVIDER_CONFIG_KEY[provider] && !BOOK_ONLY_PROVIDERS.includes(provider)) {
             throw new Error(`Invalid provider in book_model: "${provider}". ` +
                 `Expected one of: ${[...Object.keys(PROVIDER_CONFIG_KEY), ...BOOK_ONLY_PROVIDERS].join(', ')}.`);
@@ -634,7 +657,22 @@ class LLMClient {
         // agy's model is agy.model, the one setting the chat route uses too,
         // so choosing agy does not overwrite the model kept for the API.
         if (provider === BOOK_AGY_PROVIDER) conf.modelName = config.agy?.model || conf.modelName;
+        // Another provider named than the profile's brings its own model, unless
+        // the route names one: the profile's name would mean nothing there. With
+        // the profile on agy, its modelName is the one kept for Google's API.
+        if (route?.provider && route.provider !== book.provider && PROVIDER_CONFIG_KEY[route.provider]) conf.modelName = config[PROVIDER_CONFIG_KEY[route.provider]].modelName;
+        if (route?.model) conf.modelName = route.model;
         return { provider, conf };
+    }
+
+    /**
+     * Send whole-book calls another way than book_model says, for this run:
+     * { via: 'cli' | 'api', provider, model }, or null for the settings' way.
+     * The book client made before is dropped, so the next call takes the route.
+     */
+    setBookRoute(route) {
+        this.bookRoute = route || null;
+        this.clients.book = null;
     }
 
     /**

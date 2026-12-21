@@ -44,6 +44,9 @@ async function main() {
     const langArg = args.find(a => a.startsWith('--lang='));
     const suffixArg = args.find(a => a.startsWith('--suffix='));
     const onlyArg = args.find(a => a.startsWith('--only='));
+    const bookViaArg = args.find(a => a.startsWith('--book-via='));
+    const bookProviderArg = args.find(a => a.startsWith('--book-provider='));
+    const bookModelArg = args.find(a => a.startsWith('--book-model='));
 
     if (!stageArg || !fileArg) {
         console.error('Usage: node src_v4/main.js --stage=<extract|glossary|passport|povmap|translate|review|export> --file=<path/to/book.txt> [--model=google|local|custom] [--lang=<язык>] [--suffix=<код>]');
@@ -53,6 +56,7 @@ async function main() {
         console.error('  --stage=glossary reviews the glossary against the whole book and writes glossary_review.json (applies nothing).');
         console.error('  --stage=translate is the translation itself, chunk by chunk (also accepted as 2).');
         console.error('    --only=new translates only what is not translated yet; --only=advice only fixes chunks along queued advice. Without it, both.');
+        console.error('  --book-via=cli|api [--book-provider=NAME] [--book-model=NAME] send the whole-book calls (passport, reviews) through agy or to an API provider, not as book_model says.');
         console.error('  --stage=review reads the finished translation in one call and writes translation_review.json (changes nothing).');
         console.error('  --file is always required to identify the project.');
         console.error('  --lang / --suffix override the target language and output suffix from config.js (set once at extraction).');
@@ -78,6 +82,20 @@ async function main() {
     if (only && !['new', 'advice'].includes(only)) {
         console.error('[Error] --only takes new or advice.');
         process.exit(1);
+    }
+    if (bookViaArg) {
+        const via = argValue(bookViaArg);
+        if (!['cli', 'api'].includes(via)) {
+            console.error('[Error] --book-via takes cli or api.');
+            process.exit(1);
+        }
+        llmManager.setBookRoute({
+            via,
+            provider: bookProviderArg ? argValue(bookProviderArg) : undefined,
+            model: bookModelArg ? argValue(bookModelArg) : undefined,
+        });
+        const { provider, conf } = llmManager.getBookSettings();
+        console.log(`[LLM] Whole-book calls for this run: ${provider} · ${conf.modelName || '?'}.`);
     }
 
     // Derive prefix from filename: "txt/Sterling_Junk_DNA.txt" → "Sterling_Junk_DNA"

@@ -327,7 +327,10 @@ text while nothing is translated. The reviews (`glossary`, `review`) change
 nothing by themselves: their findings are accepted in the interface. `translate`
 translates new chunks and fixes chunks with accepted advice; `--only=new` does
 only the first, `--only=advice` only the second. That is how the interface runs
-them: as the Translation and Fixes steps.
+them: as the Translation and Fixes steps. `--book-via=cli|api` (with
+`--book-provider=NAME` and `--book-model=NAME`) sends the whole-book requests —
+the passport and the reviews — through agy or to a provider by API, not as the
+large model's settings say.
 
 Cloud keys can be passed in the environment variables `GOOGLE_API_KEY` and
 `CUSTOM_API_KEY`.

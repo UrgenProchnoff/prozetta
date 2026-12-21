@@ -1,0 +1,67 @@
+/**
+ * Whole-book calls sent another way than book_model says, for one run: the
+ * way a book's delivery tabs choose it (llmManager.setBookRoute, --book-via).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import config from '../src_v4/config.js';
+import { llmManager, bookCallBudget, withBookRoute } from '../src_v4/core/llm_client.js';
+
+function settings(t, book) {
+    const saved = { book: { ...config.book_model }, agy: { ...config.agy }, google: { ...config.google_model },
+        local: { ...config.logic_model }, budget: config.pipeline.bookCallTokenBudget };
+    t.after(() => {
+        config.book_model = saved.book; config.agy = saved.agy; config.google_model = saved.google;
+        config.logic_model = saved.local; config.pipeline.bookCallTokenBudget = saved.budget;
+        llmManager.setBookRoute(null);
+    });
+    config.book_model = { provider: 'google', modelName: 'gemini-book', ...book };
+    config.agy = { ...config.agy, model: 'gemini-4-neon-high', bookTokenBudget: 800000, bookTokenBudgetClaude: 500000 };
+    config.google_model = { ...config.google_model, modelName: 'gemma-chunks', chatTokens: 0 };
+    config.logic_model = { ...config.logic_model, modelName: 'local-model', chatTokens: 120000 };
+    config.pipeline.bookCallTokenBudget = 200000;
+}
+
+test('without a route, whole-book calls go as book_model says', (t) => {
+    settings(t);
+    const { provider, conf } = llmManager.getBookSettings();
+    assert.equal(provider, 'google');
+    assert.equal(conf.modelName, 'gemini-book');
+    assert.equal(bookCallBudget(), 200000);
+});
+
+test('through the CLI agent: agy, its model, its window', (t) => {
+    settings(t);
+    withBookRoute({ via: 'cli' }, () => {
+        const { provider, conf } = llmManager.getBookSettings();
+        assert.equal(provider, 'agy');
+        assert.equal(conf.modelName, 'gemini-4-neon-high');
+        assert.equal(bookCallBudget(), 800000);
+    });
+    withBookRoute({ via: 'cli', model: 'claude-sonnet-5-5' }, () => assert.equal(bookCallBudget(), 500000));
+    assert.equal(llmManager.getBookSettings().provider, 'google', 'the route is taken back after');
+});
+
+test('by API to another provider: its model and its own limit, unless the route names a model', (t) => {
+    settings(t);
+    withBookRoute({ via: 'api', provider: 'local' }, () => {
+        const { provider, conf } = llmManager.getBookSettings();
+        assert.equal(provider, 'local');
+        assert.equal(conf.modelName, 'local-model');
+        assert.equal(bookCallBudget(), 120000);
+    });
+    withBookRoute({ via: 'api', provider: 'local', model: 'qwen-big' }, () =>
+        assert.equal(llmManager.getBookSettings().conf.modelName, 'qwen-big'));
+    // A provider with no limit of its own has the common one.
+    withBookRoute({ via: 'api', provider: 'google' }, () => assert.equal(bookCallBudget(), 200000));
+});
+
+test('by API with the large model on agy, the API is Google', (t) => {
+    settings(t, { provider: 'agy' });
+    assert.equal(llmManager.getBookSettings().provider, 'agy');
+    withBookRoute({ via: 'api' }, () => {
+        const { provider, conf } = llmManager.getBookSettings();
+        assert.equal(provider, 'google');
+        assert.equal(conf.modelName, 'gemini-book', 'the model book_model keeps for the API');
+    });
+});

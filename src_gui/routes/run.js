@@ -11,13 +11,14 @@ import { buildGlossaryReviewPrompt, applyGlossaryReview } from '../../src_v4/sta
 import { buildPassportPrompt, applyPassportAnswer, buildPovMapPrompt, applyPovMapAnswer } from '../../src_v4/stages/03_passport.js';
 import { extractJson, describeJsonError } from '../../src_v4/utils/parsers.js';
 import config from '../../src_v4/config.js';
+import { withBookRoute, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER } from '../../src_v4/core/llm_client.js';
 import { ROOT, app } from '../app.js';
 import { isValidPrefix, statePath, runLogTail, validPrefix, projectSummary, resolveSourceFile } from '../helpers.js';
 
 // --- API: jobs (run pipeline stages) ---
 
 app.post('/api/run', (req, res) => {
-    const { file, prefix: bodyPrefix, stage, model, lang, suffix, only } = req.body || {};
+    const { file, prefix: bodyPrefix, stage, model, lang, suffix, only, route } = req.body || {};
 
     if (!['1', 'passport', 'povmap', 'glossary', '2', 'review', 'export'].includes(String(stage))) {
         return res.status(400).json({ error: 'stage must be 1, passport, povmap, glossary, 2, review or export' });
@@ -50,6 +51,17 @@ app.post('/api/run', (req, res) => {
     }
     const cleanLang = typeof lang === 'string' ? lang.replace(/[\r\n]/g, ' ').trim().slice(0, 60) : '';
 
+    // How a whole-book call goes, as the book's delivery tabs chose it:
+    // { via: cli | api, provider, model }. Without it, as book_model says.
+    let bookRoute = null;
+    if (route && BOOK_STAGE[stage]) {
+        const providers = [...Object.keys(PROVIDER_CONFIG_KEY), BOOK_OWN_PROVIDER];
+        if (!['cli', 'api'].includes(route.via)) return res.status(400).json({ error: 'route.via must be cli or api' });
+        if (route.provider !== undefined && !providers.includes(route.provider)) return res.status(400).json({ error: `route.provider must be one of ${providers.join(', ')}` });
+        if (route.model !== undefined && !/^[\w.:\/@-]{1,200}$/.test(String(route.model))) return res.status(400).json({ error: 'route.model is not a model name' });
+        bookRoute = { via: route.via, provider: route.via === 'api' ? route.provider : undefined, model: route.model || undefined };
+    }
+
     // A whole-book stage that will not fit is refused here rather than spawned to
     // fail. The check costs nothing now that chunks carry their own token counts,
     // and it answers the question a person is really asking by pressing Start:
@@ -65,7 +77,7 @@ app.post('/api/run', (req, res) => {
             // seconds. Doing it here and keeping the result turns every later
             // check into a sum.
             if (fillTranslationTokens(state)) state.save();
-            const built = call.build(state, {});
+            const built = withBookRoute(bookRoute, () => call.build(state, {}));
             if (built.tokens.total > built.budget) {
                 return res.json({
                     ok: false, tooLarge: true, kind: BOOK_STAGE[stage],
@@ -83,6 +95,11 @@ app.post('/api/run', (req, res) => {
     if (cleanLang) args.push(`--lang=${cleanLang}`);
     if (typeof suffix === 'string' && suffix.trim() !== '') args.push(`--suffix=${suffix.trim()}`);
     if (only) args.push(`--only=${only}`);
+    if (bookRoute) {
+        args.push(`--book-via=${bookRoute.via}`);
+        if (bookRoute.provider) args.push(`--book-provider=${bookRoute.provider}`);
+        if (bookRoute.model) args.push(`--book-model=${bookRoute.model}`);
+    }
 
     jobManager.start(prefix, args, ROOT);
     res.json({ ok: true, prefix, args });
