@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `6697f7c` — The interface's sizes and colours come from one set of values,
+  so screens built from now on match. Most of it looks as before; some text
+  is half a pixel larger and cards are a little less rounded.
 - `668c098` — The interface's code, one file of 6,300 lines, is split into
   modules the browser loads as they are: one per screen, plus the parts the
   screens share. Nothing on screen changes.
