@@ -360,6 +360,8 @@ export async function renderMonitor(prefix) {
     // --- the phase cards ---
 
     const settingsLink = `<a href="#/settings">${esc(t('nav.settings'))}</a>`;
+    /** Which main model does the work chunk by chunk — translating and fixing alike. */
+    const translatorLine = () => `<div class="cfg-hint">${esc(t('ph.model', { model: `${translatorLabel} · ${translatorModel}` }))} ${settingsLink}</div>`;
     /** Why the main model cannot be called, or null. */
     const translatorProblem = () => (gaps.length ? { reason: t('ph.noModel', { what: gaps.join(', ') }) + ' ', reasonHtml: settingsLink } : null);
 
@@ -494,7 +496,7 @@ export async function renderMonitor(prefix) {
         const all = total > 0 && done >= total;
         return {
             body: `<div>${esc(t('ph.progress', { done, total }))}${s?.statuses?.blocked ? ' ' + esc(t('ph.blocked', { n: s.statuses.blocked })) : ''}</div>
-                <div class="cfg-hint">${esc(t('ph.model', { model: `${translatorLabel} · ${translatorModel}` }))} ${settingsLink}</div>`,
+                ${translatorLine()}`,
             primary: gap ? { label: t('ph.translate'), disabled: true, ...gap }
                 : all ? { label: t('ph.translate'), disabled: true, reason: t('ph.allTranslated') }
                 : { label: t('ph.translate'), run: () => runStage('2', { only: 'new' }) },
@@ -533,7 +535,7 @@ export async function renderMonitor(prefix) {
         }
         const gap = translatorProblem();
         return {
-            body: common,
+            body: common + translatorLine(),
             primary: !queued ? { label: t('ph.fixRun'), disabled: true, reason: t('ph.queueEmpty') }
                 : gap ? { label: t('ph.fixRun'), disabled: true, ...gap }
                 : { label: t('ph.fixRun'), run: () => runStage('2', { only: 'advice' }) },
