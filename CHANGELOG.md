@@ -20,6 +20,12 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-21**
+
+- `359bd67` — The Russian interface calls a chunk «кусок» everywhere: the
+  chunk editor, a cell's tooltip, the project card and the passport still said
+  «чанк». A test now holds the interface to one word per thing.
+
 **2026-12-19**
 
 - `832db99` — `start.bat` and `start.sh` no longer open the browser before the
