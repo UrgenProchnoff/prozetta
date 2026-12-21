@@ -22,6 +22,13 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `a03d312` — The monitor has one map of phases for both modes: Project,
+  Glossary and passport, Translation, Assess translation, Fixes, Export. The
+  phase chosen has a card with what to do next, one main button and a ⋯ menu;
+  a button that cannot be pressed says why. The mode is picked when the
+  project is created, and switching it later offers to cut the book again
+  while nothing is translated. Translation and Fixes are separate in both
+  modes. The log folds away.
 - `b87a0e6` — From the command line: `prep.js init --mode chunks` creates a
   project for chunk-by-chunk translation, cut at that mode's size, and
   `--stage=translate --only=new` or `--only=advice` translates new chunks or
