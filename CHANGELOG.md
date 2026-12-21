@@ -22,6 +22,10 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `9b12870` — Settings: agy has a card of its own, "CLI agents", with its
+  model and quota. The large model's card asks how to send by default — CLI
+  agent or API — and which API provider, kept apart. The chat limit by API is
+  set on the provider's card; the API tab only shows it.
 - `a1d59e5` — In a chat, requests carried by hand — the preparation's, a
   turn, the summary — look and work the same as the whole-book ones. After a
   project is created, the monitor goes on to the next phase.
