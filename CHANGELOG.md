@@ -22,6 +22,8 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `49ded56` — Chunk by chunk, the monitor's Fixes card names the main model
+  that does the fixes, as the Translation card does.
 - `9b12870` — Settings: agy has a card of its own, "CLI agents", with its
   model and quota. The large model's card asks how to send by default — CLI
   agent or API — and which API provider, kept apart. The chat limit by API is
