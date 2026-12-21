@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `668c098` — The interface's code, one file of 6,300 lines, is split into
+  modules the browser loads as they are: one per screen, plus the parts the
+  screens share. Nothing on screen changes.
 - `359bd67` — The Russian interface calls a chunk «кусок» everywhere: the
   chunk editor, a cell's tooltip, the project card and the passport still said
   «чанк». A test now holds the interface to one word per thing.
