@@ -2,7 +2,7 @@
 
 import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
 import { setCleanup, guardLeaving } from '../ui/router.js';
-import { manualCallBox, wireBookCalls } from '../ui/bookcall.js';
+import { createBookCallPanel } from '../ui/bookcall.js';
 import { t } from '../i18n.js';
 import { ask } from '../ui/dialog.js';
 
@@ -67,7 +67,7 @@ export async function renderBook(prefix) {
             <div class="title">${esc(t('book.structure'))}</div>
             <div class="cfg-hint">${esc(t('book.structureHint'))}</div>
             <div id="b-structure-body"><div class="cfg-hint">${esc(t('common.loading'))}</div></div>
-            ${manualCallBox('structure')}
+            <div id="b-structure-call"></div>
         </div>
     `;
 
@@ -143,41 +143,46 @@ export async function renderBook(prefix) {
         structureBody.innerHTML = `
             <div class="cfg-hint" style="margin:8px 0">${esc(status)}</div>${edited}${stale}${running}${failed}
             ${rep.candidates ? `<div class="row" style="margin:8px 0">
-                <button id="b-structure-run" class="primary" ${rep.running ? 'disabled' : ''}>${esc(t(rep.running ? 'book.structureRunning' : rep.marked ? 'book.structureRerun' : 'book.structureRun'))}</button>
                 <button id="b-structure-edit" ${rep.running ? 'disabled' : ''}>${esc(t('book.structureEdit'))}</button>
                 <span class="cfg-hint">${esc(t('book.structureCost', { n: rep.candidates, tokens: fmtNum(rep.tokens) }))}</span>
             </div>` : ''}
             ${rep.hand && rep.marked ? `<div class="cfg-hint">${esc(t('book.structureRerunKeeps'))}</div>` : ''}
             ${rows ? `<div class="outline" style="max-height:360px;overflow:auto">${rows}</div>` : ''}`;
         document.getElementById('b-structure-edit')?.addEventListener('click', () => editStructure(rep));
-        document.getElementById('b-structure-run')?.addEventListener('click', async (e) => {
-            const btn = e.currentTarget;
-            btn.disabled = true;
-            btn.textContent = t('book.structureRunning');
-            posting = true;
-            const call = api(`/api/projects/${encodeURIComponent(prefix)}/structure`, { method: 'POST' });
-            // The call answers only when it is over; what it is doing meanwhile
-            // is asked separately, a moment after it has been registered.
-            setTimeout(() => {
-                if (!posting) return;
-                api(`/api/projects/${encodeURIComponent(prefix)}/structure`)
-                    .then(r => { if (posting && r.running) drawStructure(r); })
-                    .catch(() => {});
-            }, 400);
-            try {
-                const done = await call;
-                posting = false;
-                drawStructure(done);
-                toast(t('book.structureDone'), 'ok');
-            } catch (err) {
-                posting = false;
-                toast(err.message, 'error');
-                // The card keeps the failure; redraw from the server's record.
-                try { drawStructure(await api(`/api/projects/${encodeURIComponent(prefix)}/structure`)); }
-                catch { btn.disabled = false; btn.textContent = t(rep.marked ? 'book.structureRerun' : 'book.structureRun'); }
-            }
-        });
         watchStructure(rep);
+        current = rep;
+        panel?.draw();
+    };
+
+    /**
+     * Ask the model for the marks, the way the book's tabs say (`route`). The
+     * call answers only when it is over; what it is doing meanwhile is asked
+     * separately, a moment after it has been registered.
+     */
+    let current = null;
+    let panel = null;
+    const runStructure = async (route) => {
+        posting = true;
+        current = { ...current, running: { startedAt: new Date().toISOString() } };
+        panel?.draw();
+        const call = api(`/api/projects/${encodeURIComponent(prefix)}/structure`, { method: 'POST', body: route ? { route } : {} });
+        setTimeout(() => {
+            if (!posting) return;
+            api(`/api/projects/${encodeURIComponent(prefix)}/structure`)
+                .then(r => { if (posting && r.running) drawStructure(r); })
+                .catch(() => {});
+        }, 400);
+        try {
+            const done = await call;
+            posting = false;
+            drawStructure(done);
+            toast(t('book.structureDone'), 'ok');
+        } catch (err) {
+            posting = false;
+            // The card keeps the failure; redraw from the server's record.
+            try { drawStructure(await api(`/api/projects/${encodeURIComponent(prefix)}/structure`)); } catch { /* the error says it */ }
+            throw err;
+        }
     };
     // Correcting the outline. The marks are held flat, one per line, in book
     // order; a title of two lines is the second marked joinPrev. Everything is
@@ -350,9 +355,18 @@ export async function renderBook(prefix) {
         .then(drawStructure)
         .catch(e => { structureBody.innerHTML = `<div class="cfg-hint">${esc(t('common.error', { msg: e.message }))}</div>`; });
     loadStructure();
-    // By hand, for when the model is busy or the API is out of reach: the same
-    // prompt to a web console, the answer back through the same checks.
-    wireBookCalls(prefix, loadStructure);
+    // Sent the way the book's tabs say, or by hand, for when the model is busy
+    // or the API is out of reach: the same prompt to a web console, the answer
+    // back through the same checks.
+    panel = await createBookCallPanel(prefix, 'structure', {
+        el: document.getElementById('b-structure-call'),
+        title: t('bc.heading', { stage: t('book.structure') }),
+        get runLabel() { return t(current?.running ? 'book.structureRunning' : current?.marked ? 'book.structureRerun' : 'book.structureRun'); },
+        ready: () => (!current ? { ok: false, why: '' } : current.running ? { ok: false, why: '' }
+            : !current.candidates ? { ok: false, why: t('book.structureEmpty') } : { ok: true }),
+        run: runStructure,
+        onDone: loadStructure,
+    });
 
     document.getElementById('b-save').addEventListener('click', async () => {
         try {

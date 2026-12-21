@@ -262,8 +262,9 @@ A **"duplicate"** finding remains for real repeats — one spelling twice, with 
 without an article ("The Scavenger" and "Scavenger"). A merge that would leave
 part of the text without an entry is discarded by the program itself.
 
-If the book and glossary do not fit the API quota, the button goes grey and
-**"Build the prompt"** lights up: it prepares the text for a web console (Google
+The request goes the way the tabs above the button say: by hand, through agy or
+by API. If the book and glossary do not fit the API quota, the button goes grey:
+pick the "By hand" tab and the program builds the text for a web console (Google
 AI Studio, for instance), where the limits are larger. The answer is pasted back
 and goes through the same checks.
 

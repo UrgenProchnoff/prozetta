@@ -15,9 +15,11 @@ import { t } from '../i18n.js';
  * console, the model's name) come in as `fields`, HTML of inputs.
  *
  * @param {object} x
+ *   id        names its fields, so that a card drawn again keeps what was pasted
  *   hint      one sentence on where to carry them; optional
  *   prompts   [{ label, size, answered, stale, href }] — href downloads the request
  *   fields    HTML shown with the paste box; optional
+ *   saveLabel what the paste box's button says; "Save the answer" if not given
  *   apply     { label } — shown once every request has its answer; absent for none
  */
 export function exchangeHtml(x) {
@@ -33,10 +35,10 @@ export function exchangeHtml(x) {
                 <button type="button" data-xc="copy">${esc(t('rev.copy'))}</button>
                 ${p.href ? `<a class="btn" href="${esc(p.href)}">${esc(t('rev.download'))}</a>` : ''}
             </div>
-            ${k === open ? `<textarea data-xc="answer" rows="5" placeholder="${esc(t('chat.pasteAnswer'))}"></textarea>
+            ${k === open ? `<textarea data-xc="answer" id="${esc(x.id || 'xc')}-answer-${k}" data-keep rows="5" placeholder="${esc(t('chat.pasteAnswer'))}"></textarea>
                 ${x.fields ? `<div class="xc-fields">${x.fields}</div>` : ''}
                 <div class="xc-actions"><span class="spacer"></span>
-                    <button type="button" class="primary" data-xc="save">${esc(t('chat.saveAnswer'))}</button></div>` : ''}
+                    <button type="button" class="primary" data-xc="save">${esc(x.saveLabel || t('chat.saveAnswer'))}</button></div>` : ''}
         </div>`;
     }).join('');
     return `<div class="exchange">

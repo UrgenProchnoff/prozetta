@@ -84,8 +84,8 @@ The steps of this phase are rows, each with its state and a button:
 - **Narrator map** — shown when there are several narrators and no map. It is
   made on the Passport tab.
 
-**By hand** on a large model's step opens the box for carrying the request to a
-web console (see "By hand" below).
+A large model's steps go the way the tabs above them say (see "How requests
+reach the large model" below).
 
 ### Translation
 
@@ -137,18 +137,25 @@ Assembles the chunks into a text file and offers it for download. "Out of date"
 means the translation changed after it was assembled. FB2 with a cover and
 contents is assembled on the Book tab.
 
-## By hand
+## How requests reach the large model
 
-A second way for the whole-book requests: the glossary assessment, the passport,
-the translation assessment. By API they are often stopped by a per-minute quota
-on input tokens rather than by the model's window.
+Whole-book requests — the glossary assessment, the passport, the translation
+assessment — and the whole of a translation in a chat go the way the card's tabs
+say:
 
-"Build the prompt" prepares text for a web console such as Google AI Studio,
-which has a million-token window. The answer is pasted back and goes through the
-same checks as an API answer. A refused answer leaves its reasons under the box:
-the line, the column and the line itself.
+- **"By hand"** — the program builds the request, you carry it to a web console
+  such as Google AI Studio, which has a million-token window, and paste the
+  answer back. It goes through the same checks as an answer by API. A refused
+  answer leaves its reasons under it: the line, the column and the line itself.
+- **"CLI agent"** — the program sends the request through agy, on its
+  subscription.
+- **"API"** — the program sends the request to a provider with a key.
 
-Only this way can the **original** go along with the translation: twice the
+The choice belongs to the book and holds on all its screens. By API a request is
+often stopped by a per-minute quota on input tokens rather than by the model's
+window: the card then says so in numbers.
+
+Only by hand can the **original** go along with the translation: twice the
 tokens, and errors of meaning are found.
 
 ## Token usage and the log
@@ -177,8 +184,8 @@ findings, run "Fixes", then "Export".
 the model or the provider in Settings and translate again: only the refused
 chunks are picked up. A local model has no such filter.
 
-**A request does not fit the quota.** The card says so in numbers and opens the
-"By hand" box itself.
+**A request does not fit the quota.** The card says so in numbers. Pick the
+"By hand" tab or another provider.
 
 **One word needs fixing across the book.** Open any chunk and press
 Ctrl+Shift+F: a search across all chunks and a replace in the translation.

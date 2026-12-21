@@ -715,6 +715,8 @@ export function createChatRoute(prefix, ctx) {
         /** Whether a command-line agent is there: true, false, or null while not yet asked. */
         agentInstalled: () => delivery.agentInstalled(),
         loadDelivery: () => delivery.load(),
+        /** The book's way of sending: its tabs, whether by hand, why it cannot send, the route. */
+        delivery,
         mode,
         setMode(m) { if (chat) chat.mode = m; },
     };

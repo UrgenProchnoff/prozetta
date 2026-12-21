@@ -41,7 +41,12 @@ export function createDelivery(prefix, ctx) {
     let limitError = null;     // why the provider's limit was not saved
 
     const saved = () => picked || ctx.chat()?.delivery || {};
-    const via = () => saved().via || (agent && !agent.installed ? 'manual' : 'cli');
+    // Until the book chooses, as the large model's settings send it; through
+    // an agent that is not there, by hand.
+    const via = () => {
+        const v = saved().via || ctx.chat()?.api?.defaultVia || 'cli';
+        return v === 'cli' && agent && !agent.installed && !saved().via ? 'manual' : v;
+    };
     const apiInfo = () => ctx.chat()?.api || { providers: [] };
     const provider = () => apiInfo().providers.find(p => p.id === saved().provider)
         || apiInfo().providers.find(p => p.id === apiInfo().provider) || null;
@@ -237,6 +242,9 @@ export function createDelivery(prefix, ctx) {
         choose: (v) => { if (v !== via()) choose({ via: v }); },
         /** What the tool's `run` is told. */
         options: () => ({ via: via(), model: model() || undefined, ...(via() === 'api' ? { provider: provider()?.id } : {}) }),
+        /** How a whole-book stage goes (POST /api/run's `route`); null by hand. */
+        route: () => (via() === 'manual' ? null
+            : { via: via(), model: model() || undefined, ...(via() === 'api' ? { provider: provider()?.id } : {}) }),
         /** The agent's state, and the model list of the tab that is open. `fresh` after a turn agy carried, for the quota. */
         async load(fresh = false) {
             if (via() === 'api') loadGoogle();

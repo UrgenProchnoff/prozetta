@@ -3,7 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { jobManager } from '../jobs.js';
-import { createRawClient, PROVIDER_CONFIG_KEY, isTransientServerError, failureSummary } from '../../src_v4/core/llm_client.js';
+import { createRawClient, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER, isTransientServerError, failureSummary } from '../../src_v4/core/llm_client.js';
 import { assembleBookText, assembleBookFb2 } from '../../src_v4/core/book_assembler.js';
 import { structureCandidates, structureLines, matchStructure, outline, loadStructure, headingLookup, buildStructurePrompt, applyStructureAnswer, applyHandEdit, findLines } from '../../src_v4/core/book_structure.js';
 import { getPrompts } from '../../src_v4/prompts.js';
@@ -207,7 +207,25 @@ app.post('/api/projects/:prefix/structure', async (req, res) => {
     if (cfg.book_model?.enabled === false) {
         return res.status(409).json({ code: 'book_off', error: 'The large model is switched off (Settings → Large model)' });
     }
-    const { effective, provider } = bookEffective(cfg);
+    // The way the book's tabs chose ({ via: cli | api, provider, model }), laid
+    // over the large model's settings as a pending change would be.
+    const route = req.body?.route;
+    let pending = {};
+    if (route) {
+        if (!['cli', 'api'].includes(route.via)) return res.status(400).json({ error: 'route.via must be cli or api' });
+        if (route.model !== undefined && !/^[\w.:\/@-]{1,200}$/.test(String(route.model))) return res.status(400).json({ error: 'route.model is not a model name' });
+        if (route.via === 'cli') pending = { provider: 'agy', ...(route.model ? { agyModel: route.model } : {}) };
+        else {
+            const own = cfg.book_model?.provider === 'agy' ? 'google' : cfg.book_model?.provider;
+            const chosen = route.provider || own;
+            if (!PROVIDER_CONFIG_KEY[chosen] && chosen !== BOOK_OWN_PROVIDER) return res.status(400).json({ error: `route.provider is not an API provider: ${chosen}` });
+            // Another provider than the large model's brings its own model; with
+            // the large model on agy, its modelName is the one kept for Google.
+            const model = route.model || (chosen !== own && PROVIDER_CONFIG_KEY[chosen] ? cfg[PROVIDER_CONFIG_KEY[chosen]]?.modelName : undefined);
+            pending = { provider: chosen, ...(model ? { modelName: model } : {}) };
+        }
+    }
+    const { effective, provider } = bookEffective(cfg, pending);
     if (!effective) return res.status(400).json({ error: `Invalid provider in book_model: ${provider}` });
     const built = buildStructurePrompt(chunks, getPrompts(cfg.translation?.promptLang));
 

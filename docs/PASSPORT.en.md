@@ -6,7 +6,7 @@ and decides differently: the narrator is "I" in chapter three and "he" in chapte
 seven, a character is addressed formally in one scene and familiarly in the next.
 
 It is built by one call over the whole book: the model reads the entire text. The
-button is in the "Ask the model" card on this page; when there is no passport yet,
+button is in the "Ask the model: Book passport" card on this page; when there is no passport yet,
 that card is the whole of the screen.
 
 ## What is in it
@@ -76,9 +76,10 @@ edits do not vanish quietly.
 
 ## The second route
 
-Like the other whole-book calls, this one has "Build prompt" beside its button —
-for a web console, where the window is bigger and no API key is needed. The answer
-is pasted back and goes through the same checks.
+Like the other whole-book requests, the passport goes the way the tabs above its
+button say: by hand through a web console, where the window is bigger and no API
+key is needed, through agy, or by API. An answer carried by hand goes through the
+same checks.
 
 ## When to build it
 

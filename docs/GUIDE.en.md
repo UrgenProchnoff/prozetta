@@ -184,7 +184,7 @@ When it finishes, its card shows a score and a list of findings.
 > **If the call does not fit.** A request like this is the entire book at once,
 > and on a free tier it may not go through: what blocks it is not the size of the
 > model's window but the quota on input tokens per minute. The program says so
-> with a number and opens the "By hand" box in the card for you. Press "Build the
+> with a number. Pick the **"By hand"** tab in the card and press "Build the
 > prompt",
 > copy the text, paste it into a web console — [AI Studio](https://aistudio.google.com/),
 > for instance, where the window is a million tokens and no key is needed — then

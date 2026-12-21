@@ -221,6 +221,9 @@ function apiStatus() {
     const of = (opts) => { try { return llmManager.getChatSettings(opts); } catch { return null; } };
     return {
         common: Math.min(Number(config.batch.epochTokens), Number(config.pipeline.bookCallTokenBudget)),
+        // The way a book's large-model requests go until it chooses one: as the
+        // large model's settings send them.
+        defaultVia: config.book_model?.provider === 'agy' ? 'cli' : 'api',
         provider: of({})?.provider || 'google',
         providers: API_PROVIDERS.map(id => {
             const conf = of({ provider: id })?.conf || {};

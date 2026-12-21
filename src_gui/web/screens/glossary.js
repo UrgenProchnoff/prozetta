@@ -2,7 +2,7 @@
 
 import { app, esc, fromTranslation, api, toast, STAGE_LABEL, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
 import { setCleanup, guardLeaving } from '../ui/router.js';
-import { bookCallCard, wireBookCalls } from '../ui/bookcall.js';
+import { createBookCallPanel } from '../ui/bookcall.js';
 import { createChatRoute } from '../ui/chat-route.js';
 import { t } from '../i18n.js';
 import { ask } from '../ui/dialog.js';
@@ -99,7 +99,7 @@ export async function renderGlossary(prefix) {
             <div id="g-chat-card"></div>
         </div>
         <div id="g-review"></div>
-        <div id="g-bookcall">${bookCallCard('glossary', { runId: 'g-ask' })}</div>
+        <div id="g-bookcall"></div>
         <table class="glossary">
             <thead><tr>
                 <th style="width:22%">${esc(t('gloss.colOriginal'))}</th>
@@ -156,11 +156,6 @@ export async function renderGlossary(prefix) {
         btn.textContent = asking ? t('gloss.askRunning') : t('gloss.ask');
         const note = document.getElementById('g-ask-note');
         if (note) note.textContent = ok || asking ? '' : why;
-        // Over budget the API route is not the only one left: the manual button
-        // is in the same card, and saying "too big" without pointing at it would
-        // be a dead end where there is a door.
-        const manual = btn.closest('.bookcall')?.querySelector('[data-bc="build"]');
-        if (manual) manual.classList.toggle('primary', !ok && !asking);
     }
 
     // The same syntax src_v4/core/glossary_links.js reads: the whole note is
@@ -720,7 +715,17 @@ export async function renderGlossary(prefix) {
         } catch { /* leave the screen as it is rather than blanking it */ }
     }
 
-    wireBookCalls(prefix, () => renderGlossary(prefix));
+    // The assessment: sent the way the book's tabs say, or carried by hand.
+    await createBookCallPanel(prefix, 'glossary', {
+        el: document.getElementById('g-bookcall'),
+        title: t('bc.heading', { stage: t('ph.assessGlossary') }),
+        purpose: t('bc.purpose.glossary'),
+        runId: 'g-ask',
+        runLabel: t('gloss.ask'),
+        run: runAsk,
+        onDone: () => renderGlossary(prefix),
+        afterDraw: () => updateAsk(),
+    });
 
     const issuesBox = document.getElementById('g-issues');
     if (issuesBox) issuesBox.addEventListener('change', () => { rowFilter = issuesBox.value; renderRows(); });
@@ -935,24 +940,30 @@ export async function renderGlossary(prefix) {
         renderRows();
     });
 
-    document.getElementById('g-ask')?.addEventListener('click', async () => {
+    /** Send the assessment the way the book's tabs say (`route`). */
+    async function runAsk(route) {
         if (!askState().ok) return;
         const total = (estimate.bookTokens || 0) + (estimate.glossaryTokens || 0);
         if (!await ask(t('gloss.askConfirm', { n: fmtNum(total) }))) return;
 
         asking = true;
         updateAsk();
+        let res;
         try {
-            await api('/api/run', { method: 'POST', body: { prefix, stage: 'glossary' } });
+            res = await api('/api/run', { method: 'POST', body: { prefix, stage: 'glossary', ...(route ? { route } : {}) } });
         } catch (e) {
             asking = false;
             updateAsk();
-            toast(t('gloss.askError', { msg: e.message }), 'error');
-            return;
+            throw new Error(t('gloss.askError', { msg: e.message }));
+        }
+        if (res?.tooLarge) {
+            asking = false;
+            updateAsk();
+            throw new Error(t('mon.tooLargeForApi', { stage: t('ph.assessGlossary'), tokens: fmtNum(res.tokens), budget: fmtNum(res.budget) }));
         }
         toast(t('gloss.askStarted'), 'ok');
         watchAsk();
-    });
+    }
 
     // The stage runs as a detached process, so its progress has to be read back.
     // The editor stays where it is: the point of running it from here is not to

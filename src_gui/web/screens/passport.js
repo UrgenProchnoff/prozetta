@@ -1,8 +1,8 @@
 /* The passport view. */
 
-import { app, esc, api, toast, fmtDate, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
+import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
 import { setCleanup, guardLeaving } from '../ui/router.js';
-import { bookCallCard, wireBookCalls } from '../ui/bookcall.js';
+import { createBookCallPanel } from '../ui/bookcall.js';
 import { t } from '../i18n.js';
 
 /**
@@ -36,7 +36,29 @@ function speechNote(speech) {
     return '<br>' + parts.map(esc).join('<br>');
 }
 
+/**
+ * A whole-book call of this page — the passport, the narrator map — sent the
+ * way the book's tabs say, or carried by hand. It runs as the monitor's
+ * stages do; what it does is seen there.
+ */
+function callPanelOf(prefix, kind) {
+    return createBookCallPanel(prefix, kind, {
+        el: document.getElementById(`p-call-${kind}`),
+        title: t('bc.heading', { stage: t(kind === 'povmap' ? 'ph.povmap' : 'ph.passport') }),
+        purpose: t('bc.purpose.' + kind),
+        run: async (route) => {
+            const res = await api('/api/run', { method: 'POST', body: { prefix, stage: kind, ...(route ? { route } : {}) } });
+            if (res?.tooLarge) {
+                throw new Error(t('mon.tooLargeForApi', { stage: t(kind === 'povmap' ? 'ph.povmap' : 'ph.passport'), tokens: fmtNum(res.tokens), budget: fmtNum(res.budget) }));
+            }
+            toast(t('bc.started'), 'ok');
+        },
+        onDone: () => renderPassport(prefix),
+    });
+}
+
 export async function renderPassport(prefix) {
+    const callPanel = (kind) => callPanelOf(prefix, kind);
     setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
     setBookTabs(prefix, 'passport');
     setHelp('passport');
@@ -53,8 +75,8 @@ export async function renderPassport(prefix) {
     if (!data.exists) {
         app.innerHTML = `<h2>${esc(t('pass.heading'))}: ${esc(prefix)}</h2>
             <div class="empty-note">${esc(t('pass.missing'))}</div>
-            ${bookCallCard('passport')}`;
-        wireBookCalls(prefix, () => renderPassport(prefix));
+            <div id="p-call-passport"></div>`;
+        await callPanel('passport');
         return;
     }
 
@@ -158,12 +180,13 @@ export async function renderPassport(prefix) {
         ${strip}
         ${(p.povMap || []).length ? `<div class="cfg-hint">${esc(t('pass.mapHint', { n: (p.povMap || []).length, total }))}</div>` : ''}
         ${data.povMapNeeded ? `${data.translated ? `<div class="cfg-hint">${esc(t('pass.povMapTranslated', { n: data.translated }))}</div>` : ''}
-            ${bookCallCard('povmap')}` : ''}
+            <div id="p-call-povmap"></div>` : ''}
         ${p.source?.model ? `<div class="cfg-hint" style="margin-top:12px">${esc(t('pass.source', { model: p.source.model, date: fmtDate(p.source.generatedAt) }))}${p.source.povMapFrom ? ` · ${esc(t('pass.mapFrom.' + p.source.povMapFrom))}` : ''}</div>` : ''}
-        ${bookCallCard('passport')}
+        <div id="p-call-passport"></div>
     `;
 
-    wireBookCalls(prefix, () => renderPassport(prefix));
+    if (data.povMapNeeded) await callPanel('povmap');
+    await callPanel('passport');
 
     const dirtyEl = document.getElementById('p-dirty');
     const markDirty = () => { dirty = true; dirtyEl.hidden = false; };

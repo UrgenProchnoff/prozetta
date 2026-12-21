@@ -1386,16 +1386,13 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
     font-size: var(--fs-sm);
 }
 
-/* A whole-book call on a page that has no pipeline: both routes to the same
-   call, gathered rather than scattered — one into the toolbar and one to the
-   bottom of the page, which is where they were. */
-.bookcall-card { margin: 16px 0; }
-.bookcall-card .title { margin-bottom: 6px; }
-.bookcall-card .bc-manual {
-    margin-top: 14px;
-    padding-top: 12px;
-    border-top: 1px solid var(--border);
-}
+/* A whole-book call on a page that has no phase card (ui/bookcall.js): its
+   name, the book's tabs of how requests are sent, and under them the button
+   or the request carried by hand. */
+.bookcall-card { margin: 16px 0; display: flex; flex-direction: column; gap: 8px; }
+.bookcall-card .title { margin-bottom: 0; }
+.bookcall { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.ph-delivery { margin-bottom: 8px; }
 
 /* What the whole-book review said about this chunk, above the text it is about.
    Quiet by default: on most chunks there is nothing here, and on the rest it is

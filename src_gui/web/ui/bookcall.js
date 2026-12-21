@@ -1,195 +1,168 @@
-/* Carrying a whole-book call by hand: the box and the card, used by several screens. */
+/* A whole-book call to the large model: sent the way the book's tabs say, or carried by hand. */
 
-import { esc, api, toast, BOOK_STAGE_OF, STAGE_LABEL, fmtNum } from './core.js';
-import { t } from '../i18n.js';
+import { esc, api, toast, fmtNum } from './core.js';
+import { createDelivery } from './delivery.js';
+import { exchangeHtml, wireExchange } from './exchange.js';
 import { showError, clearError } from './notice.js';
+import { t } from '../i18n.js';
 
 /**
- * The box that hands a prompt over and takes an answer back.
+ * One whole-book call carried by hand — the passport, the narrator map, the
+ * glossary or the translation review, the FB2 structure: its request built,
+ * copied to a web console, its answer pasted back and put through the same
+ * checks as an answer by API. The carrying itself is the exchange every
+ * request carried by hand goes through (ui/exchange.js).
  *
- * One component for all three calls — the passport, the glossary review and the
- * review of the finished translation — because what differs between them is
- * which halves run, not how a person carries the middle.
- */
-/** The build button, what it reports, and the box the answer is pasted into. */
-function manualCallControls(variants) {
-    return `<div class="rev-head" style="margin:10px 0">
-            ${variants ? `<label class="cfg-freeonly"><input type="checkbox" data-bc="bilingual"> ${esc(t('rev.withOriginal'))}</label>` : ''}
-            <button data-bc="build">${esc(t('rev.build'))}</button>
-            <span data-bc="built" class="cfg-hint"></span>
-        </div>
-        <div data-bc="answer" hidden>
-            <div class="cfg-hint">${esc(t('rev.pasteHint'))}</div>
-            <input type="text" data-bc="model" placeholder="${esc(t('rev.modelPlaceholder'))}" style="margin:8px 0;max-width:280px">
-            <textarea data-bc="text" rows="6" style="width:100%" placeholder="${esc(t('rev.pastePlaceholder'))}"></textarea>
-            <button data-bc="accept" class="primary" style="margin-top:8px">${esc(t('rev.acceptAnswer'))}</button>
-            <!-- A refusal here is a thing to work from: which line to open, what
-                 is wrong with it, and the parser's own words to search for. It
-                 used to be a toast — four seconds, unselectable, gone before a
-                 line number could be read, let alone copied. -->
-            <div data-bc="err" hidden></div>
-        </div>`;
-}
-
-/** Folded away on the monitor, where the pipeline is the thing being looked at. */
-export function manualCallBox(kind, { variants = false, open = false } = {}) {
-    return `<details class="usage-details bookcall" data-kind="${kind}"${open ? ' open' : ''}>
-        <summary>${esc(t('rev.manualHeadingFor', { stage: t(STAGE_LABEL[BOOK_STAGE_OF[kind]] || 'rev.heading') }))}</summary>
-        <div class="cfg-hint">${esc(t('rev.manualWhy'))}</div>
-        ${manualCallControls(variants)}
-    </details>`;
-}
-
-/**
- * A whole-book call as a thing of its own, for the pages that have no pipeline.
+ * It keeps the built request while the page lives, so a card drawn again
+ * shows it again. The fingerprint goes back with the answer: without it the
+ * answer is still taken, but nothing notices that chunks were edited between.
  *
- * On the monitor the API route is the pipeline's Start button and the manual one
- * sits beside it. The glossary and the passport have neither, so both routes are
- * gathered here: the same two doors, in a block that says which call it is and
- * what pressing either will do.
+ * @param {string} prefix
+ * @param {string} kind     passport | povmap | glossary | translation | structure
+ * @param {object} opts     variants (the translation review: with the original),
+ *                          onChange() — draw the card again, onDone() — an answer was taken
  */
-export function bookCallCard(kind, { variants = false, runId = '' } = {}) {
-    const stage = t(STAGE_LABEL[BOOK_STAGE_OF[kind]] || 'rev.heading');
-    // `runId` hands the API button to a page that already knows how to run this
-    // call — the glossary watches the job and refreshes itself without sending
-    // anybody to the monitor and back, which is the whole point of running it
-    // from there. Pages with no such machinery get the shared handler.
-    const run = runId
-        ? `<button id="${runId}" class="primary"></button><span id="${runId}-note" class="ask-note"></span>`
-        : `<button data-bc="run" class="primary">${esc(t('bc.run'))}</button>`;
-    return `<div class="card bookcall bookcall-card" data-kind="${kind}">
-        <div class="title">${esc(t('bc.heading', { stage }))}</div>
-        <div class="cfg-hint">${esc(t('bc.purpose.' + kind))}</div>
-        <div class="rev-head" style="margin:10px 0">${run}</div>
-        <div class="bc-manual">
-            <div class="cfg-hint">${esc(t('rev.manualWhy'))}</div>
-            ${manualCallControls(variants)}
-        </div>
-    </div>`;
-}
+export function createBookCall(prefix, kind, { variants = false, onChange, onDone } = {}) {
+    let built = null;          // GET .../prompt, with the original or not
+    const url = (bilingual, extra = '') =>
+        `/api/projects/${encodeURIComponent(prefix)}/book-call/${kind}/prompt?original=${bilingual ? 1 : 0}${extra}`;
+    const id = name => `bc-${name}-${kind}`;
 
-/**
- * Wire every box on the page. Called after each render, so the listeners belong
- * to the elements now on screen.
- *
- * The fingerprint lives on the box for as long as the page does. Without it the
- * answer is still taken — a person who reloaded has already spent the call — but
- * nothing then notices that they edited three chunks in between and the quotes
- * have moved.
- */
-export function wireBookCalls(prefix, onDone) {
-    // The API route, where the card carries it. On the monitor this button does
-    // not exist — there the pipeline's Start is the same door.
-    document.querySelectorAll('.bookcall-card [data-bc="run"]').forEach(btn => {
-        if (btn.dataset.wired) return;
-        btn.dataset.wired = '1';
-        const card = btn.closest('.bookcall');
-        const stage = BOOK_STAGE_OF[card.dataset.kind];
-        btn.addEventListener('click', async () => {
-            btn.disabled = true;
-            try {
-                const res = await api('/api/run', { method: 'POST', body: { prefix, stage } });
-                if (res && res.tooLarge) {
-                    // The other door is in this very card, so it is pointed at
-                    // rather than explained.
-                    toast(t('mon.tooLargeForApi', {
-                        stage: t(STAGE_LABEL[stage]), tokens: fmtNum(res.tokens), budget: fmtNum(res.budget),
-                    }), 'error');
-                    card.querySelector('[data-bc="build"]')?.focus();
-                } else {
-                    toast(t('bc.started'), 'ok');
-                }
-            } catch (e) {
-                toast(e.message, 'error');
-            }
-            btn.disabled = false;
-        });
-    });
+    function html() {
+        const head = `<div class="chat-row">
+                ${variants ? `<label class="cfg-freeonly"><input type="checkbox" id="${id('bilingual')}" data-keep ${built?.bilingual ? 'checked' : ''}> ${esc(t('rev.withOriginal'))}</label>` : ''}
+                <span class="spacer"></span>
+                <button type="button" data-bc-build="${kind}">${esc(t(built ? 'chat.rebuild' : 'rev.build'))}</button>
+            </div>
+            <div class="bc-slot" hidden></div>`;
+        const body = built ? exchangeHtml({
+            id: `bc-${kind}`,
+            hint: t('rev.pasteHint'),
+            prompts: [{ label: t('bc.prompt'), size: t('rev.builtInfo', { tokens: fmtNum(built.tokens.total), mb: (built.chars / 1048576).toFixed(2) }),
+                href: url(built.bilingual, '&download=1') }],
+            fields: `<input type="text" id="${id('model')}" data-keep placeholder="${esc(t('rev.modelPlaceholder'))}" style="max-width:280px">`,
+            saveLabel: t('rev.acceptAnswer'),
+        }) : `<div class="cfg-hint">${esc(t('rev.manualWhy'))}</div>`;
+        return `<div class="bookcall" data-kind="${kind}">${head}${body}</div>`;
+    }
 
-    document.querySelectorAll('.bookcall').forEach(box => {
-        if (box.dataset.wired) return;
-        box.dataset.wired = '1';
-        const kind = box.dataset.kind;
-        const q = (name) => box.querySelector(`[data-bc="${name}"]`);
-        const url = (extra = '') =>
-            `/api/projects/${encodeURIComponent(prefix)}/book-call/${kind}/prompt?original=${box.dataset.bilingual === '1' ? 1 : 0}${extra}`;
+    /** Build the request. Throws what stops it, for the card to show. */
+    async function build(root) {
+        const bilingual = !!root?.querySelector('#' + id('bilingual'))?.checked;
+        const res = await api(url(bilingual));
+        built = { ...res, bilingual };
+        (res.warnings || []).forEach(w => toast(w, 'error'));
+        onChange?.();
+    }
 
-        q('build').addEventListener('click', async () => {
-            box.dataset.bilingual = q('bilingual')?.checked ? '1' : '0';
-            const built = q('built');
-            q('build').disabled = true;
-            built.textContent = t('rev.building');
-            try {
-                const res = await api(url());
-                box.dataset.fingerprint = res.fingerprint;
-                const mb = (res.chars / 1048576).toFixed(2);
-                built.innerHTML = esc(t('rev.builtInfo', { tokens: fmtNum(res.tokens.total), mb }))
-                    + ` <a class="btn" href="${url('&download=1')}">${esc(t('rev.download'))}</a>`
-                    + ` <button data-bc="copy">${esc(t('rev.copy'))}</button>`;
-                q('copy').addEventListener('click', async (e) => {
-                    try {
-                        await navigator.clipboard.writeText(res.text);
-                        e.target.textContent = t('rev.copied');
-                    } catch { toast(t('rev.copyFailed'), 'error'); }
-                });
-                q('answer').hidden = false;
-                (res.warnings || []).forEach(w => toast(w, 'error'));
-            } catch (e) {
-                built.textContent = '';
-                toast(t('common.error', { msg: e.message }), 'error');
-            }
-            q('build').disabled = false;
-        });
-
-        /**
-         * Show a refusal where the answer is, and keep it there.
-         *
-         * A broken paste is repaired by a person with a text editor open, so the
-         * panel says the line, the column and the line itself, and for the break
-         * that happens most — a paragraph the model left without a field name —
-         * what to do about it. The parser's own sentence stays at the bottom:
-         * it is what a search engine understands.
-         */
-        function showRefusal(err) {
-            const d = err?.data || {};
-            if (d.code === 'bad_json') {
-                showError(q('err'), {
-                    head: t('rev.err.badJson'),
-                    lines: [d.line ? t('rev.err.at', { line: d.line, column: d.column }) : '',
-                        d.hint === 'bare_string' ? t('rev.err.hint.bareString') : ''].filter(Boolean),
-                    pre: d.excerpt, raw: err.message,
-                });
-            } else if (d.code === 'no_json') {
-                showError(q('err'), { head: t('rev.err.noJson'), raw: err.message });
-            } else {
-                showError(q('err'), err);
-            }
+    /**
+     * A refusal is a thing to work from: which line to open, what is wrong with
+     * it, and the parser's own words to search for. The break that happens
+     * most — a paragraph the model left without a field name — says what to do.
+     */
+    function refusal(err) {
+        const d = err?.data || {};
+        if (d.code === 'bad_json') {
+            return { head: t('rev.err.badJson'),
+                lines: [d.line ? t('rev.err.at', { line: d.line, column: d.column }) : '', d.hint === 'bare_string' ? t('rev.err.hint.bareString') : ''].filter(Boolean),
+                pre: d.excerpt, raw: err.message };
         }
+        if (d.code === 'no_json') return { head: t('rev.err.noJson'), raw: err.message };
+        return err;
+    }
 
-        q('accept').addEventListener('click', async (e) => {
-            const text = q('text').value;
-            if (!text.trim()) return;
+    /** Wire the call drawn inside `root`; call after every drawing of it. */
+    function wire(root) {
+        const box = root.querySelector(`.bookcall[data-kind="${kind}"]`);
+        if (!box) return;
+        const slot = box.querySelector('.bc-slot');
+        box.querySelector('[data-bc-build]').addEventListener('click', async (e) => {
             e.target.disabled = true;
-            clearError(q('err'));
-            try {
-                const res = await api(`/api/projects/${encodeURIComponent(prefix)}/book-call/${kind}/answer`, {
-                    method: 'POST',
-                    body: {
-                        answer: text,
-                        model: q('model').value,
-                        fingerprint: box.dataset.fingerprint,
-                        withOriginal: box.dataset.bilingual === '1',
-                    },
-                });
-                toast(res.findings != null
-                    ? t('rev.answerTaken', { n: res.findings, returned: res.returned })
-                    : t('rev.answerTakenPlain'), 'ok');
-                q('text').value = '';
-                if (onDone) onDone();
-            } catch (err) {
-                showRefusal(err);
-            }
+            e.target.textContent = t('rev.building');
+            clearError(slot);
+            try { await build(box); } catch (err) { showError(slot, t('common.error', { msg: err.message })); }
             e.target.disabled = false;
         });
-    });
+        const ex = box.querySelector('.exchange');
+        if (!ex) return;
+        wireExchange(ex, {
+            copy: async () => built.text,
+            save: async (k, text) => {
+                let res;
+                try {
+                    res = await api(`/api/projects/${encodeURIComponent(prefix)}/book-call/${kind}/answer`, {
+                        method: 'POST',
+                        body: { answer: text, model: box.querySelector('#' + id('model'))?.value || '',
+                            fingerprint: built.fingerprint, withOriginal: built.bilingual },
+                    });
+                } catch (err) { throw refusal(err); }
+                toast(res.findings != null ? t('rev.answerTaken', { n: res.findings, returned: res.returned }) : t('rev.answerTakenPlain'), 'ok');
+                built = null;
+                onDone?.();
+                onChange?.();
+            },
+        });
+    }
+
+    return { html, wire, build: () => build(null), built: () => !!built };
+}
+
+/**
+ * A whole-book call on a page that has no phase card — the glossary, the
+ * passport, the book: its name and purpose, the book's tabs of how requests
+ * are sent, and under them the button that sends it, or the request to
+ * carry by hand.
+ *
+ * @param {string} prefix
+ * @param {string} kind
+ * @param {object} opts
+ *   el          where it is drawn
+ *   title       its name; purpose — one sentence on what it does
+ *   variants    as createBookCall
+ *   runLabel    the send button's name; runId — its id, for a page that updates it
+ *   run(route)  send it ({ via, provider, model }); throws what stops it
+ *   ready()     { ok, why } — whether it may be sent now, and why not
+ *   onDone()    an answer carried by hand was taken
+ *   afterDraw() the page's own touches, after each drawing
+ */
+export async function createBookCallPanel(prefix, kind, opts) {
+    const { el } = opts;
+    let chat = null;
+    try { chat = await api(`/api/projects/${encodeURIComponent(prefix)}/chat`); } catch { /* the tabs go without */ }
+    const delivery = createDelivery(prefix, { el, chat: () => chat, redraw: () => draw() });
+    const call = createBookCall(prefix, kind, { variants: opts.variants, onChange: () => draw(), onDone: opts.onDone });
+
+    function draw() {
+        const keep = {};
+        el.querySelectorAll('[data-keep]').forEach(i => { if (i.id) keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+        const ready = opts.ready?.() || { ok: true };
+        const why = delivery.problem() || (ready.ok ? '' : ready.why);
+        el.innerHTML = `<div class="card bookcall-card">
+            <div class="title">${esc(opts.title)}</div>
+            ${opts.purpose ? `<div class="cfg-hint">${esc(opts.purpose)}</div>` : ''}
+            ${delivery.html()}
+            ${delivery.manual() ? call.html() : `<div class="chat-row">
+                <span class="cfg-hint bc-why" ${opts.runId ? `id="${opts.runId}-note"` : ''}>${esc(why)}</span><span class="spacer"></span>
+                <button type="button" class="primary" data-bc-run ${opts.runId ? `id="${opts.runId}"` : ''} ${why ? 'disabled' : ''}>${esc(opts.runLabel || t('bc.run'))}</button>
+            </div>`}
+            <div class="bc-run-slot" hidden></div>
+        </div>`;
+        for (const [id, v] of Object.entries(keep)) {
+            const i = el.querySelector('#' + CSS.escape(id));
+            if (i) { if (i.type === 'checkbox') i.checked = v; else if (v !== '') i.value = v; }
+        }
+        call.wire(el);
+        el.querySelector('[data-bc-run]')?.addEventListener('click', async (e) => {
+            const slot = el.querySelector('.bc-run-slot');
+            clearError(slot);
+            e.target.disabled = true;
+            try { await opts.run(delivery.route()); } catch (err) { showError(slot, err); }
+            e.target.disabled = !!(opts.ready && !opts.ready().ok);
+        });
+        opts.afterDraw?.();
+    }
+
+    draw();
+    delivery.load();
+    return { draw };
 }

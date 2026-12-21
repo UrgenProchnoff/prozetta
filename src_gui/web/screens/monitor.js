@@ -2,7 +2,7 @@
 
 import { app, esc, fmtDate, roundPrefix, findingQuote, glossaryEditText, api, toast, statusLabel, fmtNum, usagePanelHtml, setCrumbs, crumbHome, setBookTabs, setHelp, crumbBook } from '../ui/core.js';
 import { setCleanup } from '../ui/router.js';
-import { manualCallBox, wireBookCalls } from '../ui/bookcall.js';
+import { createBookCall } from '../ui/bookcall.js';
 import { undecidedFindings, mapMissing, createChatRoute } from '../ui/chat-route.js';
 import { phaseCardHtml, wirePhaseCard } from '../ui/phase-card.js';
 import { showError } from '../ui/notice.js';
@@ -119,7 +119,10 @@ export async function renderMonitor(prefix) {
     // themselves; then it stays where they put it.
     let phaseChosen = false;
     let selectedPhase = null;
-    // Whole-book calls whose box for carrying them by hand is open, by kind.
+    // Whole-book calls carried by hand, by kind, and which of them are open.
+    const bookCalls = {};
+    const bookCall = (kind) => (bookCalls[kind] ||= createBookCall(prefix, kind,
+        { variants: kind === 'translation', onChange: () => drawCard(), onDone: () => refreshGrid() }));
     const manualOpen = new Set();
 
     const chatRoute = createChatRoute(prefix, {
@@ -399,17 +402,38 @@ export async function renderMonitor(prefix) {
         };
     }
 
-    /** One step inside a phase: its name, how it stands, and a way to run it. */
-    function stepRow({ name, state, optional, run, manual, link, primary }) {
+    const byHand = () => chatRoute.delivery.manual();
+
+    /**
+     * One step inside a phase: its name, how it stands, and a way to run it.
+     * A large model's step (`call`) goes the way the book's tabs say: by hand,
+     * its button opens the request to carry, under the row.
+     */
+    function stepRow({ name, state, optional, run, call, link, primary }) {
+        const label = call && byHand() ? t('rev.build') : t('ph.run');
         return `<div class="ph-row">
             <span class="ph-row-name">${esc(name)}${optional ? ` <span class="cfg-hint">${esc(t('ph.optional'))}</span>` : ''}</span>
             <span class="ph-row-state">${esc(state || '')}</span>
             <span class="spacer"></span>
             ${link || ''}
-            ${run && !primary ? `<button data-run="${run}" ${running ? 'disabled' : ''}>${esc(t('ph.run'))}</button>` : ''}
-            ${manual ? `<button data-manual="${manual}" aria-expanded="${manualOpen.has(manual)}">${esc(t('ph.manual'))}</button>` : ''}
+            ${run && !primary && !(call && byHand() && manualOpen.has(call)) ? `<button data-run="${run}" ${running ? 'disabled' : ''}>${esc(label)}</button>` : ''}
         </div>
-        ${manual && manualOpen.has(manual) ? manualCallBox(manual, { open: true }) : ''}`;
+        ${call && byHand() && manualOpen.has(call) ? bookCall(call).html() : ''}`;
+    }
+
+    /** The tabs of how the large model's requests go, where a card has any. */
+    const deliveryHtml = () => `<div class="ph-delivery">${chatRoute.delivery.html()}</div>`;
+
+    /** Run a large model's step, or, by hand, open its request and build it. */
+    async function runCall(stage) {
+        const kind = BOOK_CALL_KIND[stage];
+        if (kind && byHand()) {
+            manualOpen.add(kind);
+            if (!bookCall(kind).built()) await bookCall(kind).build();
+            drawCard();
+            return;
+        }
+        await runStage(stage);
     }
 
     function prepCard(rec) {
@@ -437,19 +461,20 @@ export async function renderMonitor(prefix) {
             link: `<a class="btn" href="#/glossary/${P}">${esc(t('ph.openGlossary'))}</a>` }));
         if (bookModelOn(s) && s?.glossaryCount) {
             const r = s.glossaryReview;
-            rows.push(stepRow({ name: t('ph.assessGlossary'), optional: true, run: 'glossary', manual: 'glossary',
+            rows.push(stepRow({ name: t('ph.assessGlossary'), optional: true, run: 'glossary', call: 'glossary',
                 state: r ? (r.broken ? t('mon.reviewBroken') : roundPrefix(r.round) + (r.score != null ? t('mon.reviewSubScore', { n: r.findings, score: r.score }) : t('mon.reviewSub', { n: r.findings }))) : '' }));
         }
         if (!isChat() && bookModelOn(s) && total) {
             const pp = s.passport;
-            rows.push(stepRow({ name: t('ph.passport'), optional: true, run: 'passport', manual: 'passport', primary: sub === 'passport',
+            rows.push(stepRow({ name: t('ph.passport'), optional: true, run: 'passport', call: 'passport', primary: sub === 'passport' && !byHand(),
                 state: pp ? (pp.broken ? t('mon.passportBroken') : t('mon.passportSub', { n: pp.characters, person: t('mon.person.' + (pp.person || 'unknown')) })) : '' }));
-            if (sub === 'passport') primary = { label: t('ph.passportRun'), run: () => runStage('passport') };
+            if (sub === 'passport' && !byHand()) primary = callPrimary(t('ph.passportRun'), 'passport');
         }
         if (mapMissing(s?.passport)) {
             rows.push(stepRow({ name: t('ph.povmap'), state: '', link: `<a class="btn" href="#/passport/${P}">${esc(t('chat.toPassport'))}</a>` }));
         }
-        return { body: rows.join(''), primary, menu: isChat() ? chatRoute.menu('c.prep') : [] };
+        const tabs = !isChat() && bookModelOn(s) && total ? deliveryHtml() : '';
+        return { body: tabs + rows.join(''), primary, menu: isChat() ? chatRoute.menu('c.prep') : [] };
     }
 
     function translateCard() {
@@ -477,16 +502,25 @@ export async function renderMonitor(prefix) {
         };
     }
 
+    /** A large model's step as a card's main button: sent the way the tabs say, if they can. */
+    function callPrimary(label, stage) {
+        const why = chatRoute.delivery.problem();
+        return why ? { label, disabled: true, reason: why } : { label, run: () => runStage(stage) };
+    }
+
     function assessCard() {
         const s = summary;
         const done = doneOf(s);
+        const call = bookCall('translation');
+        // By hand the request is built here and carried; its paste box's own
+        // button takes the answer, so the card has no main button meanwhile.
         const primary = !bookModelOn(s) ? { label: t('ph.assessRun'), disabled: true, reason: t('ph.bookOff') + ' ', reasonHtml: settingsLink }
             : !done ? { label: t('ph.assessRun'), disabled: true, reason: t('ph.needTranslation') }
-            : { label: t('ph.assessRun'), run: () => runStage('review') };
-        const manual = done ? `<div class="ph-row"><span class="spacer"></span>
-                <button data-manual="translation" aria-expanded="${manualOpen.has('translation')}">${esc(t('ph.manual'))}</button></div>
-            ${manualOpen.has('translation') ? manualCallBox('translation', { variants: true, open: true }) : ''}` : '';
-        return { body: findingsHtml() + manual, primary };
+            : byHand() ? (call.built() ? null : { label: t('rev.build'), run: () => runCall('review') })
+            : callPrimary(t('ph.assessRun'), 'review');
+        const tabs = bookModelOn(s) && done ? deliveryHtml() : '';
+        const manual = byHand() && manualOpen.has('translation') ? call.html() : '';
+        return { body: tabs + manual + findingsHtml(), primary };
     }
 
     function fixCard() {
@@ -541,10 +575,8 @@ export async function renderMonitor(prefix) {
         // What was typed into the card stays when it is drawn again, and so
         // does a box for carrying a call by hand, with its prompt and answer.
         const keep = {};
-        const boxes = {};
         if (ph === drawnPhase) {
             cardEl.querySelectorAll('[data-keep]').forEach(i => { if (i.id) keep[i.id] = i.type === 'checkbox' || i.type === 'radio' ? i.checked : i.value; });
-            cardEl.querySelectorAll('.bookcall').forEach(b => { boxes[b.dataset.kind] = b; });
         }
         drawnPhase = ph;
 
@@ -563,8 +595,7 @@ export async function renderMonitor(prefix) {
             if (!i) continue;
             if (i.type === 'checkbox' || i.type === 'radio') i.checked = v; else if (v !== '') i.value = v;
         }
-        cardEl.querySelectorAll('.bookcall').forEach(b => { if (boxes[b.dataset.kind]) b.replaceWith(boxes[b.dataset.kind]); });
-        wireBookCalls(prefix, refreshGrid);
+        Object.values(bookCalls).forEach(c => c.wire(cardEl));
         wirePhaseCard(cardEl, {
             primary: () => spec.primary?.run?.(),
             stop: stopRun,
@@ -596,14 +627,7 @@ export async function renderMonitor(prefix) {
         if (go) { selectPhase(go.dataset.goto); return; }
         const run = e.target.closest('[data-run]');
         if (run) {
-            try { await runStage(run.dataset.run); } catch (err) { cardError(err); }
-            return;
-        }
-        const man = e.target.closest('[data-manual]');
-        if (man) {
-            const kind = man.dataset.manual;
-            if (manualOpen.has(kind)) manualOpen.delete(kind); else manualOpen.add(kind);
-            drawCard();
+            try { await runCall(run.dataset.run); } catch (err) { cardError(err); }
             return;
         }
         if (e.target.closest('[data-queue="remove"]')) return removeQueued(e.target.closest('[data-queue="remove"]'));
@@ -668,12 +692,12 @@ export async function renderMonitor(prefix) {
         const warning = preflight(stage, summary);
         if (warning && !await ask(warning)) return;
         const name = stage === '2' && extra.only === 'advice' ? t('chat.stepFix') : t(STAGE_NAME[stage]);
-        const res = await api('/api/run', { method: 'POST', body: { prefix, stage, ...extra } });
-        // Too big for this provider's allowance: not a dead end, the same call
-        // runs from a web console, and the box for it is opened in the card.
+        // A large model's step goes the way the book's tabs say.
+        const route = BOOK_CALL_KIND[stage] ? chatRoute.delivery.route() : null;
+        const res = await api('/api/run', { method: 'POST', body: { prefix, stage, ...extra, ...(route ? { route } : {}) } });
+        // Too big for the way chosen: not a dead end — by hand, or by another
+        // provider, it may well go.
         if (res && res.tooLarge) {
-            manualOpen.add(BOOK_CALL_KIND[stage] || res.kind);
-            drawCard();
             throw new Error(t('mon.tooLargeForApi', { stage: name, tokens: fmtNum(res.tokens), budget: fmtNum(res.budget) }));
         }
         appendSeparator(t('mon.logRunSeparator', { stage: name }));
@@ -1041,7 +1065,8 @@ export async function renderMonitor(prefix) {
             chatRoute.setMode(agent ? 'chat' : 'chunks');
             drawAll();
         });
-    } else if (isChat()) {
+    } else {
+        // The tabs serve the large model's calls in either mode.
         chatRoute.loadDelivery();
     }
 
