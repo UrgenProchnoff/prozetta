@@ -17,7 +17,8 @@ import { t } from '../i18n.js';
  * @param {object} x
  *   id        names its fields, so that a card drawn again keeps what was pasted
  *   hint      one sentence on where to carry them; optional
- *   prompts   [{ label, size, answered, stale, href }] — href downloads the request
+ *   prompts   [{ label, size, answered, stale, href, note, noteKind }] — href downloads
+ *             the request; note is a word about where it goes, noteKind 'warn' or 'ok'
  *   fields    HTML shown with the paste box; optional
  *   saveLabel what the paste box's button says; "Save the answer" if not given
  *   apply     { label } — shown once every request has its answer; absent for none
@@ -31,6 +32,7 @@ export function exchangeHtml(x) {
             <div class="xc-head">
                 <strong>${esc(p.label || t('chat.promptN', { n: k + 1, total: x.prompts.length }))}</strong>
                 ${p.size ? `<span class="cfg-hint">${esc(p.size)}</span>` : ''} ${state}
+                ${p.note ? `<span class="badge ${p.noteKind === 'warn' ? 'b-blocked' : 'b-success'}">${esc(p.note)}</span>` : ''}
                 <span class="spacer"></span>
                 <button type="button" data-xc="copy">${esc(t('rev.copy'))}</button>
                 ${p.href ? `<a class="btn" href="${esc(p.href)}">${esc(t('rev.download'))}</a>` : ''}
@@ -41,7 +43,7 @@ export function exchangeHtml(x) {
                     <button type="button" class="primary" data-xc="save">${esc(x.saveLabel || t('chat.saveAnswer'))}</button></div>` : ''}
         </div>`;
     }).join('');
-    return `<div class="exchange">
+    return `<div class="exchange" data-id="${esc(x.id || 'xc')}">
         ${x.hint ? `<div class="cfg-hint">${esc(x.hint)}</div>` : ''}
         ${rows}
         <div class="xc-error" hidden></div>

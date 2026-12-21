@@ -4,6 +4,7 @@ import { esc, api, toast, fmtDate, STAGE_LABEL, fmtNum } from './core.js';
 import { createDelivery } from './delivery.js';
 import { t } from '../i18n.js';
 import { ask } from './dialog.js';
+import { exchangeHtml as carryHtml, wireExchange } from './exchange.js';
 
 /**
  * The monitor's steps for a book translated in one chat. Assessment and export
@@ -291,21 +292,33 @@ export function createChatRoute(prefix, ctx) {
         </div>`;
     }
 
-    /** One request: copy it, download it, and — the first one still unanswered — paste its answer. */
-    function promptRow(dir, p, k, total, open, label) {
-        const state = p.answered ? `<span class="badge b-success">${esc(t('chat.answered'))}</span>`
-            : p.stale ? `<span class="badge b-blocked" title="${esc(t('chat.staleTitle'))}">${esc(t('chat.stale'))}</span>` : '';
-        return `<div class="chat-prompt" data-dir="${dir}" data-name="${esc(p.name)}" data-answer="${esc(p.answer)}">
-            <div class="rev-head">
-                <strong>${esc(label || t('chat.promptN', { n: k + 1, total }))}</strong>
-                <span class="cfg-hint">${esc(mb(p.chars))}</span> ${state}
-                <span class="spacer"></span>
-                <button data-ch="copy">${esc(t('rev.copy'))}</button>
-                <a class="btn" href="/api/projects/${P}/chat/file?dir=${dir}&name=${encodeURIComponent(p.name)}&download=1">${esc(t('rev.download'))}</a>
-            </div>
-            ${open ? `<textarea id="ch-answer-${dir}-${k}" data-keep rows="5" placeholder="${esc(t('chat.pasteAnswer'))}"></textarea>
-                <div class="chat-row"><span class="spacer"></span><button data-ch="save" class="primary">${esc(t('chat.saveAnswer'))}</button></div>` : ''}
-        </div>`;
+    // --- requests carried by hand (ui/exchange.js) ---
+
+    /** What each exchange on the card does with a copy and a pasted answer, by its id. */
+    const exchanges = new Map();
+    const fileUrl = (dir, name) => `/api/projects/${P}/chat/file?dir=${dir}&name=${encodeURIComponent(name)}`;
+    const fileText = async (dir, name) => (await api(fileUrl(dir, name))).text;
+    const saveAnswer = (dir, name, text) => api(`/api/projects/${P}/chat/answer`, { method: 'POST', body: { dir, name, text } });
+
+    /** An exchange drawn into the card: its HTML now, its handlers when the card is wired. */
+    function carried(id, x, handlers) {
+        exchanges.set(id, handlers);
+        return carryHtml({ id, ...x });
+    }
+
+    /** Wire the exchanges drawn inside `root`; after every drawing of the card. */
+    function wireExchanges(root) {
+        root.querySelectorAll('.exchange[data-id]').forEach(ex => {
+            const h = exchanges.get(ex.dataset.id);
+            if (h) wireExchange(ex, h);
+        });
+    }
+
+    /** The answer taken in: the card read and drawn again. */
+    async function taken() {
+        await load();
+        draw();
+        ctx.onChange();
     }
 
     function exchangeHtml(stage) {
@@ -335,8 +348,18 @@ export function createChatRoute(prefix, ctx) {
         const built = x?.build
             ? t('chat.builtAt', { at: fmtDate(x.build.createdAt), n: x.prompts.length }) + (x.build.reference ? ` · ${x.build.reference}` : '')
             : t('chat.notBuilt');
-        const firstOpen = (x?.prompts || []).findIndex(p => !p.answered);
-        const rows = (x?.prompts || []).map((p, k) => promptRow(tool, p, k, x.prompts.length, k === firstOpen)).join('');
+        const prompts = x?.prompts || [];
+        const rows = prompts.length && delivery.manual() ? carried('ch-' + tool, {
+            prompts: prompts.map(p => ({ size: mb(p.chars), answered: p.answered, stale: p.stale, href: fileUrl(tool, p.name) + '&download=1' })),
+        }, {
+            copy: (k) => fileText(tool, prompts[k].name),
+            save: async (k, text) => {
+                const saved = await saveAnswer(tool, prompts[k].answer, text);
+                toast(t(saved.added ? 'chat.povAdded' : 'chat.answerTaken'), 'ok');
+                await taken();
+                if (allAnswered(chat?.[tool])) toast(t('chat.allAnswered'), 'ok');
+            },
+        }) : '';
         const hint = tool === 'reference' && x?.build?.separate ? t('chat.manualHint.separate') : t('chat.manualHint.' + tool);
         return `<div class="cfg-hint">${esc(t('chat.purpose.' + tool))}</div>
             <div class="chat-row">${opts}</div>
@@ -350,7 +373,7 @@ export function createChatRoute(prefix, ctx) {
                 ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}`}
             </div>
             ${stage === 'c.prep' && x?.report ? reportHtml(x.report) : ''}
-            ${rows && delivery.manual() ? `<div id="ch-manual"><div class="cfg-hint">${esc(hint)}</div>${rows}</div>` : ''}`;
+            ${rows ? `<div id="ch-manual"><div class="cfg-hint">${esc(hint)}</div>${rows}</div>` : ''}`;
     }
 
     function batchHtml(kind) {
@@ -400,36 +423,45 @@ export function createChatRoute(prefix, ctx) {
                 <div class="chat-row"><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button><button data-ch="rebuild-turn">${esc(t('chat.rebuildNewChat'))}</button></div>
             </div>`;
         } else if (pending) {
+            // The turn to carry. Its answer saved and not yet taken in, the
+            // card's main button imports it; dropping the turn or building it
+            // again is in the ⋯ menu.
             const turnLabel = t(pending.kind === 'fix' ? 'chat.fixTurnN' : 'chat.turnN', { n: pending.n, chunks: pending.chunks });
-            manual = `<div class="chat-prompt" data-dir="batch" data-name="${esc(pending.file || '')}" data-answer="answer_${pad(pending.n)}.txt" data-kind="${pending.kind}">
-                <div class="rev-head">
-                    <strong>${esc(turnLabel)}</strong>
-                    ${pending.tokens ? `<span class="cfg-hint">~${esc(fmtNum(pending.tokens))}</span>` : ''}
-                    <span class="badge ${pending.newChat ? 'b-blocked' : 'b-success'}">${esc(t(pending.newChat ? 'chat.pasteNew' : 'chat.pasteSame', { n: pending.epoch }))}</span>
-                    <span class="spacer"></span>
-                    ${pending.file ? `<button data-ch="copy">${esc(t('rev.copy'))}</button>
-                    <a class="btn" href="/api/projects/${P}/chat/file?dir=batch&name=${pending.file}&download=1">${esc(t('rev.download'))}</a>` : ''}
-                </div>
-                ${pending.answers.length
-                    ? `<div class="chat-row"><span class="cfg-hint">${esc(t('chat.answerSaved', { files: pending.answers.join(', ') }))}</span>
-                        <span class="spacer"></span><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button><button data-ch="import" class="primary">${esc(t('chat.import'))}</button></div>`
-                    : `<textarea id="ch-answer-batch-${pending.n}" data-keep rows="5" placeholder="${esc(t('chat.pasteAnswer'))}"></textarea>
-                        <div class="chat-row">
-                            <label title="${esc(t('chat.chatTokensTitle'))}">${esc(t('chat.chatTokens'))}
-                                <input id="ch-chattokens" data-keep type="number" min="1" style="width:110px"></label>
-                            <span class="spacer"></span>
-                            <button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button>
-                            <button data-ch="rebuild-turn">${esc(t('chat.rebuildTurn'))}</button>
-                            <button data-ch="save-import" class="primary">${esc(t('chat.saveImport'))}</button>
-                        </div>`}
-            </div>`;
+            manual = pending.answers.length
+                ? `<div class="chat-row"><strong>${esc(turnLabel)}</strong>
+                    <span class="cfg-hint">${esc(t('chat.answerSaved', { files: pending.answers.join(', ') }))}</span></div>`
+                : carried('ch-turn', {
+                    prompts: [{ label: turnLabel, size: pending.tokens ? '~' + fmtNum(pending.tokens) : '',
+                        note: t(pending.newChat ? 'chat.pasteNew' : 'chat.pasteSame', { n: pending.epoch }), noteKind: pending.newChat ? 'warn' : 'ok',
+                        href: pending.file ? fileUrl('batch', pending.file) + '&download=1' : '' }],
+                    fields: `<label title="${esc(t('chat.chatTokensTitle'))}">${esc(t('chat.chatTokens'))}
+                        <input id="ch-chattokens" data-keep type="number" min="1" style="width:110px"></label>`,
+                    saveLabel: t('chat.saveImport'),
+                }, {
+                    copy: () => fileText('batch', pending.file),
+                    save: async (k, text) => {
+                        const tokens = values().chatTokens;
+                        await saveAnswer('batch', `answer_${pad(pending.n)}.txt`, text);
+                        // Followed, when it is in, by the next turn built (onJobEnd).
+                        chain = { stage: ctx.selected(), last: 'import' };
+                        await runCommand({ tool: 'batch', command: 'import', options: { 'chat-tokens': tokens } });
+                        await taken();
+                    },
+                });
         } else {
             const summaryWaiting = b?.summaryPrompt && !b.chat.closed;
             manual = `<div class="chat-row">
                     ${ctx.drawCard ? '' : `<button data-ch="next" data-kind="${kind}" ${kind === 'fix' && !queued ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.buildFixTurn' : 'chat.buildTurn'))}</button>`}
                     ${b?.epoch && !b.chat.closed && !heldElsewhere() ? `<button data-ch="summary" title="${esc(t('chat.askSummaryTitle'))}">${esc(t('chat.askSummary'))}</button>` : ''}
                 </div>
-                ${summaryWaiting ? promptRow('batch', { name: b.summaryPrompt, answer: `summary_${b.epoch}.txt`, chars: 0 }, 0, 1, true, t('chat.summaryPrompt', { n: b.epoch })).replace('data-ch="save"', 'data-ch="save-summary"') : ''}`;
+                ${summaryWaiting ? carried('ch-summary', { prompts: [{ label: t('chat.summaryPrompt', { n: b.epoch }), href: fileUrl('batch', b.summaryPrompt) + '&download=1' }] }, {
+                    copy: () => fileText('batch', b.summaryPrompt),
+                    save: async (k, text) => {
+                        await saveAnswer('batch', `summary_${b.epoch}.txt`, text);
+                        toast(t('chat.summarySaved'), 'ok');
+                        await taken();
+                    },
+                }) : ''}`;
         }
 
         return `<div class="cfg-hint">${esc(t(kind === 'fix' ? 'chat.purpose.fix' : 'chat.purpose.batch'))}</div>
@@ -493,7 +525,10 @@ export function createChatRoute(prefix, ctx) {
         const x = chat?.[CHAT_TOOL[stage]];
         if ((stage === 'c.prep') && x?.build) items.push({ action: 'build', label: t('chat.rebuild') });
         const last = chat?.batch?.turns?.at(-1);
-        if ((stage === 'c.batch' || stage === 'c.fix') && last && !last.importedAt) items.push({ action: 'drop-turn', label: t('chat.dropTurn'), danger: true });
+        if ((stage === 'c.batch' || stage === 'c.fix') && last && !last.importedAt) {
+            if (delivery.manual() && !last.answers.length) items.push({ action: 'rebuild-turn', label: t('chat.rebuildTurn') });
+            items.push({ action: 'drop-turn', label: t('chat.dropTurn'), danger: true });
+        }
         return items;
     }
 
@@ -514,6 +549,7 @@ export function createChatRoute(prefix, ctx) {
         if (stage === drawnStage) el.querySelectorAll('[data-keep]').forEach(i => { keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
         drawnStage = stage;
         el.innerHTML = `<div class="card chat-card">${body(stage)}</div>`;
+        wireExchanges(el);
         for (const [id, v] of Object.entries(keep)) {
             const i = el.querySelector('#' + CSS.escape(id));
             if (!i) continue;
@@ -590,51 +626,12 @@ export function createChatRoute(prefix, ctx) {
     el.addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-ch]');
         if (!btn) return;
-        const stage = ctx.selected();
-        const v = values();
         const row = btn.closest('.chat-prompt');
         const action = btn.dataset.ch;
 
         if (action === 'upload') {
             uploadFor = btn.dataset.for;
             uploadInput.click();
-            return;
-        }
-
-        if (action === 'copy') {
-            try {
-                const res = await api(`/api/projects/${P}/chat/file?dir=${row.dataset.dir}&name=${encodeURIComponent(row.dataset.name)}`);
-                await navigator.clipboard.writeText(res.text);
-                btn.textContent = t('rev.copied');
-            } catch (err) { toast(t('rev.copyFailed') + ' ' + err.message, 'error'); }
-            return;
-        }
-
-        if (action === 'save' || action === 'save-import' || action === 'save-summary') {
-            const area = row.querySelector('textarea');
-            if (!area?.value.trim()) return;
-            btn.disabled = true;
-            try {
-                const saved = await api(`/api/projects/${P}/chat/answer`, {
-                    method: 'POST', body: { dir: row.dataset.dir, name: row.dataset.answer, text: area.value },
-                });
-                area.value = '';
-                if (action === 'save-import') {
-                    // Followed, when it is in, by the next turn built (onJobEnd).
-                    chain = { stage, last: 'import' };
-                    await runCommand({ tool: 'batch', command: 'import', options: { 'chat-tokens': v.chatTokens } });
-                } else {
-                    toast(t(saved.added ? 'chat.povAdded' : action === 'save-summary' ? 'chat.summarySaved' : 'chat.answerTaken'), 'ok');
-                }
-                await load();
-                draw();
-                ctx.onChange();
-                const x = chat?.[CHAT_TOOL[stage]];
-                if (action === 'save' && allAnswered(x)) toast(t('chat.allAnswered'), 'ok');
-            } catch (err) {
-                toast(err.message, 'error');
-            }
-            btn.disabled = false;
             return;
         }
 
@@ -710,7 +707,7 @@ export function createChatRoute(prefix, ctx) {
         load, draw, start, onJobEnd, onStateChange, adoptJob,
         body, primary, menu, perform, init,
         /** After the monitor has drawn the card: what the next turn would send by API. */
-        afterDraw: () => drawCost(),
+        afterDraw: () => { wireExchanges(el); drawCost(); },
         data: () => chat,
         /** Whether a command-line agent is there: true, false, or null while not yet asked. */
         agentInstalled: () => delivery.agentInstalled(),

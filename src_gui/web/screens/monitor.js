@@ -656,6 +656,8 @@ export async function renderMonitor(prefix) {
         const val = id => cardEl.querySelector('#' + id)?.value.trim() || undefined;
         const tokens = val('ph-tokens');
         await chatRoute.init({ mode: chatRoute.mode(), lang: val('ph-lang'), suffix: val('ph-suffix'), tokens: tokens ? Number(tokens) : undefined });
+        // The project card has nothing more to do: the card goes on to the next phase.
+        phaseChosen = false;
     }
 
     // --- running the pipeline's stages ---
