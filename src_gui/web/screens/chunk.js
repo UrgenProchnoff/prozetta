@@ -1,12 +1,15 @@
 /* The chunk view: one chunk's editor. */
 
-import { app, esc, findingQuote, api, toast, fmtDate, statusLabel, fmtNum, setCrumbs, crumbBook, crumbHome, helpLink } from '../ui/core.js';
+import { app, esc, findingQuote, api, toast, fmtDate, statusLabel, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
 import { setCleanup } from '../ui/router.js';
 import { t } from '../i18n.js';
+import { ask } from '../ui/dialog.js';
 
 export async function renderChunk(prefix, i, params = new URLSearchParams()) {
     const focusKey = params.get('finding') || '';
     setCrumbs(`${crumbHome()} / ${crumbBook(prefix)} / ${esc(t('chunk.crumb', { n: i + 1 }))}`);
+    setBookTabs(prefix);
+    setHelp('chunk');
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
     let data;
@@ -95,7 +98,6 @@ export async function renderChunk(prefix, i, params = new URLSearchParams()) {
             ${chunk.dispute ? `<span class="badge b-disputed">${esc(t('chunk.disputedBadge'))}</span>` : ''}
             <span class="badge">${esc(t('chunk.tokens', { n: chunk.tokens ?? '?' }))}</span>
             <span class="badge" title="${esc(t('chunk.termsTitle'))}">${extracted ? esc(t('chunk.termsExtracted', { n: nTerms ?? '✓' })) : esc(t('chunk.termsNot'))}</span>
-            ${helpLink('chunk')}
             <button id="c-find" title="${esc(t('chunk.findTitle'))}">${esc(t('chunk.find'))}</button>
             ${chunk.translation ? `<button id="c-advice" title="${esc(t('man.chunkTitle'))}">${esc(t('man.chunkButton'))}</button>` : ''}
             <button id="c-toggle-orig" title="${esc(t('chunk.toggleTitle'))}"></button>
@@ -356,8 +358,8 @@ export async function renderChunk(prefix, i, params = new URLSearchParams()) {
         // something the store has never seen. Going ahead would throw that away
         // without a word — and the writing somebody has not saved yet is exactly
         // the writing they would least like to lose.
-        if (ta.value !== (chunk.translation || '') && !confirm(t('chunk.replaceUnsaved'))) return;
-        if (confirmText && !confirm(confirmText)) return;
+        if (ta.value !== (chunk.translation || '') && !await ask({ text: t('chunk.replaceUnsaved'), danger: true })) return;
+        if (confirmText && !await ask(confirmText)) return;
         let r;
         try {
             r = await api(`/api/projects/${encodeURIComponent(prefix)}/replace`, { method: 'POST', body });
@@ -606,7 +608,7 @@ export async function renderChunk(prefix, i, params = new URLSearchParams()) {
         // person who queued it should hear that before it is gone.
         const queued = chunk.advice?.length || 0;
         const question = t('chunk.resetConfirm') + (queued ? '\n\n' + t('chunk.resetConfirmAdvice', { n: queued }) : '');
-        if (!confirm(question)) return;
+        if (!await ask({ text: question, confirm: t('dlg.reset'), danger: true })) return;
         try {
             await api(`/api/projects/${encodeURIComponent(prefix)}/chunks/${i}`, { method: 'PUT', body: { reset: true } });
             toast(t('chunk.resetDone'), 'ok');

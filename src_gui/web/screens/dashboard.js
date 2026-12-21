@@ -1,10 +1,12 @@
 /* The project list. */
 
-import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, helpLink } from '../ui/core.js';
+import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, setHelp } from '../ui/core.js';
 import { t } from '../i18n.js';
+import { ask, askFields } from '../ui/dialog.js';
 
 export async function renderDashboard() {
     setCrumbs(esc(t('nav.projects')));
+    setHelp('projects');
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
     let data;
@@ -62,8 +64,6 @@ export async function renderDashboard() {
         <div class="row" style="margin-bottom:14px">
             <button id="upload-btn" class="btn primary">${esc(t('dash.upload'))}</button>
             <input id="upload-input" type="file" accept=".txt,text/plain" hidden>
-            <span class="spacer"></span>
-            ${helpLink('projects')}
         </div>
         ${projectCards ? `<div class="cards">${projectCards}</div>` : `<p class="loading">${esc(t('dash.noProjects'))}</p>`}
         ${newBookCards ? `<h3>${esc(t('dash.newBooks'))}</h3><div class="cards">${newBookCards}</div>` : ''}
@@ -98,10 +98,12 @@ export async function renderDashboard() {
 
     app.querySelectorAll('[data-clone]').forEach(btn => btn.addEventListener('click', async () => {
         const prefix = btn.dataset.clone;
-        const language = prompt(t('dash.clonePromptLang'));
-        if (!language || !language.trim()) return;
-        const suffix = prompt(t('dash.clonePromptSuffix'));
-        if (!suffix || !suffix.trim()) return;
+        const answer = await askFields({
+            text: t('dash.clonePromptLang'), confirm: t('dlg.create'),
+            fields: [{ label: t('mon.targetLangLabel'), required: true }, { label: t('dash.clonePromptSuffix'), required: true }],
+        });
+        if (!answer) return;
+        const [language, suffix] = answer;
         try {
             const r = await api(`/api/projects/${encodeURIComponent(prefix)}/clone`, {
                 method: 'POST', body: { language: language.trim(), suffix: suffix.trim() }
@@ -115,7 +117,7 @@ export async function renderDashboard() {
 
     app.querySelectorAll('[data-delete]').forEach(btn => btn.addEventListener('click', async () => {
         const prefix = btn.dataset.delete;
-        if (!confirm(t('dash.deleteConfirm', { prefix }))) return;
+        if (!await ask({ text: t('dash.deleteConfirm', { prefix }), confirm: t('dlg.delete'), danger: true })) return;
         try {
             await api(`/api/projects/${encodeURIComponent(prefix)}/delete`, { method: 'POST' });
             toast(t('dash.deleteDone', { prefix }), 'ok');

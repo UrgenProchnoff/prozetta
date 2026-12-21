@@ -74,8 +74,39 @@ header {
 #breadcrumbs { color: var(--muted); }
 #breadcrumbs a { color: var(--accent); text-decoration: none; }
 
+header .spacer { flex: 1; }
+
+/* A book's screens, as tabs beside the trail: the same five on each of them. */
+.book-tabs { display: flex; gap: 2px; }
+.book-tabs:empty { display: none; }
+.book-tabs a {
+    padding: 5px 12px;
+    border-radius: var(--radius);
+    color: var(--muted);
+    text-decoration: none;
+    font-size: var(--fs-md);
+}
+.book-tabs a:hover { color: var(--text); background: var(--panel2); }
+.book-tabs a[aria-current="page"] { color: var(--text); background: var(--panel2); box-shadow: inset 0 -2px 0 var(--accent); }
+
+/* The help for the screen on view, in the same place on every screen. */
+.help-link {
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    color: var(--muted);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: var(--fs-md);
+}
+.help-link:hover { color: var(--accent); border-color: var(--accent); }
+.help-link[hidden] { display: none; }
+
 .settings-link {
-    margin-left: auto;
     text-decoration: none;
     font-size: var(--fs-xl);
     line-height: 1;
@@ -1324,10 +1355,10 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 /* A finding already queued for fixing. It stays in the list until the fix is
    made and its quote is gone, so it has to be legible as decided-and-waiting
    rather than still-to-decide. */
-/* A refusal from the paste box. Stays until it is closed or the next attempt,
-   because what it says — a line number, the line itself — is meant to be read
-   with a text editor open, and copied into it. */
-.bc-error {
+/* An error in the card where the action was (ui/notice.js). Stays until it is
+   closed or the next attempt, because what it says — a line number, the line
+   itself — is meant to be read with a text editor open, and copied into it. */
+.error-box {
     position: relative;
     margin-top: 10px;
     padding: 10px 34px 10px 12px;
@@ -1336,8 +1367,8 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
     background: color-mix(in srgb, var(--red) 7%, transparent);
     font-size: var(--fs-md);
 }
-.bc-error-head { font-weight: 600; margin-bottom: 4px; }
-.bc-error-line {
+.error-box-head { font-weight: 600; margin-bottom: 4px; }
+.error-box-pre {
     margin: 6px 0;
     padding: 6px 8px;
     background: var(--panel2);
@@ -1348,8 +1379,8 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
     font-family: ui-monospace, monospace;
     font-size: var(--fs-sm);
 }
-.bc-error-raw { margin-top: 6px; color: var(--muted); font-size: var(--fs-sm); }
-.bc-error-close {
+.error-box-raw { margin-top: 6px; color: var(--muted); font-size: var(--fs-sm); }
+.error-box-close {
     position: absolute;
     top: 6px;
     right: 6px;
@@ -1583,3 +1614,78 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 }
 .busy-line.failed { border-color: var(--yellow); background: color-mix(in srgb, var(--yellow) 10%, transparent); }
 .busy-line.failed::before { background: var(--yellow); animation: none; }
+
+/* --- The page's own dialog (ui/dialog.js), in place of confirm() and prompt() --- */
+.dlg {
+    max-width: 520px;
+    width: calc(100% - 40px);
+    padding: 18px 20px 16px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+.dlg::backdrop { background: rgba(0, 0, 0, 0.55); }
+.dlg-title { font-size: var(--fs-lg); font-weight: 600; margin-bottom: 8px; }
+.dlg-text { white-space: pre-line; line-height: 1.5; }
+.dlg-field { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; color: var(--muted); font-size: var(--fs-md); }
+.dlg-field input { width: 100%; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.dlg-actions .danger { border-color: var(--red); }
+
+/* --- The card of a phase (ui/phase-card.js) --- */
+.phase-card { margin-bottom: 14px; }
+.phase-head { display: flex; align-items: center; gap: 8px; }
+.phase-title { margin: 0; font-size: var(--fs-lg); color: var(--text); }
+.phase-next { margin: 8px 0 0; color: var(--muted); }
+.phase-body { margin-top: 12px; }
+.phase-actions, .xc-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.phase-actions .spacer, .xc-actions .spacer, .phase-head .spacer { flex: 1; }
+
+/* The ⋯ menu: what is rare or loses something, kept out of the way of the main button. */
+.menu { position: relative; }
+.menu > summary { list-style: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-btn {
+    padding: 2px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: var(--fs-xl);
+    line-height: 1;
+}
+.menu-btn:hover, .menu[open] > .menu-btn { border-color: var(--border); color: var(--text); }
+.menu-list {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 5;
+    min-width: 200px;
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.menu-list button { border: none; background: none; text-align: left; padding: 6px 10px; }
+.menu-list button:hover { background: var(--panel); }
+
+/* --- Carrying requests by hand (ui/exchange.js) --- */
+.exchange { display: flex; flex-direction: column; gap: 8px; }
+.xc-row { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.xc-head { display: flex; align-items: center; gap: 8px; }
+.xc-head .spacer { flex: 1; }
+.xc-row textarea { width: 100%; margin-top: 10px; }
+.xc-fields { margin-top: 8px; }
+
+/* --- #/ui, the samples page --- */
+.smp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0; }
+.smp-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.smp-swatch { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
+.smp-swatch span { height: 34px; border: 1px solid var(--border); border-radius: var(--radius); }
+.smp-swatch small { color: var(--muted); }
+.smp-radius { padding: 10px 16px; border: 1px solid var(--accent); }

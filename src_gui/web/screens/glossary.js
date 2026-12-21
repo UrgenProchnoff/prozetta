@@ -1,13 +1,16 @@
 /* The glossary editor. */
 
-import { app, esc, fromTranslation, api, toast, STAGE_LABEL, fmtNum, setCrumbs, crumbBook, crumbHome, helpLink } from '../ui/core.js';
+import { app, esc, fromTranslation, api, toast, STAGE_LABEL, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
 import { setCleanup, guardLeaving } from '../ui/router.js';
 import { bookCallCard, wireBookCalls } from '../ui/bookcall.js';
 import { createChatRoute } from '../ui/chat-route.js';
 import { t } from '../i18n.js';
+import { ask } from '../ui/dialog.js';
 
 export async function renderGlossary(prefix) {
-    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)} / ${esc(t('gloss.heading'))}`);
+    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
+    setBookTabs(prefix, 'glossary');
+    setHelp('glossary');
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
     let terms, counts, findings, forms, people, noteLimit, review, estimate, running, bookModel, unconfirmed;
@@ -80,7 +83,6 @@ export async function renderGlossary(prefix) {
             <span id="g-count" class="badge"></span>
             <span class="badge" title="${esc(t('gloss.junkHintTitle'))}">${esc(t('gloss.junkHint'))}</span>
             <select id="g-issues" class="issues-select" title="${esc(t('gloss.issuesTitle'))}"></select>
-            ${helpLink('glossary')}
             <select id="g-sort" class="issues-select" title="${esc(t('gloss.sortTitle'))}">
                 <option value="file">${esc(t('gloss.sortFile'))}</option>
                 <option value="original">${esc(t('gloss.sortOriginal'))}</option>
@@ -611,10 +613,10 @@ export async function renderGlossary(prefix) {
         };
     }
 
-    function acceptAll() {
+    async function acceptAll() {
         const all = acceptable();
         if (!all.count) return;
-        if (!confirm(t('gloss.rvAcceptAllConfirm', {
+        if (!await ask(t('gloss.rvAcceptAllConfirm', {
             edit: all.edits.length, link: all.links.length, remove: all.removes.length, add: all.adds.length, manual: all.manual,
         }))) return;
         for (const [idx, m] of all.edits) {
@@ -792,7 +794,7 @@ export async function renderGlossary(prefix) {
         renderFilter();
     });
 
-    tbody.addEventListener('click', (e) => {
+    tbody.addEventListener('click', async (e) => {
         const { del, apply, dismiss, find, pjoin, pllm, papply, punlink, rvlink, rvcard } = e.target.dataset;
 
         if (rvlink !== undefined) {
@@ -807,7 +809,7 @@ export async function renderGlossary(prefix) {
             // Where both have a note, the clone's is shown before it goes: it
             // stops reaching the translator.
             if (head && note && !trimmed(head.notes)) head.notes = note;
-            else if (note && !confirm(t('gloss.rvLinkConfirm', { note, prime: m.linkTo }))) return;
+            else if (note && !await ask(t('gloss.rvLinkConfirm', { note, prime: m.linkTo }))) return;
             if (head && !head.gender && term.gender) head.gender = term.gender;
             term.notes = `= ${trimmed(m.linkTo)}`;
             term.checked = true;
@@ -936,7 +938,7 @@ export async function renderGlossary(prefix) {
     document.getElementById('g-ask')?.addEventListener('click', async () => {
         if (!askState().ok) return;
         const total = (estimate.bookTokens || 0) + (estimate.glossaryTokens || 0);
-        if (!confirm(t('gloss.askConfirm', { n: fmtNum(total) }))) return;
+        if (!await ask(t('gloss.askConfirm', { n: fmtNum(total) }))) return;
 
         asking = true;
         updateAsk();

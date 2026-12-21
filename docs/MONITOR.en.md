@@ -20,7 +20,7 @@ and the monitor's steps are different: preparation, batch translation, fixes.
 The translation comes out noticeably more consistent, but it needs a strong
 model: through the agy agent, by API, or in a web console such as Google AI
 Studio. It has [an article of its own](CHAT.en.md);
-in that mode the "Help" button opens it.
+in that mode the "?" in the header opens it.
 
 A new book opens in a chat. The mode can be switched at any time: both write
 into the same chunks, glossary and passport.
@@ -36,8 +36,8 @@ terms — everything that has to read the same way from beginning to end. The li
 under it counts chunks: `129/129`.
 
 **Glossary** is what was extracted, gathered into one list: `513 terms`. Not a
-finished answer but a draft worth reading through. The Glossary link at the top
-right opens it.
+finished answer but a draft worth reading through. The Glossary tab in the header
+opens it.
 
 **Glossary review** is one call for the whole book: the model reads the entire
 text and the entire list, says what is wrong with it, and grades the glossary as
@@ -266,14 +266,21 @@ last one ended and this one began. The history survives restarting the program.
 Each line starts with the local time it appeared: you can see how long a chunk
 took and how long the model spent on a single answer.
 
-## The links at the top right
+## The book's tabs
 
+In the header, beside the book's name, are its tabs, the same on every screen of
+the book:
+
+- **Monitor** — this screen.
 - **Glossary** — the editable term list, and the glossary review with it.
 - **Passport** — the whole-book decisions, editable by hand.
+- **Book** — assemble a book with a cover and a table of contents, as FB2 or text.
 - **History** — everything that changed the translation, with time, chunk and kind
   of change, showing the change itself and offering an undo.
-- **Translation** — download the finished text.
-- **Book (FB2)** — assemble a book with a cover and a table of contents.
+
+On the right of the header, the **"?"** opens the article about the screen you are
+on. The **"⬇ Translation"** button above the pipeline, on the right, downloads the
+finished text.
 
 ## What to do in the usual cases
 

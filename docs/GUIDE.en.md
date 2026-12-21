@@ -217,7 +217,7 @@ text.
 
 ## Step 10. Build the book as FB2
 
-The **"📖 Book (FB2)"** link at the top of the Monitor opens the assembly page:
+The **"Book"** tab in the header opens the assembly page:
 
 - **Title** and **Author** — what a reader app shows on its shelf. An empty title
   falls back to the project name, but a real one is better: the project name

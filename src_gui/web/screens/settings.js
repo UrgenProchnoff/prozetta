@@ -1,10 +1,12 @@
 /* Settings (config.js via config.overrides.json). */
 
-import { app, esc, api, toast, fmtDate, setCrumbs, crumbHome, helpLink } from '../ui/core.js';
+import { app, esc, api, toast, fmtDate, setCrumbs, crumbHome, setHelp } from '../ui/core.js';
 import { t } from '../i18n.js';
+import { ask, askFields } from '../ui/dialog.js';
 
 export async function renderSettings() {
     setCrumbs(`${crumbHome()} / ${esc(t('settings.title'))}`);
+    setHelp('settings');
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
     let data;
@@ -345,7 +347,6 @@ export async function renderSettings() {
             <button id="cfg-save" class="primary">${esc(t('common.save'))}</button>
             <button id="cfg-reset" class="danger">${esc(t('settings.reset'))}</button>
             <span class="spacer"></span>
-            ${helpLink('settings')}
             ${modeSwitch}
         </div>
         <div class="hint">${esc(t('settings.note'))}</div>
@@ -572,7 +573,7 @@ export async function renderSettings() {
     });
 
     document.getElementById('cfg-reset').addEventListener('click', async () => {
-        if (!confirm(t('settings.resetConfirm'))) return;
+        if (!await ask({ text: t('settings.resetConfirm'), confirm: t('dlg.reset'), danger: true })) return;
         try {
             await api('/api/config/reset', { method: 'POST' });
             toast(t('settings.resetDone'), 'ok');
@@ -613,10 +614,12 @@ export async function renderSettings() {
         });
 
         box.querySelector('[data-preset="save"]').addEventListener('click', async () => {
-            const name = (prompt(t('settings.presetNamePrompt'), pick.value || '') || '').trim();
+            const answer = await askFields({ text: t('settings.presetNamePrompt'), confirm: t('dlg.save'),
+                fields: [{ value: pick.value || '', required: true }] });
+            const name = answer?.[0];
             if (!name) return;
             const known = [...pick.options].some(o => o.value === name);
-            if (known && !confirm(t('settings.presetOverwrite', { name }))) return;
+            if (known && !await ask({ text: t('settings.presetOverwrite', { name }), confirm: t('dlg.replace'), danger: true })) return;
             try {
                 // Saved first, then remembered: a preset is a copy of what is
                 // stored, and the key is only ever stored — the field for it is
@@ -632,7 +635,7 @@ export async function renderSettings() {
 
         del.addEventListener('click', async () => {
             const name = pick.value;
-            if (!name || !confirm(t('settings.presetDeleteConfirm', { name }))) return;
+            if (!name || !await ask({ text: t('settings.presetDeleteConfirm', { name }), confirm: t('dlg.delete'), danger: true })) return;
             try {
                 const r = await api('/api/config/presets', { method: 'DELETE', body: { group: PRESET_GROUP, name } });
                 fill(r.names || []);

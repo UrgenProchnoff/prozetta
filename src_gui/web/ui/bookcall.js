@@ -2,6 +2,7 @@
 
 import { esc, api, toast, BOOK_STAGE_OF, STAGE_LABEL, fmtNum } from './core.js';
 import { t } from '../i18n.js';
+import { showError, clearError } from './notice.js';
 
 /**
  * The box that hands a prompt over and takes an answer back.
@@ -26,7 +27,7 @@ function manualCallControls(variants) {
                  is wrong with it, and the parser's own words to search for. It
                  used to be a toast — four seconds, unselectable, gone before a
                  line number could be read, let alone copied. -->
-            <div data-bc="err" class="bc-error" hidden></div>
+            <div data-bc="err" hidden></div>
         </div>`;
 }
 
@@ -149,35 +150,27 @@ export function wireBookCalls(prefix, onDone) {
          * what to do about it. The parser's own sentence stays at the bottom:
          * it is what a search engine understands.
          */
-        function showError(err) {
-            const box = q('err');
+        function showRefusal(err) {
             const d = err?.data || {};
-            const parts = [];
             if (d.code === 'bad_json') {
-                parts.push(`<div class="bc-error-head">${esc(t('rev.err.badJson'))}</div>`);
-                if (d.line) parts.push(`<div>${esc(t('rev.err.at', { line: d.line, column: d.column }))}</div>`);
-                if (d.excerpt) parts.push(`<pre class="bc-error-line">${esc(d.excerpt)}</pre>`);
-                if (d.hint === 'bare_string') parts.push(`<div>${esc(t('rev.err.hint.bareString'))}</div>`);
-                parts.push(`<div class="bc-error-raw">${esc(err.message)}</div>`);
+                showError(q('err'), {
+                    head: t('rev.err.badJson'),
+                    lines: [d.line ? t('rev.err.at', { line: d.line, column: d.column }) : '',
+                        d.hint === 'bare_string' ? t('rev.err.hint.bareString') : ''].filter(Boolean),
+                    pre: d.excerpt, raw: err.message,
+                });
             } else if (d.code === 'no_json') {
-                parts.push(`<div class="bc-error-head">${esc(t('rev.err.noJson'))}</div>`);
-                parts.push(`<div class="bc-error-raw">${esc(err.message)}</div>`);
+                showError(q('err'), { head: t('rev.err.noJson'), raw: err.message });
             } else {
-                parts.push(`<div class="bc-error-head">${esc(err.message)}</div>`);
+                showError(q('err'), err);
             }
-            box.innerHTML = `<button class="bc-error-close" data-bc="err-close" title="${esc(t('rev.err.close'))}">✕</button>${parts.join('')}`;
-            box.hidden = false;
         }
-
-        q('err').addEventListener('click', (e) => {
-            if (e.target.closest('[data-bc="err-close"]')) q('err').hidden = true;
-        });
 
         q('accept').addEventListener('click', async (e) => {
             const text = q('text').value;
             if (!text.trim()) return;
             e.target.disabled = true;
-            q('err').hidden = true;
+            clearError(q('err'));
             try {
                 const res = await api(`/api/projects/${encodeURIComponent(prefix)}/book-call/${kind}/answer`, {
                     method: 'POST',
@@ -194,7 +187,7 @@ export function wireBookCalls(prefix, onDone) {
                 q('text').value = '';
                 if (onDone) onDone();
             } catch (err) {
-                showError(err);
+                showRefusal(err);
             }
             e.target.disabled = false;
         });

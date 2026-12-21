@@ -24,6 +24,18 @@
             'common.error': 'Ошибка: {msg}',
             'common.save': '💾 Сохранить',
             'common.close': 'Закрыть',
+            'dlg.ok': 'Продолжить',
+            'dlg.cancel': 'Отмена',
+            'dlg.leave': 'Уйти без сохранения',
+            'dlg.delete': 'Удалить',
+            'dlg.reset': 'Сбросить',
+            'dlg.stop': 'Остановить',
+            'dlg.replace': 'Заменить',
+            'dlg.create': 'Создать',
+            'dlg.save': 'Сохранить',
+            'phase.next': 'Дальше: {text}',
+            'phase.more': 'Ещё',
+            'phase.stop': 'Стоп',
 
             'header.lang': 'Язык / Language',
 
@@ -386,7 +398,6 @@
             'mon.targetLangPlaceholder': 'напр. русский',
             'mon.suffixLabel': 'Суффикс',
             'mon.langHint': 'задаётся при Извлечении',
-            'mon.book': '📖 Книга (FB2)',
 
             'book.crumb': 'Книга',
             'book.heading': 'Книга',
@@ -452,7 +463,7 @@
             'book.chaptersHint': 'Главы в FB2 берутся из разметки структуры ниже, а без неё угадываются по заголовкам в тексте («Глава 7», «Пролог», КОРОТКИЕ СТРОКИ КАПСОМ, отдельно стоящие номера). Разделители «* * *» становятся сценическими паузами.',
 
             'hist.link': 'История',
-            'help.link': '? Справка',
+            'help.link': 'Справка',
             'help.crumb': 'Справка',
             'help.screenTitle': 'Что на этом экране есть, зачем это надо и как этим пользоваться',
             'help.indexHeading': 'Справка по экранам',
@@ -1012,6 +1023,18 @@
             'common.error': 'Error: {msg}',
             'common.save': '💾 Save',
             'common.close': 'Close',
+            'dlg.ok': 'Continue',
+            'dlg.cancel': 'Cancel',
+            'dlg.leave': 'Leave without saving',
+            'dlg.delete': 'Delete',
+            'dlg.reset': 'Reset',
+            'dlg.stop': 'Stop',
+            'dlg.replace': 'Replace',
+            'dlg.create': 'Create',
+            'dlg.save': 'Save',
+            'phase.next': 'Next: {text}',
+            'phase.more': 'More',
+            'phase.stop': 'Stop',
 
             'header.lang': 'Язык / Language',
 
@@ -1374,7 +1397,6 @@
             'mon.targetLangPlaceholder': 'e.g. English',
             'mon.suffixLabel': 'Suffix',
             'mon.langHint': 'set at extraction',
-            'mon.book': '📖 Book (FB2)',
 
             'book.crumb': 'Book',
             'book.heading': 'Book',
@@ -1440,7 +1462,7 @@
             'book.chaptersHint': 'FB2 chapters come from the structure marks below, and without them are guessed from headings in the text ("Chapter 7", "Prologue", SHORT ALL-CAPS LINES, standalone numbers). "* * *" separators become scene breaks.',
 
             'hist.link': 'History',
-            'help.link': '? Help',
+            'help.link': 'Help',
             'help.crumb': 'Help',
             'help.screenTitle': 'What is on this screen, what it is for and how to use it',
             'help.indexHeading': 'Help, screen by screen',

@@ -1,7 +1,8 @@
 /* The book's history of changes. */
 
-import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, crumbBook, crumbHome, helpLink } from '../ui/core.js';
+import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
 import { t } from '../i18n.js';
+import { ask } from '../ui/dialog.js';
 
 /**
  * Everything that has changed the book, newest first.
@@ -16,7 +17,9 @@ import { t } from '../i18n.js';
  * would be the minority of their own list.
  */
 export async function renderHistory(prefix, params = new URLSearchParams()) {
-    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)} / ${esc(t('hist.heading'))}`);
+    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
+    setBookTabs(prefix, 'history');
+    setHelp('history');
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
     let shown = [];
@@ -61,8 +64,6 @@ export async function renderHistory(prefix, params = new URLSearchParams()) {
                 <span class="badge">${esc(picked.size
                     ? t('hist.totalFiltered', { n: fmtNum(total), all: fmtNum(all) })
                     : t('hist.total', { n: fmtNum(total) }))}</span>
-                <span class="spacer"></span>
-                ${helpLink('history')}
             </div>
             <div class="cfg-hint">${esc(t('hist.explain'))}</div>
             <div class="hist-kinds">
@@ -148,7 +149,7 @@ export async function renderHistory(prefix, params = new URLSearchParams()) {
         // A replace is one action however many chunks it reached, and taking it
         // back one chunk at a time would be four confirmations for one mistake.
         const many = row.querySelector('.hist-where').textContent;
-        if (!confirm(t('hist.revertConfirm', { what: many }))) return;
+        if (!await ask({ text: t('hist.revertConfirm', { what: many }), confirm: t('hist.revert') })) return;
         btn.disabled = true;
         try {
             await api(`/api/projects/${encodeURIComponent(prefix)}/history/revert`, {

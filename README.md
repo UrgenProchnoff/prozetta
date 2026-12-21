@@ -130,7 +130,7 @@ only.
 For newcomers there is a [step-by-step guide](docs/GUIDE.en.md), from
 installation and a free Google key to a finished FB2 book, translated chunk by
 chunk. The same guide opens
-in the program under Help.
+in the program under the "?" in the header.
 
 ## Models
 
@@ -253,7 +253,7 @@ history, and any change can be undone.
 
 ## The interface
 
-Each screen has a Help button that opens an article about it. The same articles
+Each screen has an article about it, opened by the "?" in the header. The same articles
 are in `docs/`.
 
 - [Projects](docs/PROJECTS.en.md): the loaded books. The encoding of a `.txt`

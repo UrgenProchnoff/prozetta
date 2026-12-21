@@ -213,24 +213,47 @@ export function usagePanelHtml(usage) {
 }
 
 
+// --- The header: the trail, a book's tabs, the help ---
+
+const bookTabsEl = document.getElementById('book-tabs');
+const helpEl = document.getElementById('help-link');
+
 export function setCrumbs(html) { breadcrumbs.innerHTML = html; }
 
 /**
- * The book's name in a trail, as a way back to its monitor.
- *
- * Written out on four pages and forgotten on the fifth: the glossary had the
- * name as plain text, so the way back from it was the browser's own button. A
- * helper because five copies of a link is five chances to leave one flat.
- *
- * The monitor keeps its name unlinked on purpose — it is the page being pointed
- * at, and a trail that leads to where you already are is furniture.
+ * The book's name in a trail. Plain text: the way back to the monitor, and to
+ * every other screen of the book, is its tabs beside the trail.
  */
 export function crumbBook(prefix) {
-    return `<a href="#/monitor/${encodeURIComponent(prefix)}">${esc(prefix)}</a>`;
+    return esc(prefix);
 }
 export function crumbHome() { return `<a href="#/">${esc(t('nav.projects'))}</a>`; }
 
-/** The help button a screen carries, pointing at its own article. */
-export function helpLink(topic) {
-    return `<a class="btn" href="#/help/${topic}" title="${esc(t('help.screenTitle'))}">${esc(t('help.link'))}</a>`;
+/** A book's screens, in the order its tabs show them: the route and the label. */
+const BOOK_TABS = [['monitor', 'mon.heading'], ['glossary', 'dash.glossary'], ['passport', 'dash.passport'],
+    ['book', 'book.crumb'], ['history', 'hist.link']];
+
+/**
+ * Show a book's tabs in the header. The same five on every screen of the book,
+ * so the way to any of them is in one place; `active` is the one on screen, or
+ * none (a chunk is reached from the monitor, but is not it).
+ */
+export function setBookTabs(prefix, active = null) {
+    const P = encodeURIComponent(prefix);
+    bookTabsEl.innerHTML = BOOK_TABS.map(([route, label]) =>
+        `<a href="#/${route}/${P}" ${route === active ? 'aria-current="page"' : ''}>${esc(t(label))}</a>`).join('');
+}
+
+/** Point the header's "?" at the article about the screen on it. */
+export function setHelp(topic) {
+    helpEl.hidden = !topic;
+    if (topic) helpEl.href = `#/help/${topic}`;
+}
+
+/** What one screen set in the header, cleared before the next is drawn. */
+export function resetHeader() {
+    bookTabsEl.innerHTML = '';
+    setHelp(null);
+    helpEl.title = t('help.screenTitle');
+    helpEl.setAttribute('aria-label', t('help.link'));
 }

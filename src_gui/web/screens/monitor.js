@@ -1,13 +1,16 @@
 /* The monitor: a book's pipeline, chunk map, findings and log. */
 
-import { app, esc, roundPrefix, findingQuote, glossaryEditText, api, toast, statusLabel, STAGE_BOOK_CALL, stageLabel, fmtNum, usagePanelHtml, setCrumbs, crumbHome, helpLink } from '../ui/core.js';
+import { app, esc, roundPrefix, findingQuote, glossaryEditText, api, toast, statusLabel, STAGE_BOOK_CALL, stageLabel, fmtNum, usagePanelHtml, setCrumbs, crumbHome, setBookTabs, setHelp, crumbBook } from '../ui/core.js';
 import { setCleanup } from '../ui/router.js';
 import { manualCallBox, wireBookCalls } from '../ui/bookcall.js';
 import { CHAT_STAGES, chatJobStep, undecidedFindings, createChatRoute } from '../ui/chat-route.js';
 import { t } from '../i18n.js';
+import { ask } from '../ui/dialog.js';
 
 export async function renderMonitor(prefix) {
-    setCrumbs(`${crumbHome()} / ${esc(prefix)} / ${esc(t('mon.heading'))}`);
+    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
+    setBookTabs(prefix, 'monitor');
+    setHelp('monitor');
 
     // The active model is chosen in Settings; the monitor only displays it.
     let activeProvider = 'local';
@@ -27,12 +30,7 @@ export async function renderMonitor(prefix) {
                 <button data-mode="chunks">${esc(t('chat.modeChunks'))}</button>
             </span>
             <span class="spacer"></span>
-            <a class="btn" href="#/glossary/${encodeURIComponent(prefix)}">${esc(t('dash.glossary'))}</a>
-            <a class="btn" href="#/passport/${encodeURIComponent(prefix)}">${esc(t('dash.passport'))}</a>
-            <a class="btn" href="#/history/${encodeURIComponent(prefix)}">${esc(t('hist.link'))}</a>
-            <span id="m-help">${helpLink('monitor')}</span>
             <a id="m-download" class="btn" href="/api/projects/${encodeURIComponent(prefix)}/output">${esc(t('dash.download'))}</a>
-            <a class="btn" href="#/book/${encodeURIComponent(prefix)}">${esc(t('mon.book'))}</a>
         </div>
         <div class="card pipe-card">
             <div class="pipe-top">
@@ -383,7 +381,7 @@ export async function renderMonitor(prefix) {
         document.getElementById('m-lang-wrap').title = hint;
         // The chat route has its own article: the monitor's describes the
         // chunk-by-chunk steps this mode does not show.
-        document.getElementById('m-help').innerHTML = helpLink(m === 'chat' ? 'chat' : 'monitor');
+        setHelp(m === 'chat' ? 'chat' : 'monitor');
     }
 
     modeEl.addEventListener('click', async (e) => {
@@ -979,7 +977,7 @@ export async function renderMonitor(prefix) {
         if (isChat() && CHAT_STAGES.has(stage)) { await chatRoute.start(stage); return; }
 
         const warning = preflight(stage, summary);
-        if (warning && !confirm(warning)) return;
+        if (warning && !await ask(warning)) return;
 
         // Language is only sent when the project is first created (extraction or a
         // direct translation run both bootstrap a fresh project).
@@ -1034,14 +1032,14 @@ export async function renderMonitor(prefix) {
     });
 
     stopBtn.addEventListener('click', async () => {
-        if (!confirm(t('mon.stopConfirm'))) return;
+        if (!await ask({ text: t('mon.stopConfirm'), confirm: t('dlg.stop') })) return;
         try { await api(`/api/projects/${encodeURIComponent(prefix)}/stop`, { method: 'POST' }); }
         catch (e) { toast(e.message, 'error'); }
     });
 
     document.getElementById('m-reset').addEventListener('click', async () => {
         if (running) { toast(t('mon.resetWhileRunning'), 'error'); return; }
-        if (!confirm(t('mon.resetConfirm'))) return;
+        if (!await ask({ text: t('mon.resetConfirm'), confirm: t('dlg.reset'), danger: true })) return;
         try {
             const r = await api(`/api/projects/${encodeURIComponent(prefix)}/reset-stage1`, { method: 'POST' });
             toast(t('mon.resetDone', { modified: r.modified, total: r.total }), 'ok');

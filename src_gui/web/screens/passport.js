@@ -1,6 +1,6 @@
 /* The passport view. */
 
-import { app, esc, api, toast, fmtDate, setCrumbs, crumbBook, crumbHome, helpLink } from '../ui/core.js';
+import { app, esc, api, toast, fmtDate, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
 import { setCleanup, guardLeaving } from '../ui/router.js';
 import { bookCallCard, wireBookCalls } from '../ui/bookcall.js';
 import { t } from '../i18n.js';
@@ -37,7 +37,9 @@ function speechNote(speech) {
 }
 
 export async function renderPassport(prefix) {
-    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)} / ${esc(t('pass.heading'))}`);
+    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
+    setBookTabs(prefix, 'passport');
+    setHelp('passport');
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
     let data;
@@ -83,7 +85,6 @@ export async function renderPassport(prefix) {
         <div class="toolbar">
             <h2 style="margin:0">${esc(t('pass.heading'))}: ${esc(prefix)}</h2>
             <span class="spacer"></span>
-            ${helpLink('passport')}
             <span id="p-dirty" class="dirty" hidden>${esc(t('gloss.unsaved'))}</span>
             <button id="p-save" class="primary">${esc(t('common.save'))}</button>
         </div>

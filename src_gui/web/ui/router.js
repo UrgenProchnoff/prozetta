@@ -1,13 +1,18 @@
 /* Which screen the address opens, and leaving a screen: its teardown and its unsaved edits. */
 
+import { resetHeader } from './core.js';
+import { ask } from './dialog.js';
+import { t } from '../i18n.js';
+
 // --- Router ---
 
 let cleanup = null; // page teardown (close SSE etc.)
-// Asked before leaving a page with unsaved edits; false keeps the person there.
+// Asked before leaving a page with unsaved edits: { dirty(), message }.
 // It has to run here, before the page is torn down: the glossary used to ask
 // from its teardown, when the address had already changed, so "Cancel" left
 // just the same as "OK" and the edits went with it.
 let leaveGuard = null;
+let asking = false; // the question about leaving is on screen
 let currentUrl = location.href;
 
 /** The screens route() opens, filled in by main.js, so that the router imports none of them. */
@@ -17,9 +22,25 @@ export const screens = {};
 export function setCleanup(fn) { cleanup = fn; }
 
 export function route() {
-    if (leaveGuard && !leaveGuard()) {
-        // Put the address back without a second hashchange; the page is untouched.
+    if (leaveGuard?.dirty()) {
+        // Put the address back without a second hashchange, the page untouched,
+        // and go where the person was going only if they say so. The question
+        // is the page's own dialog, which does not stop the script as confirm()
+        // did: the answer comes later, and the address is set again then.
+        const target = location.href;
+        const guard = leaveGuard;
         history.replaceState(null, '', currentUrl);
+        // The browser's back button still works under an open dialog: one question at a time.
+        if (asking) return;
+        asking = true;
+        ask({ text: guard.message, confirm: t('dlg.leave'), danger: true }).then(ok => {
+            asking = false;
+            if (!ok || leaveGuard !== guard) return;
+            leaveGuard = null;
+            // The same address (a redraw, say in another language) changes no
+            // hash and has to be drawn by hand.
+            if (target === location.href) route(); else location.href = target;
+        });
         return;
     }
     leaveGuard = null;
@@ -33,10 +54,12 @@ export function route() {
     const [hash, query = ''] = raw.split('?');
     const params = new URLSearchParams(query);
     const parts = hash.split('/').filter(Boolean);
+    resetHeader();
 
     if (parts.length === 0) return screens.renderDashboard();
     if (parts[0] === 'settings') return screens.renderSettings();
     if (parts[0] === 'changelog') return screens.renderChangelog();
+    if (parts[0] === 'ui') return screens.renderSamples();
     if (parts[0] === 'help') return screens.renderHelp(parts[1] || '');
     if (parts[0] === 'glossary' && parts[1]) return screens.renderGlossary(decodeURIComponent(parts[1]));
     if (parts[0] === 'passport' && parts[1]) return screens.renderPassport(decodeURIComponent(parts[1]));
@@ -51,10 +74,10 @@ export function route() {
 window.addEventListener('hashchange', route);
 // Closing the tab or reloading is leaving too; the browser asks in its own words.
 window.addEventListener('beforeunload', (e) => {
-    if (leaveGuard && !leaveGuard.quiet()) { e.preventDefault(); e.returnValue = ''; }
+    if (leaveGuard?.dirty()) { e.preventDefault(); e.returnValue = ''; }
 });
 
 /** Guard the page against leaving with unsaved edits; `isDirty` says whether there are any. */
 export function guardLeaving(isDirty, message) {
-    leaveGuard = Object.assign(() => !isDirty() || confirm(message), { quiet: () => !isDirty() });
+    leaveGuard = { dirty: isDirty, message };
 }

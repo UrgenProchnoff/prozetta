@@ -1,12 +1,15 @@
 /* Book: export metadata and the FB2 download. */
 
-import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, crumbBook, crumbHome, helpLink } from '../ui/core.js';
+import { app, esc, api, toast, fmtDate, fmtNum, setCrumbs, crumbBook, crumbHome, setBookTabs, setHelp } from '../ui/core.js';
 import { setCleanup, guardLeaving } from '../ui/router.js';
 import { manualCallBox, wireBookCalls } from '../ui/bookcall.js';
 import { t } from '../i18n.js';
+import { ask } from '../ui/dialog.js';
 
 export async function renderBook(prefix) {
-    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)} / ${esc(t('book.crumb'))}`);
+    setCrumbs(`${crumbHome()} / ${crumbBook(prefix)}`);
+    setBookTabs(prefix, 'book');
+    setHelp('book');
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
     let meta, summary = null;
@@ -18,8 +21,7 @@ export async function renderBook(prefix) {
     const coverUrl = () => `/api/projects/${encodeURIComponent(prefix)}/cover?ts=${Date.now()}`;
 
     app.innerHTML = `
-        <div class="toolbar"><h2 style="margin:0">📖 ${esc(t('book.heading'))}: ${esc(prefix)}</h2>
-            <span class="spacer"></span>${helpLink('book')}</div>
+        <div class="toolbar"><h2 style="margin:0">${esc(t('book.heading'))}: ${esc(prefix)}</h2></div>
         <div class="card book-card">
             <div class="book-layout">
                 <div class="book-cover">
@@ -295,8 +297,8 @@ export async function renderBook(prefix) {
             });
             document.getElementById('st-find').addEventListener('click', find);
             document.getElementById('st-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') find(); });
-            document.getElementById('st-cancel').addEventListener('click', () => {
-                if (editing.dirty && !confirm(t('book.structureLeave'))) return;
+            document.getElementById('st-cancel').addEventListener('click', async () => {
+                if (editing.dirty && !await ask({ text: t('book.structureLeave'), confirm: t('dlg.leave'), danger: true })) return;
                 drawStructure(rep);
             });
             document.getElementById('st-save').addEventListener('click', async (e) => {

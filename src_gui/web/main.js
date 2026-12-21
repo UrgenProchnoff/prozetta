@@ -11,6 +11,7 @@ import { renderPassport } from './screens/passport.js';
 import { renderHistory } from './screens/history.js';
 import { renderChunk } from './screens/chunk.js';
 import { renderSettings } from './screens/settings.js';
+import { renderSamples } from './screens/samples.js';
 import { t, i18n } from './i18n.js';
 
 // ============================================================
@@ -37,7 +38,7 @@ function initLangSwitcher() {
 }
 
 // --- Go ---
-Object.assign(screens, { renderDashboard, renderSettings, renderChangelog, renderHelp, renderGlossary, renderPassport, renderHistory, renderMonitor, renderBook, renderChunk });
+Object.assign(screens, { renderDashboard, renderSettings, renderChangelog, renderHelp, renderGlossary, renderPassport, renderHistory, renderMonitor, renderBook, renderChunk, renderSamples });
 initLangSwitcher();
 renderVersion();
 route();

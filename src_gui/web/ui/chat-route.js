@@ -3,6 +3,7 @@
 import { esc, api, toast, fmtDate, STAGE_LABEL, fmtNum } from './core.js';
 import { createDelivery } from './delivery.js';
 import { t } from '../i18n.js';
+import { ask } from './dialog.js';
 
 /**
  * The monitor's steps for a book translated in one chat. Assessment and export
@@ -268,7 +269,7 @@ export function createChatRoute(prefix, ctx) {
         if (!cmd) return;
         if (cmd.error) { toast(cmd.error, 'error'); return; }
         if (cmd.manual) { openManual(); toast(t(cmd.waiting ? 'chat.waitingAnswer' : 'chat.builtManual'), 'ok'); return; }
-        if (cmd.confirm && !confirm(cmd.confirm)) { if (cmd.cancelToManual) openManual(); return; }
+        if (cmd.confirm && !await ask(cmd.confirm)) { if (cmd.cancelToManual) openManual(); return; }
         chain = { stage, last: cmd.command };
         await runCommand(cmd);
     }
@@ -649,7 +650,7 @@ export function createChatRoute(prefix, ctx) {
         let cmd = null;
         if (action === 'build') {
             const x = chat?.[CHAT_TOOL[stage]];
-            if (x?.prompts?.some(p => p.answered) && !confirm(t('chat.rebuildConfirm'))) return;
+            if (x?.prompts?.some(p => p.answered) && !await ask({ text: t('chat.rebuildConfirm'), confirm: t('chat.rebuild') })) return;
             cmd = buildCommand(stage, v);
         }
         if (action === 'run') cmd = (stage === 'c.batch' || stage === 'c.fix') ? nextCommand(stage) : sendCommand(stage);
@@ -670,7 +671,7 @@ export function createChatRoute(prefix, ctx) {
         if (!cmd) return;
         if (cmd.error) { toast(cmd.error, 'error'); return; }
         if (cmd.manual) { openManual(); return; }
-        if (cmd.confirm && !confirm(cmd.confirm)) { if (cmd.cancelToManual) openManual(); return; }
+        if (cmd.confirm && !await ask(cmd.confirm)) { if (cmd.cancelToManual) openManual(); return; }
         // Sending carries on into the import and the next turns by
         // itself; the other buttons do the one thing they say.
         chain = action === 'run' ? { stage, last: cmd.command } : null;
