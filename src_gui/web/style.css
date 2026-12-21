@@ -1392,7 +1392,6 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .bookcall-card { margin: 16px 0; display: flex; flex-direction: column; gap: 8px; }
 .bookcall-card .title { margin-bottom: 0; }
 .bookcall { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
-.ph-delivery { margin-bottom: 8px; }
 
 /* What the whole-book review said about this chunk, above the text it is about.
    Quiet by default: on most chunks there is nothing here, and on the rest it is
@@ -1678,9 +1677,6 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .ph-row:last-child { border-bottom: none; }
 .ph-row-name { font-weight: 600; }
 .ph-row-state { color: var(--muted); font-size: var(--fs-md); }
-.ph-sub { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
-.ph-section { margin-bottom: 12px; }
-.ph-section-head { font-weight: 600; margin-bottom: 4px; }
 
 /* Picking the mode of a book not created yet. */
 .ph-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
@@ -1692,3 +1688,33 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .log-head { display: flex; justify-content: flex-end; margin-bottom: 6px; }
 .monitor-grid.log-closed { grid-template-columns: 1fr auto; }
 .monitor-grid.log-closed .log-pane { display: none; }
+
+/* --- Parts of a phase card (phaseSection, factsHtml): named, spaced apart --- */
+.ph-lead { margin: 0 0 4px; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; max-width: 90ch; }
+.ph-sec { margin-top: 20px; }
+.phase-body > .ph-sec:first-child { margin-top: 4px; }
+.ph-sec-title {
+    margin: 0 0 10px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+/* The tabs of how requests are sent: set off on a ground of their own. */
+.ph-sec-panel {
+    padding: 12px 16px 14px;
+    background: var(--well);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+}
+.ph-sec-panel .dv { border-bottom: none; padding-bottom: 0; }
+.ph-sec-panel .dv-body { padding-top: 4px; }
+.ph-sec .chat-row { row-gap: 10px; }
+/* Facts about the phase, one to a line, on a quiet rule. */
+.ph-facts { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; border-left: 2px solid var(--border); font-size: var(--fs-md); line-height: 1.45; }
+.ph-facts + .cfg-hint, .ph-facts + .chat-report, .ph-facts + #ch-manual { margin-top: 12px; }
+#ch-manual > .cfg-hint { margin-bottom: 8px; }
+.ph-gap { margin-top: 12px; }
+.ph-advice { margin-top: 16px; }
+.ph-advice > summary { font-size: var(--fs-md); }

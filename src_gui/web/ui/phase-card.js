@@ -67,3 +67,25 @@ export function wirePhaseCard(el, on) {
         run(on.menu, b.dataset.phaseMenu);
     }));
 }
+
+/**
+ * A part of a phase card under its own small heading: how requests are sent,
+ * the chat, the options, the requests themselves. Parts are spaced apart and
+ * named, so a card that carries a lot still reads top to bottom. `panel`
+ * sets one off on a ground of its own (the tabs of how requests are sent).
+ * Nothing to show, no part.
+ */
+export function phaseSection(title, html, { panel = false } = {}) {
+    if (!html || !String(html).trim()) return '';
+    return `<section class="ph-sec${panel ? ' ph-sec-panel' : ''}">
+        ${title ? `<h4 class="ph-sec-title">${esc(title)}</h4>` : ''}
+        ${html}
+    </section>`;
+}
+
+/** Facts about the state of a phase, one to a line: the chat, the last turn, what goes again. */
+export function factsHtml(lines, { warn = [] } = {}) {
+    const shown = lines.filter(Boolean);
+    if (!shown.length) return '';
+    return `<div class="ph-facts">${shown.map(l => `<div class="${warn.includes(l) ? 'chat-low' : ''}">${esc(l)}</div>`).join('')}</div>`;
+}

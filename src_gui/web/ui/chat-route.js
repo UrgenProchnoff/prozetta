@@ -5,6 +5,7 @@ import { createDelivery } from './delivery.js';
 import { t } from '../i18n.js';
 import { ask } from './dialog.js';
 import { exchangeHtml as carryHtml, wireExchange } from './exchange.js';
+import { phaseSection, factsHtml } from './phase-card.js';
 
 /**
  * The monitor's steps for a book translated in one chat. Assessment and export
@@ -361,22 +362,29 @@ export function createChatRoute(prefix, ctx) {
             },
         }) : '';
         const hint = tool === 'reference' && x?.build?.separate ? t('chat.manualHint.separate') : t('chat.manualHint.' + tool);
-        return `<div class="cfg-hint">${esc(t('chat.purpose.' + tool))}</div>
-            <div class="chat-row">${opts}</div>
-            <div class="chat-row">
-                <span class="cfg-hint">${esc(built)}</span>
-                ${x?.prompts?.length ? `<span class="cfg-hint">· ${esc(t('chat.answers', { n: answered(x), total: x.prompts.length }))}</span>` : ''}
-                ${x?.sent ? `<span class="cfg-hint">· ${esc(t('chat.sentUsed', { via: t('chat.held.' + x.sent.via), model: x.sent.model || '?', turns: x.sent.turns, context: fmtNum(x.sent.context || 0) }))}</span>` : ''}
-                <span class="spacer"></span>
-                ${ctx.drawCard ? '' : `<button data-ch="build">${esc(t(x?.build ? 'chat.rebuild' : 'chat.build'))}</button>
+        const facts = factsHtml([
+            built,
+            x?.prompts?.length ? t('chat.answers', { n: answered(x), total: x.prompts.length }) : '',
+            x?.sent ? t('chat.sentUsed', { via: t('chat.held.' + x.sent.via), model: x.sent.model || '?', turns: x.sent.turns, context: fmtNum(x.sent.context || 0) }) : '',
+        ]);
+        // The glossary draws this card itself and keeps its own buttons; on
+        // the monitor the phase card's main button and ⋯ menu stand for them.
+        const buttons = ctx.drawCard ? '' : `<div class="chat-row"><span class="spacer"></span>
+                <button data-ch="build">${esc(t(x?.build ? 'chat.rebuild' : 'chat.build'))}</button>
                 ${!delivery.manual() && x?.prompts?.length && !allAnswered(x) ? `<button data-ch="run" ${delivery.problem() ? 'disabled' : ''}>${esc(t('chat.send.' + delivery.via()))}</button>` : ''}
-                ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}`}
-            </div>
-            ${stage === 'c.prep' && x?.report ? reportHtml(x.report) : ''}
-            ${rows ? `<div id="ch-manual"><div class="cfg-hint">${esc(hint)}</div>${rows}</div>` : ''}`;
+                ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}
+            </div>`;
+        return `<p class="ph-lead">${esc(t('chat.purpose.' + tool))}</p>
+            ${deliverySection()}
+            ${phaseSection(t('ph.secOptions'), `<div class="chat-row">${opts}</div>`)}
+            ${phaseSection(t('ph.secRequests'), facts
+                + (stage === 'c.prep' && x?.report ? reportHtml(x.report) : '')
+                + (rows ? `<div id="ch-manual"><div class="cfg-hint">${esc(hint)}</div>${rows}</div>` : '')
+                + buttons)}`;
     }
 
-    function batchHtml(kind) {
+    /** `afterLead`: what the page puts right under the step's explanation (the fixes' queue). */
+    function batchHtml(kind, afterLead = '') {
         const b = chat.batch;
         const s = ctx.summary();
         const turns = b?.turns || [];
@@ -411,9 +419,9 @@ export function createChatRoute(prefix, ctx) {
             ${byHand ? '' : `<label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`}`;
 
         const refused = lastDone?.refused?.length ? ': ' + lastDone.refused.map(r => `${r.id} (${r.code})`).join(', ') : '';
-        const lastHtml = lastDone ? `<div class="cfg-hint">${esc(t(kind === 'fix' ? 'chat.lastFixTurn' : 'chat.lastTurn', {
+        const lastText = lastDone ? t(kind === 'fix' ? 'chat.lastFixTurn' : 'chat.lastTurn', {
             n: lastDone.n, chunks: lastDone.chunks, accepted: lastDone.accepted ?? '—', refused: lastDone.refused.length,
-        }) + refused)}</div>` : '';
+        }) + refused : '';
 
         let manual;
         if (noConsole) {
@@ -464,20 +472,29 @@ export function createChatRoute(prefix, ctx) {
                 }) : ''}`;
         }
 
-        return `<div class="cfg-hint">${esc(t(kind === 'fix' ? 'chat.purpose.fix' : 'chat.purpose.batch'))}</div>
-            <div class="chat-line ${full ? 'chat-low' : ''}">${esc(chatLine)}${full ? ' — ' + esc(t(byHand ? 'chat.nearlyFull' : 'chat.nearlyFullAuto')) : ''}</div>
-            ${kind === 'fix' ? `<div class="cfg-hint">${esc(queued ? t('chat.fixQueued', { n: queuedChunks(s), advice: queued }) : t('chat.fixNothing'))}</div>` : ''}
-            ${lastHtml}
-            ${b?.redo && kind === 'next' ? `<div class="cfg-hint">${esc(t('chat.redo', { list: b.redo }))}</div>` : ''}
-            <div class="chat-row">${opts}
+        const fullText = full ? chatLine + ' — ' + t(byHand ? 'chat.nearlyFull' : 'chat.nearlyFullAuto') : chatLine;
+        // What the fixes will work on is said by the queue above and, when
+        // there is none, by the main button: not a third time here.
+        const facts = factsHtml([
+            fullText,
+            kind === 'fix' && queued ? t('chat.fixQueued', { n: queuedChunks(s), advice: queued }) : '',
+            lastText,
+            b?.redo && kind === 'next' ? t('chat.redo', { list: b.redo }) : '',
+        ], { warn: full ? [fullText] : [] });
+        const requests = byHand || pending?.answers.length
+            ? `<div id="ch-manual">${byHand && !noConsole ? `<div class="cfg-hint">${esc(t('chat.manualHint.batch'))}</div>` : ''}${manual}</div>`
+            : pending ? `<div class="chat-row"><span class="cfg-hint">${esc(t(pending.kind === 'fix' ? 'chat.pendingFixTurn' : 'chat.pendingTurn', { n: pending.n, chunks: pending.chunks })
+                + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</span><span class="spacer"></span><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button></div>` : '';
+        return `<p class="ph-lead">${esc(t(kind === 'fix' ? 'chat.purpose.fix' : 'chat.purpose.batch'))}</p>
+            ${afterLead}
+            ${deliverySection()}
+            ${phaseSection(t('ph.secChat'), facts)}
+            ${phaseSection(t('ph.secOptions'), `<div class="chat-row">${opts}
                 <span class="spacer"></span>
                 ${byHand || ctx.drawCard ? '' : `<button data-ch="run" class="primary" ${delivery.problem() || (kind === 'fix' && !queued) ? 'disabled' : ''}>${esc(t(kind === 'fix' ? 'chat.sendFix' : 'chat.send.' + delivery.via()))}</button>`}
             </div>
-            ${delivery.via() === 'api' ? '<div class="cfg-hint" data-dv="cost" aria-live="polite"></div>' : ''}
-            ${byHand || pending?.answers.length
-                ? `<div id="ch-manual">${byHand && !noConsole ? `<div class="cfg-hint">${esc(t('chat.manualHint.batch'))}</div>` : ''}${manual}</div>`
-                : pending ? `<div class="chat-row"><span class="cfg-hint">${esc(t(pending.kind === 'fix' ? 'chat.pendingFixTurn' : 'chat.pendingTurn', { n: pending.n, chunks: pending.chunks })
-                    + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</span><span class="spacer"></span><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button></div>` : ''}`;
+            ${delivery.via() === 'api' ? '<div class="cfg-hint" data-dv="cost" aria-live="polite"></div>' : ''}`)}
+            ${phaseSection(t('ph.secRequests'), requests)}`;
     }
 
     /** Nine tenths of the chat's limit used, for the way of sending chosen. */
@@ -488,17 +505,20 @@ export function createChatRoute(prefix, ctx) {
         return (size.estimate || 0) >= size.limit * 0.9;
     }
 
-    /** The card's body for a step: the tabs of how it is sent, then its options and requests. */
-    function body(stage) {
+    /** The tabs of how requests are sent, as a part of the card on a ground of its own. */
+    const deliverySection = () => phaseSection(t('dv.title'), delivery.html(), { panel: true });
+
+    /** The card's body for a step: what it does, how it is sent, its options and requests. */
+    function body(stage, { afterLead = '' } = {}) {
         if (!chat) return '';
         const html = {
             'c.prep': () => exchangeHtml('c.prep'),
             'c.reference': () => exchangeHtml('c.reference'),
             'c.prune': () => exchangeHtml('c.prune'),
             'c.batch': () => batchHtml('next'),
-            'c.fix': () => batchHtml('fix'),
+            'c.fix': () => batchHtml('fix', afterLead),
         }[stage];
-        return html ? delivery.html() + html() : '';
+        return html ? html() : '';
     }
 
     /**
@@ -714,6 +734,8 @@ export function createChatRoute(prefix, ctx) {
         loadDelivery: () => delivery.load(),
         /** The book's way of sending: its tabs, whether by hand, why it cannot send, the route. */
         delivery,
+        /** Those tabs as a part of a phase card. */
+        deliverySection,
         mode,
         setMode(m) { if (chat) chat.mode = m; },
     };

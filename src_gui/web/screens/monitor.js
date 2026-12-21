@@ -4,7 +4,7 @@ import { app, esc, fmtDate, roundPrefix, findingQuote, glossaryEditText, api, to
 import { setCleanup } from '../ui/router.js';
 import { createBookCall } from '../ui/bookcall.js';
 import { undecidedFindings, mapMissing, createChatRoute } from '../ui/chat-route.js';
-import { phaseCardHtml, wirePhaseCard } from '../ui/phase-card.js';
+import { phaseCardHtml, wirePhaseCard, phaseSection, factsHtml } from '../ui/phase-card.js';
 import { showError } from '../ui/notice.js';
 import { translatorGaps, PROVIDER_GROUP } from '../ui/readiness.js';
 import { t } from '../i18n.js';
@@ -424,7 +424,7 @@ export async function renderMonitor(prefix) {
     }
 
     /** The tabs of how the large model's requests go, where a card has any. */
-    const deliveryHtml = () => `<div class="ph-delivery">${chatRoute.delivery.html()}</div>`;
+    const deliveryHtml = () => chatRoute.deliverySection();
 
     /** Run a large model's step, or, by hand, open its request and build it. */
     async function runCall(stage) {
@@ -444,10 +444,9 @@ export async function renderMonitor(prefix) {
         const sub = rec.phase === 'prep' ? rec.sub : null;
         const rows = [];
         let primary = null;
+        let preparation = '';
         if (isChat()) {
-            rows.push(`<div class="ph-sub"><div class="ph-row"><span class="ph-row-name">${esc(t('ph.prepChat'))}</span>
-                <span class="ph-row-state">${esc(s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : '')}</span></div>
-                ${chatRoute.body('c.prep')}</div>`);
+            preparation = chatRoute.body('c.prep');
             // Once the glossary is made, preparing again is a choice (⋯ menu),
             // not the next thing to do — unless a new round is under way.
             const x = chatRoute.data()?.prep;
@@ -476,7 +475,8 @@ export async function renderMonitor(prefix) {
             rows.push(stepRow({ name: t('ph.povmap'), state: '', link: `<a class="btn" href="#/passport/${P}">${esc(t('chat.toPassport'))}</a>` }));
         }
         const tabs = !isChat() && bookModelOn(s) && total ? deliveryHtml() : '';
-        return { body: tabs + rows.join(''), primary, menu: isChat() ? chatRoute.menu('c.prep') : [] };
+        return { body: preparation + tabs + phaseSection(t(isChat() ? 'ph.secAfter' : 'ph.secSteps'), rows.join('')),
+            primary, menu: isChat() ? chatRoute.menu('c.prep') : [] };
     }
 
     function translateCard() {
@@ -495,8 +495,7 @@ export async function renderMonitor(prefix) {
         const gap = translatorProblem();
         const all = total > 0 && done >= total;
         return {
-            body: `<div>${esc(t('ph.progress', { done, total }))}${s?.statuses?.blocked ? ' ' + esc(t('ph.blocked', { n: s.statuses.blocked })) : ''}</div>
-                ${translatorLine()}`,
+            body: factsHtml([t('ph.progress', { done, total }), s?.statuses?.blocked ? t('ph.blocked', { n: s.statuses.blocked }) : '']) + translatorLine(),
             primary: gap ? { label: t('ph.translate'), disabled: true, ...gap }
                 : all ? { label: t('ph.translate'), disabled: true, reason: t('ph.allTranslated') }
                 : { label: t('ph.translate'), run: () => runStage('2', { only: 'new' }) },
@@ -522,7 +521,7 @@ export async function renderMonitor(prefix) {
             : callPrimary(t('ph.assessRun'), 'review');
         const tabs = bookModelOn(s) && done ? deliveryHtml() : '';
         const manual = byHand() && manualOpen.has('translation') ? call.html() : '';
-        return { body: tabs + manual + findingsHtml(), primary };
+        return { body: tabs + phaseSection(t('ph.secRequests'), manual) + phaseSection(t('ph.secFindings'), findingsHtml()), primary };
     }
 
     function fixCard() {
@@ -531,7 +530,7 @@ export async function renderMonitor(prefix) {
         const common = queueHtml() + ownAdviceHtml();
         if (isChat()) {
             const p = chatRoute.primary('c.fix');
-            return { body: common + chatRoute.body('c.fix'), primary: p && { ...p, run: () => chatRoute.start('c.fix') }, menu: chatRoute.menu('c.fix') };
+            return { body: chatRoute.body('c.fix', { afterLead: common }), primary: p && { ...p, run: () => chatRoute.start('c.fix') }, menu: chatRoute.menu('c.fix') };
         }
         const gap = translatorProblem();
         return {
@@ -546,8 +545,8 @@ export async function renderMonitor(prefix) {
         const s = summary;
         const done = doneOf(s);
         return {
-            body: `<div>${esc(s?.exported ? t(s.exported.stale ? 'ph.exportStale' : 'ph.exportFresh', { at: s.exported.at ? fmtDate(s.exported.at) : '' }) : t('ph.exportNone'))}</div>
-                <div class="chat-row">
+            body: factsHtml([s?.exported ? t(s.exported.stale ? 'ph.exportStale' : 'ph.exportFresh', { at: s.exported.at ? fmtDate(s.exported.at) : '' }) : t('ph.exportNone')])
+                + `<div class="chat-row ph-gap">
                     <a class="btn ${done ? '' : 'disabled'}" href="/api/projects/${P}/output" ${done ? '' : `title="${esc(t('mon.downloadDisabled'))}"`}>${esc(t('ph.download'))}</a>
                     <span class="cfg-hint">${esc(t('ph.fb2'))}</span> <a href="#/book/${P}">${esc(t('book.crumb'))}</a>
                 </div>`,
@@ -943,11 +942,7 @@ export async function renderMonitor(prefix) {
                 ${a.quote ? `<div class="rev-quote">«${esc(a.quote)}»</div>` : ''}
                 <div class="rev-advice">→ ${esc(a.advice || '')}</div>
             </div>`).join('')).join('');
-        return `<div class="ph-section">
-            <div class="ph-section-head">${esc(t('rev.queueHeading', { n: total }))}</div>
-            <div class="cfg-hint">${esc(t('rev.queueHint'))}</div>
-            <div>${rows}</div>
-        </div>`;
+        return phaseSection(t('rev.queueHeading', { n: total }), `<div class="cfg-hint">${esc(t('rev.queueHint'))}</div><div>${rows}</div>`);
     }
 
     async function removeQueued(off) {
@@ -967,7 +962,7 @@ export async function renderMonitor(prefix) {
 
     /** An instruction of one's own, queued like an accepted finding. */
     function ownAdviceHtml() {
-        return `<details class="usage-details ph-section" id="man-box" ${document.getElementById('man-box')?.open ? 'open' : ''}>
+        return `<details class="usage-details ph-sec ph-advice" id="man-box" ${document.getElementById('man-box')?.open ? 'open' : ''}>
             <summary>${esc(t('man.heading'))}</summary>
             <div class="cfg-hint">${esc(t('man.hint'))}</div>
             <div class="man-form">
