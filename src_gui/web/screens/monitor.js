@@ -521,7 +521,8 @@ export async function renderMonitor(prefix) {
             : callPrimary(t('ph.assessRun'), 'review');
         const tabs = bookModelOn(s) && done ? deliveryHtml() : '';
         const manual = byHand() && manualOpen.has('translation') ? call.html() : '';
-        return { body: tabs + phaseSection(t('ph.secRequests'), manual) + phaseSection(t('ph.secFindings'), findingsHtml()), primary };
+        // The findings under the button, not above it: there may be sixty.
+        return { body: tabs + phaseSection(t('ph.secRequests'), manual), tail: phaseSection(t('ph.secFindings'), findingsHtml()), primary };
     }
 
     function fixCard() {
@@ -587,6 +588,7 @@ export async function renderMonitor(prefix) {
             next: rec.text,
             nextHtml: rec.phase !== ph ? ` <button class="btn-inline" data-goto="${rec.phase}">${esc(t('ph.goTo', { phase: phaseName(rec.phase) }))}</button>` : '',
             body: spec.body,
+            tail: spec.tail,
             primary: primaryOf(ph, spec.primary),
             stop: running && (now === ph || !now) ? {} : null,
             menu: spec.menu || [],

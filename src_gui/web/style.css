@@ -1613,6 +1613,7 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .phase-title { margin: 0; font-size: var(--fs-lg); color: var(--text); }
 .phase-next { margin: 8px 0 0; color: var(--muted); }
 .phase-body { margin-top: 12px; }
+.phase-tail { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--rule); }
 .phase-actions, .xc-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 
 /* The ⋯ menu: what is rare or loses something, kept out of the way of the main button. */

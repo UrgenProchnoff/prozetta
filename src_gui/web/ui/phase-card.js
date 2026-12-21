@@ -14,7 +14,9 @@ import { t } from '../i18n.js';
  *   title    the phase's name
  *   next     what to do next, one sentence; empty for none
  *   nextHtml HTML after it: a way to the phase it names
- *   body     the phase's own content, as HTML
+ *   body     the phase's own content, as HTML: what goes into the main action
+ *   tail     what the phase has produced, as HTML, under the buttons: a long
+ *            list of findings must not push the button that makes it out of sight
  *   primary  { label, disabled, title, reason, reasonHtml } — the main action;
  *            absent for none. `reason` says why it is disabled, beside it.
  *   stop     { disabled } — Stop, while the phase runs; absent for none
@@ -43,6 +45,7 @@ export function phaseCardHtml(p) {
                 ${p.primary.title ? `title="${esc(p.primary.title)}"` : ''}>▶ ${esc(p.primary.label)}</button>` : ''}
             ${p.stop ? `<button type="button" class="danger" data-phase-act="stop" ${p.stop.disabled ? 'disabled' : ''}>■ ${esc(t('phase.stop'))}</button>` : ''}
         </div>` : ''}
+        ${p.tail ? `<div class="phase-tail">${p.tail}</div>` : ''}
     </section>`;
 }
 
