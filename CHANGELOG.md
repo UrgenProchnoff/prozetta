@@ -22,6 +22,8 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-21**
 
+- `3cd5773` — The "Assess translation" card has its button above the findings,
+  not under them.
 - `1f8d812` — The monitor's phase cards are laid out in named parts with room
   between them: how requests are sent, the chat, the options, the requests, the
   findings, the queue.
