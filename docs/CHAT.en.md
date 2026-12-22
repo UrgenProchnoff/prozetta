@@ -342,8 +342,9 @@ that:
   new chat for fixes by API opens without it: every chunk brings its original,
   translation, hints and advice, and the book around them would cost many times
   more. Translation does not go on in such a chat; it gets a new one, with the
-  book. If a summary is wanted, the whole old chat goes once more first. So in fixes by API "no
-  summary" is ticked together with "new chat"; it can be unticked.
+  book. If a summary is wanted, the whole old chat goes once more first. So in
+  fixes by API "new chat" and "no summary" are ticked from the start; both can be
+  unticked.
 - **The size of a chat.** It is set for each provider, in the settings, as
   "Chat limit by API" on the provider's card; the "API" tab shows it. One request
   cannot be larger either. Set it 10–15% under the model's

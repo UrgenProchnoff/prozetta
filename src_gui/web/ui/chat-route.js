@@ -76,6 +76,10 @@ export function createChatRoute(prefix, ctx) {
     const el = ctx.el;
     let chat = null;   // GET /api/projects/:p/chat
     let chain = null;  // { stage, last } — what Start is carrying on through
+    // Fixes by API: the boxes "new chat" and "no summary" as the person left
+    // them, null while untouched. Untouched they are ticked: a new chat without
+    // the book is always smaller than the one it would go on in.
+    let fixBoxes = null;
     let agentRan = false;  // the job under way is agy's
     let quotaTimer = null; // the quota asked shortly after a turn agy carried
     let quotaAt = 0;       // when it was last asked so
@@ -106,7 +110,8 @@ export function createChatRoute(prefix, ctx) {
             reference: q('ch-reference')?.value || undefined, refFile: q('ch-reffile')?.value || undefined,
             replace: box('ch-replace'), minChunks: num('ch-minchunks'),
             parts: num('ch-parts'), book: box('ch-book'), separate: box('ch-separate'), target: num('ch-target'),
-            size: num('ch-size'), turns: num('ch-turns'), newChat: box('ch-newchat'), sameChat: box('ch-samechat'), noSummary: box('ch-nosummary'),
+            size: num('ch-size'), turns: num('ch-turns'), newChat: box('ch-newchat') || box('ch-fix-newchat'), sameChat: box('ch-samechat'),
+            noSummary: box('ch-nosummary') || box('ch-fix-nosummary'),
             chatTokens: num('ch-chattokens'),
         };
     }
@@ -418,11 +423,19 @@ export function createChatRoute(prefix, ctx) {
         // A turn waiting for its answer shows the chat it was built for, so that
         // building it again after a reload does not move it to the old one.
         // The book remembers the size last sent, one for translation, one for fixes.
+        // Fixes by API have boxes of their own, not kept by their id: their
+        // default must not pass to the other tabs, nor the other way.
+        const apiFix = kind === 'fix' && delivery.via() === 'api';
+        const fix = fixBoxes || { newChat: !!b?.epoch, noSummary: !!b?.epoch };
+        const newChatBox = apiFix ? `<input id="ch-fix-newchat" type="checkbox" ${fix.newChat ? 'checked' : ''}>`
+            : `<input id="ch-newchat" data-keep type="checkbox" ${byHand && pending?.newChat ? 'checked' : ''}>`;
+        const noSummaryBox = apiFix ? `<input id="ch-fix-nosummary" type="checkbox" ${fix.noSummary ? 'checked' : ''}>`
+            : '<input id="ch-nosummary" data-keep type="checkbox">';
         const opts = `<label>${esc(t('chat.size'))} <input id="ch-size" data-keep type="number" min="1" value="${b?.sizes?.[kind] || chat.defaults.size}" style="width:56px"></label>
             ${kind === 'next' && !byHand ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:110px"></label>` : ''}
-            <label title="${esc(t('chat.newChatTitle'))}"><input id="ch-newchat" data-keep type="checkbox" ${byHand && pending?.newChat ? 'checked' : ''}> ${esc(t('chat.newChat'))}</label>
+            <label title="${esc(t(apiFix ? 'chat.newChatFixTitle' : 'chat.newChatTitle'))}">${newChatBox} ${esc(t('chat.newChat'))}</label>
             ${canGoOn ? `<label title="${esc(t('chat.sameChatTitle'))}"><input id="ch-samechat" data-keep type="checkbox"> ${esc(t('chat.sameChat'))}</label>` : ''}
-            ${byHand ? '' : `<label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`}`;
+            ${byHand ? '' : `<label title="${esc(t('chat.noSummaryTitle'))}">${noSummaryBox} ${esc(t('chat.noSummary'))}</label>`}`;
 
         const refused = lastDone?.refused?.length ? ': ' + lastDone.refused.map(r => `${r.id} (${r.code})`).join(', ') : '';
         const lastText = lastDone ? t(kind === 'fix' ? 'chat.lastFixTurn' : 'chat.lastTurn', {
@@ -598,14 +611,17 @@ export function createChatRoute(prefix, ctx) {
         delivery.showCost(options, [b?.turnCount, b?.turns.at(-1)?.importedAt, b?.chat.closed, b?.translated, queuedCount(s)].join());
     }
     el.addEventListener('change', (e) => {
-        if (!['ch-size', 'ch-newchat', 'ch-samechat', 'ch-nosummary'].includes(e.target.id)) return;
+        const { id, checked } = e.target;
+        if (!['ch-size', 'ch-newchat', 'ch-samechat', 'ch-nosummary', 'ch-fix-newchat', 'ch-fix-nosummary'].includes(id)) return;
         // A new chat and the same one: ticking one unticks the other.
-        const other = { 'ch-newchat': '#ch-samechat', 'ch-samechat': '#ch-newchat' }[e.target.id];
-        if (other && e.target.checked && el.querySelector(other)) el.querySelector(other).checked = false;
-        // A fix carries its text, translation and advice with it, and by API a
-        // summary costs the whole old chat once more: off unless asked for.
-        if (e.target.id === 'ch-newchat' && ctx.selected() === 'c.fix' && delivery.via() === 'api') {
-            el.querySelector('#ch-nosummary').checked = e.target.checked;
+        const q = sel => el.querySelector(sel);
+        const other = { 'ch-newchat': '#ch-samechat', 'ch-fix-newchat': '#ch-samechat', 'ch-samechat': '#ch-newchat, #ch-fix-newchat' }[id];
+        if (other && checked && q(other)) q(other).checked = false;
+        if (q('#ch-fix-newchat') && id !== 'ch-size') {
+            // By API a summary costs the whole old chat once more: off with a
+            // new chat unless asked for.
+            if (id !== 'ch-fix-nosummary') q('#ch-fix-nosummary').checked = q('#ch-fix-newchat').checked;
+            fixBoxes = { newChat: q('#ch-fix-newchat').checked, noSummary: q('#ch-fix-nosummary').checked };
         }
         drawCost();
     });
