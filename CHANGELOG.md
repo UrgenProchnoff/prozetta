@@ -22,6 +22,7 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-22**
 
+- `e417ee6` — For fixes by API "new chat" and "no summary" are ticked from the start.
 - `7c5f857` — A new chat for fixes by API opens without the translated part of the
   book: a one-chunk turn sends about 13 thousand tokens instead of 122. Translation
   gets a new chat with the book after it.
