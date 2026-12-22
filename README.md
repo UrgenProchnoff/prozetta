@@ -20,11 +20,11 @@ the same parts, glossary and passport.
 
 [Русская версия](README.ru.md)
 
-![The monitor: the pipeline, the chunk map and the log](docs/img/monitor.en.png)
+![The monitor: the pipeline, the Translation phase card and the chunk map](docs/img/monitor.en.png)
 
-*The monitor for R. L. Stevenson's* Strange Case of Dr Jekyll and Mr Hyde
-*(public domain), translated into Russian. Every step is done, and five
-findings are queued for fixing.*
+*The monitor for Jules Verne's* Around the World in Eighty Days *(public domain),
+translated from French into Russian. All 63 chunks are translated, and the
+"Next" line points at the assessment's findings.*
 
 ## The problem
 
@@ -107,11 +107,10 @@ begun any way can be continued like this. By hand a request is copied into a web
 console and the answer is pasted back into the program. The answer goes through
 the same checks in every case. Details: [docs/CHAT.en.md](docs/CHAT.en.md).
 
-![The monitor in chat mode: steps, the chunk map and the translation assessment findings](docs/img/monitor-chat.en.png)
+![The monitor in chat mode: steps and the translation assessment findings](docs/img/monitor-chat.en.png)
 
-*Jules Verne's "Around the World in Eighty Days" (public domain), translated from
-French into Russian through agy. The book is translated in turns; the assessment
-found 14 places to fix.*
+*The same book at the "Assess translation" phase. The assessment found 14 places
+to fix: five are already fixed, two are queued, and seven wait for a decision.*
 
 ## Installation and start
 
