@@ -22,6 +22,7 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-22**
 
+- `b023be2` — The README's screenshots show the current interface.
 - `5d208d2` — The beginner's guide is written anew: its steps follow the monitor's
   phases, from installing the program to a book for a reader app.
 - `41874d6` — The monitor names what waits for a decision as the next step: the
