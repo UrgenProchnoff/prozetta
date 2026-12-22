@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-22**
 
+- `fd1863b` — When the glossary was made in a chat, chunks are no longer marked as
+  having no terms, on the map, the project card or in the editor. The project card
+  counts "Requests" in English too.
 - `b023be2` — The README's screenshots show the current interface.
 - `5d208d2` — The beginner's guide is written anew: its steps follow the monitor's
   phases, from installing the program to a book for a reader app.
