@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-22**
 
+- `32d67ae` — "Take the turn back" and "Build again" stand beside a turn carried by
+  hand, no longer in the ⋯ menu; a request on the whole book can be discarded. After
+  a turn that opened a new chat, the next one goes on in it.
 - `fd1863b` — When the glossary was made in a chat, chunks are no longer marked as
   having no terms, on the map, the project card or in the editor. The project card
   counts "Requests" in English too.
