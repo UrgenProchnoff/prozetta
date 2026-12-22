@@ -1,19 +1,19 @@
 # prozetta for beginners: from installing it to a finished book
 
 This walkthrough is for people who do not run programs "from the command line".
-No special knowledge is needed: download it, start it with a double click, paste a
-key, load a book — and the translation is running.
+No special knowledge is needed.
 
 **What you will need:**
 
 - a computer with Windows, macOS or Linux, and an internet connection;
-- a Google account, for a free key to the Gemini model;
+- a Google account, for a free key;
 - a book as a plain `.txt` file;
 - 15–20 minutes to install. Translating the book itself takes anywhere from an
   hour to a day, depending on its size and on the free tier's limits.
 
-Steps 1–7 get you a finished text; steps 8–10 get you a book worth opening in a
-reader app. At the end: how to update, and what to do when something goes wrong.
+Steps 1–5 are the installation, done once. Steps 6–9 give you a finished
+translation; steps 10–11 improve it and make a book for a reader app. At the end:
+how to update, and what to do when something does not work.
 
 ---
 
@@ -67,169 +67,159 @@ To shut the program down, close the terminal window (or press `Ctrl+C` in it).
 
 ## Step 4. Get a free Google key
 
-The translating is done by Google's Gemini. For prozetta to reach it you need an
-API key — a long password-like string. Google has a free tier, and it is enough
-for translating books (with a speed limit).
+A Google model does the translating. For the program to reach it you need an API
+key, a long string like a password. The free tier is enough for translating books,
+though it limits the speed.
 
 1. Open [aistudio.google.com](https://aistudio.google.com/) and sign in to your
    Google account.
 2. Press **Get API key**, then **Create API key**.
-3. Copy the string that appears (it starts with `AIza…`) — that is the key.
+3. Copy the string that appears: it starts with `AIza…`.
 
-> A key is like a password: do not publish it and do not send it to anyone.
-> prozetta keeps it on your computer only, in `src_v4/config.overrides.json`.
+> Do not publish the key or send it to anyone. The program keeps it on your
+> computer only, in `src_v4/config.overrides.json`.
 
 ## Step 5. Paste the key into the settings
 
-1. In the prozetta interface that opened, go to **Settings** (top of the page).
-2. In **Active model**, choose **Google**.
-3. In the **Google** group find the key field (its placeholder reads "new key
-   (empty — keep)") and paste the key you copied.
-4. Press **Save**.
-5. Press **Test** beside the Google group. If everything is right you get a green
-   tick with a response time ("✓ 800 ms"). If it says "✗ error", see "Common
-   problems" below.
+1. Open **Settings**: the ⚙ icon at the top right.
+2. In the **"Main model"** card the provider should be **Google**.
+3. Below, in the **"Google"** card, paste the key into the **"Access key"** field.
+4. Press **"Save"** at the top of the page.
+5. Press **"Test"** in the "Google" card. If everything is right you get a "✓" and
+   the response time. If it says "✗ error", see "Common problems" at the end.
 
-> **Which model to choose.** The model is named in the **Google** group, in the
-> `modelName` field. On the free tier we recommend **`gemma-4-31b-it`** or
-> **`gemma-4-26b-a4b-it`**: Google allows up to **1500 requests a day** on those,
-> noticeably more generous than on the Gemini models. One chunk of a book costs
-> several requests (a translation plus a check), so a day's allowance covers a
-> solid part of a book; the next day the translation carries on from where it
-> stopped.
+> **Which model to choose.** It is named in the "Google" card, in the **"Model"**
+> field. On the free tier **`gemma-4-31b-it`** and **`gemma-4-26b-a4b-it`** suit
+> well: Google allows up to 1500 requests a day on them. One chunk of a book takes
+> several requests. If the day's limit runs out, the translation can go on
+> tomorrow from the same place.
 >
-> One catch: Gemma models have a built-in content filter that cannot be switched
-> off. If the book has rough scenes, some chunks may refuse to translate — switch
-> to a Gemini model for a while then (see "Common problems").
+> Gemma models have a content filter that cannot be switched off, and may refuse
+> rough scenes. "Common problems" says what to do then.
 
-## Step 6. Load the book and start translating
+## Step 6. Load the book and create the project
 
-### Prepare the file
-
-The book has to be a plain `.txt` file:
+The book has to be a `.txt` file:
 
 - from **Word**: "File → Save As → Plain Text (*.txt)";
-- from **FB2 / EPUB**: convert it, with the free [Calibre](https://calibre-ebook.com/)
-  for instance;
-- you do not have to check the encoding — prozetta recognises and repairs it
-  itself.
+- from **FB2 or EPUB**: convert it, with the free
+  [Calibre](https://calibre-ebook.com/) for instance.
 
-### Load it and translate
+There is no need to check the encoding: the program works it out.
 
-1. On the front page (**Projects**) press **"Upload a book (.txt)"** and choose
-   the file. The book's **Monitor** page opens.
-2. In the **"Project"** card pick the **"Chunk by chunk"** mode. The other mode,
-   **"In a chat"**, translates the whole book in one chat with a model that has a
-   million-token window. That gives a more consistent translation, but it needs
-   the agy program or carrying requests by hand to a web console, so it is
-   described separately, in the [help on translating in a chat](CHAT.en.md).
-   Chunk by chunk works with the free key from Step 4, and this guide follows
-   that route.
-3. Set the **target language** and the file suffix (language `English`, suffix
-   `en`, say — the result will be named `Book_en.txt`) and press **"Create the
-   project"**. The language is set once.
+1. On the **Projects** page press **"Upload a book (.txt)"** and choose the file.
+   The **Monitor** opens: the book's main screen.
+2. In the **"Project"** card pick the **"Chunk by chunk"** mode: it works with the
+   free key.
+3. Check the **target language** and the **suffix**, the ending of the finished
+   file's name, as in `Book_en.txt`. They cannot be changed later.
+4. Press **"Create the project"**. The program cuts the book into chunks.
 
-From here the monitor goes by phases: **Project → Glossary and passport →
-Translation → Assess translation → Fixes → Export**. Clicking a phase opens its
-card. The **"Next: …"** line in the card says what to do, and the card's main
-button does it. There are two routes:
+> The other mode, **"In a chat"**, takes the book through one chat with a strong
+> model. The translation is more even, but it needs the agy program, a paid key or
+> carrying requests by hand. It has [an article of its own](CHAT.en.md).
 
-**Just translate it (the quick route).** Open the **Translation** phase and press
-**"Translate"**. The program will warn you that there is no glossary — confirm.
-Good for short texts and for a first look.
+## How the monitor works
 
-**The careful route (recommended for books).** In the **Glossary and passport**
-phase press **"Extract"**: the program reads the whole book and gathers a
-**glossary** — the names and terms with their translations. When the step
-finishes, open the **Glossary** tab, read it through and correct the names (this
-is the most valuable thing you can do by hand; it is what makes names the same
-from beginning to end). Then translate the book in the **Translation** phase.
+At the top are the book's phases: **Project → Glossary and passport → Translation
+→ Assess translation → Fixes → Export**. Clicking a phase opens its card.
 
-There are two more optional steps in that phase, and both are worth the time.
-**Glossary assessment** — the model reads the whole book and says what is wrong
-with the list; every finding is yours to accept or dismiss. **Book passport** —
-the decisions made once for a whole book: what person the narration is in, what
-tense, the form of address, who the cast are and what gender. Without a passport
-every chunk decides these again, and decides differently.
+The **"Next: …"** line in the card says what to do, and the blue button does it. If
+the button is unavailable, the reason is beside it. You can simply follow that
+line; the steps below explain what each one is for.
 
-While the translation runs, the Monitor shows a live log and a map of the book's
-chunks: green ones are translated, grey ones are queued. Any chunk can be opened
-and edited by hand.
+If something on a screen is unclear, press **"?"** at the top right: the help for
+that screen opens.
 
-> A translation can be interrupted — with the "■ Stop" button in the card or by
-> closing the terminal. The next run picks up where it stopped: finished chunks
-> are not translated again.
+> **Want a quick result?** Open the **Translation** phase and press
+> **"Translate"**. The program warns that there is no glossary; agree. For a short
+> text that is enough. In a book, names may come out differently.
 
-## Step 7. Collect the result
+## Step 7. Prepare the glossary and the passport
 
-When every chunk is translated, open the **Export** phase, press **"Assemble the
-text"**, then **"Download the translation"** — a `<book>_<suffix>.txt` file
-downloads. The same file sits in the `txt/` folder
-inside the program's own folder.
+Every chunk is translated separately. To keep names, gender and forms of address
+the same from chapter to chapter, they are decided beforehand, once for the whole
+book. All of it is in the **Glossary and passport** phase.
 
-That is already a readable translation, and you can stop here. The next three
-steps are about making it noticeably better and turning it into a book.
+1. **Gather the glossary.** Press **"Extract"**. The program reads the book and
+   lists its names and terms with their translations.
+2. **Build the passport.** Press **"Build the passport"**. The model reads the
+   whole book and records who narrates, whether address is formal or informal, who
+   the characters are and what gender.
+3. **Decide the passport's notes**, if there are any. Press **"Decide the notes"**
+   and accept or dismiss each. Only accepted ones reach the translator.
+4. **Look over the names.** Open the **"Glossary"** tab, correct the names'
+   translations and press **"Save"**. This is the most useful work to do by hand:
+   one edit here replaces dozens in the finished text.
 
-## Step 8. Check the translation as a whole
+If you like, run the **"Glossary assessment"** in the same phase: the model checks
+the glossary against the book and proposes corrections.
 
-The translating went chunk by chunk, and that has a blind spot: from inside one
-chunk you cannot see that a term in chapter seven came out differently from
-chapter three, that a joke went missing, or that the register slipped into
-officialese in one place. So there is a step of its own — **Translation assessment**:
-one request in which the model reads the finished text whole.
+> **If the book does not fit the request.** The passport and both assessments send
+> the whole book, and the free tier limits the size of a request. It can then be
+> carried by hand, with no key needed:
+>
+> 1. pick the **"By hand"** tab in the card and build the request;
+> 2. copy it and paste it into a new chat at
+>    [aistudio.google.com](https://aistudio.google.com/);
+> 3. copy the model's whole answer, paste it into the field under the request and
+>    press **"Take the answer"**.
 
-Open the **Assess translation** phase and press **"Assess the translation"**.
-When it finishes, its card shows a score and a list of findings.
+## Step 8. Translate the book
 
-> **If the request does not fit.** A request like this is the entire book at once,
-> and on a free tier it may not go through: what blocks it is not the size of the
-> model's window but the quota on input tokens per minute. The program says so
-> with a number. Pick the **"By hand"** tab in the card and press "Build the
-> prompt",
-> copy the text, paste it into a web console — [AI Studio](https://aistudio.google.com/),
-> for instance, where the window is a million tokens and no key is needed — then
-> paste the model's whole reply back into the same box and press "Take the
-> answer". It goes through exactly the same checks as an answer from the API. The
-> "with the original" tick sends the source text along too: twice the tokens, and
-> it finds errors of meaning that the translation alone cannot show. If an answer
-> is refused, the reason stays under the box, with the line, the column and the
-> line itself.
+In the **Translation** phase press **"Translate"**. The program translates chunk by
+chunk and checks each one.
 
-## Step 9. Work through the findings and run Fixes
+Below is the chunk map: green ones are approved, yellow ones are the best of
+several attempts, grey ones still wait. Clicking a cell opens the original and the
+translation, which can be edited by hand.
 
-Every finding is **a decision, not a notification**. Nothing applies itself.
+A translation can be stopped with **"■ Stop"** or by closing the terminal. The next
+run goes on from the same place.
 
-- **Accept** — the advice is queued on its chunk.
-- **Dismiss** — the finding is wrong. Changed your mind? At the end of the list
-  there is a folded "Decided findings" block, each with a **Restore** button.
-- **Done** — you have already fixed it yourself, by hand.
-- The button with the chunk number opens that chunk on the quote itself.
+## Step 9. Assemble the text
 
-Once you are through them, open the **Fixes** phase and press **"Fix"**. The
-"Next" line will say so itself: "Edits queued: 7. Run Fixes." The book is not
-translated again. Only the chunks carrying advice are touched, and not by translating them from scratch
-but by correcting the existing text along that advice; the run then checks the
-result, exactly as an ordinary translation does.
+When everything is translated, open the **Export** phase, press **"Assemble the
+text"**, then **"Download the translation"**. The file is also in the `txt/` folder
+inside the program's folder.
 
-A finding leaves the list by itself once the text it complained about is gone. If
-you want another round, run the assessment again: it reads the corrected
-text.
+That is a finished translation. The next steps improve it and turn it into a book
+for a reader app.
 
-## Step 10. Build the book as FB2
+## Step 10. Assess the translation and fix what is found
 
-The **"Book"** tab in the header opens the assembly page:
+From inside one chunk you cannot see that a term in chapter seven came out
+differently from chapter three. So the model rereads the finished translation as a
+whole.
 
-- **Title** and **Author** — what a reader app shows on its shelf. An empty title
-  falls back to the project name, but a real one is better: the project name
-  usually comes from a filename.
-- **Annotation** — what the book is about; the reader app shows it in the
-  description. Every line becomes its own paragraph.
-- **Cover** — JPEG or PNG up to 10 MB, optional.
+1. In the **Assess translation** phase press **"Assess the translation"**. A score
+   and a list of findings appear in the card. If the book does not fit the request,
+   carry it by hand as in Step 7.
+2. Decide each finding:
+   - **Accept** — the edit is queued;
+   - **Dismiss** — the finding is wrong;
+   - **Done** — you have already fixed it yourself;
+   - **Move to the glossary** or **Move to the passport** — the edit concerns the
+     whole book; the page where it is accepted opens.
 
-The **"Download FB2"** button assembles the book. Chapters are found
-automatically from headings in the text — "Chapter 7", "Prologue", short lines in
-caps, numbers standing alone — and "* * *" separators become scene breaks. Beside
-it is a button for plain text, if FB2 is not what you want.
+   A decision is saved at once. What was dismissed or done can be restored from the
+   **"Decided findings"** list.
+3. Open the **Fixes** phase and press **"Fix"**. Only the queued chunks change; the
+   rest of the translation stays as it is.
+4. Assemble the text again in the **Export** phase.
+
+Repeat if you like: a new assessment reads the corrected translation.
+
+## Step 11. Make a book for a reader app
+
+Open the **"Book"** tab.
+
+1. Fill in the **title** and the **author**: the reader app shows them. The
+   **annotation** and the **cover** (JPEG or PNG up to 10 MB) are optional.
+2. Press **"Mark the structure"** to have the model find the parts and chapters.
+   Without it the program guesses chapters from headings like "Chapter 7" or
+   "Prologue".
+3. Check the contents and press **"Download FB2"**.
 
 ---
 
@@ -279,9 +269,9 @@ countries Google AI is not reachable directly and you will need a VPN.
 **The translation runs but often reports errors or stalls for a long time.** Most
 likely you have run into the free tier's limits (so many requests per minute and
 per day). This is not a disaster: the program retries failed requests itself. If
-it is the daily limit, stop the translation and run Translation tomorrow — it
+it is the daily limit, stop the translation and run it tomorrow — it
 carries on from the same place. You can also lower the request rate (Settings →
-the Google group → `maxRPM`, 5 for instance) or switch to a model with a more
+"Advanced" → the "Google" card → "Rate limit", 5 for instance) or switch to a model with a more
 generous daily allowance — `gemma-4-31b-it` or `gemma-4-26b-a4b-it` (up to 1500
 requests a day, see Step 5).
 
