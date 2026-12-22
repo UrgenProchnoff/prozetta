@@ -20,6 +20,8 @@ import { t } from '../i18n.js';
  *   prompts   [{ label, size, answered, stale, href, note, noteKind }] — href downloads
  *             the request; note is a word about where it goes, noteKind 'warn' or 'ok'
  *   fields    HTML shown with the paste box; optional
+ *   actions   HTML of buttons that build the request again or take it back, set
+ *             apart from the one that saves the answer; optional
  *   saveLabel what the paste box's button says; "Save the answer" if not given
  *   apply     { label } — shown once every request has its answer; absent for none
  */
@@ -39,7 +41,7 @@ export function exchangeHtml(x) {
             </div>
             ${k === open ? `<textarea data-xc="answer" id="${esc(x.id || 'xc')}-answer-${k}" data-keep rows="5" placeholder="${esc(t('chat.pasteAnswer'))}"></textarea>
                 ${x.fields ? `<div class="xc-fields">${x.fields}</div>` : ''}
-                <div class="xc-actions"><span class="spacer"></span>
+                <div class="xc-actions">${x.actions || ''}<span class="spacer"></span>
                     <button type="button" class="primary" data-xc="save">${esc(x.saveLabel || t('chat.saveAnswer'))}</button></div>` : ''}
         </div>`;
     }).join('');
@@ -47,8 +49,8 @@ export function exchangeHtml(x) {
         ${x.hint ? `<div class="cfg-hint">${esc(x.hint)}</div>` : ''}
         ${rows}
         <div class="xc-error" hidden></div>
-        ${x.apply && open < 0 ? `<div class="xc-actions"><span class="spacer"></span>
-            <button type="button" class="primary" data-xc="apply">${esc(x.apply.label)}</button></div>` : ''}
+        ${open < 0 && (x.apply || x.actions) ? `<div class="xc-actions">${x.actions || ''}<span class="spacer"></span>
+            ${x.apply ? `<button type="button" class="primary" data-xc="apply">${esc(x.apply.label)}</button>` : ''}</div>` : ''}
     </div>`;
 }
 

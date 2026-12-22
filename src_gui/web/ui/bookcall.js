@@ -3,6 +3,7 @@
 import { esc, api, toast, fmtNum } from './core.js';
 import { createDelivery } from './delivery.js';
 import { exchangeHtml, wireExchange } from './exchange.js';
+import { ask } from './dialog.js';
 import { showError, clearError } from './notice.js';
 import { t } from '../i18n.js';
 
@@ -32,6 +33,7 @@ export function createBookCall(prefix, kind, { variants = false, onChange, onDon
         const head = `<div class="chat-row">
                 ${variants ? `<label class="cfg-freeonly"><input type="checkbox" id="${id('bilingual')}" data-keep ${built?.bilingual ? 'checked' : ''}> ${esc(t('rev.withOriginal'))}</label>` : ''}
                 <span class="spacer"></span>
+                ${built ? `<button type="button" data-bc-drop title="${esc(t('bc.dropTitle'))}">${esc(t('bc.drop'))}</button>` : ''}
                 <button type="button" data-bc-build="${kind}">${esc(t(built ? 'chat.rebuild' : 'rev.build'))}</button>
             </div>
             <div class="bc-slot" hidden></div>`;
@@ -82,6 +84,13 @@ export function createBookCall(prefix, kind, { variants = false, onChange, onDon
             clearError(slot);
             try { await build(box); } catch (err) { showError(slot, t('common.error', { msg: err.message })); }
             e.target.disabled = false;
+        });
+        // Nothing was written anywhere: only an answer already pasted would be lost.
+        box.querySelector('[data-bc-drop]')?.addEventListener('click', async () => {
+            const pasted = box.querySelector('[data-xc="answer"]')?.value.trim();
+            if (pasted && !await ask({ text: t('bc.dropConfirm'), confirm: t('bc.drop'), danger: true })) return;
+            built = null;
+            onChange?.();
         });
         const ex = box.querySelector('.exchange');
         if (!ex) return;

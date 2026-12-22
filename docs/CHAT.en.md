@@ -75,7 +75,9 @@ From "CLI agent" and "API", the main button carries a step all the way: it
 builds the requests, sends them and applies the answers. From "By hand" it builds
 the requests, and they appear in the card; while the program waits for an
 answer there is no main button, and the button under the answer field saves it.
-"Build again" and "Take the turn back" are in the card's ⋯ menu.
+To the left of that button are "Take the turn back" and "Build again": the first
+puts everything back as it was before the turn was built, the second builds it
+once more with the size and the chat chosen on the card.
 
 ### Project
 

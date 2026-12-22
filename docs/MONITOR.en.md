@@ -62,7 +62,7 @@ Every phase has one card, laid out the same way:
   is unavailable, the reason is beside it: a key missing in the settings, another
   phase running, nothing left to translate;
 - the **⋯** menu at the top right, for what is needed rarely or undoes
-  something: "Reset the translation", "Cut again", "Take the turn back".
+  something: "Reset the translation", "Cut again".
 
 An error starting something is shown in the card itself and stays until it is
 closed or the action is tried again.

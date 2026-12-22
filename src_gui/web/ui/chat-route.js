@@ -239,6 +239,9 @@ export function createChatRoute(prefix, ctx) {
     async function onJobEnd(code) {
         const was = chain;
         chain = null;
+        // The turn that opened the new chat is in: the next one goes on in it.
+        const newChat = el.querySelector('#ch-newchat');
+        if (newChat && was?.last === 'import' && code === 0) newChat.checked = false;
         await load();
         // The quota is asked anew only when agy spent some: every asking starts
         // agy. Not again when a turn of this job has just had it asked.
@@ -351,6 +354,7 @@ export function createChatRoute(prefix, ctx) {
             : t('chat.notBuilt');
         const prompts = x?.prompts || [];
         const rows = prompts.length && delivery.manual() ? carried('ch-' + tool, {
+            actions: ctx.drawCard ? `<button type="button" data-ch="build">${esc(t('chat.rebuild'))}</button>` : '',
             prompts: prompts.map(p => ({ size: mb(p.chars), answered: p.answered, stale: p.stale, href: fileUrl(tool, p.name) + '&download=1' })),
         }, {
             copy: (k) => fileText(tool, prompts[k].name),
@@ -411,10 +415,12 @@ export function createChatRoute(prefix, ctx) {
         const canGoOn = b?.epoch && !b.chat.closed
             && (byHand ? !heldElsewhere() : delivery.via() !== 'cli' || b.chat.via === 'cli');
 
+        // A turn waiting for its answer shows the chat it was built for, so that
+        // building it again after a reload does not move it to the old one.
         // The book remembers the size last sent, one for translation, one for fixes.
         const opts = `<label>${esc(t('chat.size'))} <input id="ch-size" data-keep type="number" min="1" value="${b?.sizes?.[kind] || chat.defaults.size}" style="width:56px"></label>
             ${kind === 'next' && !byHand ? `<label title="${esc(t('chat.turnsTitle'))}">${esc(t('chat.turns'))} <input id="ch-turns" data-keep type="number" min="1" placeholder="${esc(t('chat.turnsAll'))}" style="width:110px"></label>` : ''}
-            <label title="${esc(t('chat.newChatTitle'))}"><input id="ch-newchat" data-keep type="checkbox"> ${esc(t('chat.newChat'))}</label>
+            <label title="${esc(t('chat.newChatTitle'))}"><input id="ch-newchat" data-keep type="checkbox" ${byHand && pending?.newChat ? 'checked' : ''}> ${esc(t('chat.newChat'))}</label>
             ${canGoOn ? `<label title="${esc(t('chat.sameChatTitle'))}"><input id="ch-samechat" data-keep type="checkbox"> ${esc(t('chat.sameChat'))}</label>` : ''}
             ${byHand ? '' : `<label title="${esc(t('chat.noSummaryTitle'))}"><input id="ch-nosummary" data-keep type="checkbox"> ${esc(t('chat.noSummary'))}</label>`}`;
 
@@ -423,27 +429,32 @@ export function createChatRoute(prefix, ctx) {
             n: lastDone.n, chunks: lastDone.chunks, accepted: lastDone.accepted ?? '—', refused: lastDone.refused.length,
         }) + refused : '';
 
+        // Beside the request, not in the ⋯ menu: a turn built with the wrong
+        // size, or not wanted after all, is noticed while looking at it.
+        const dropButton = `<button type="button" data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button>`;
+        const rebuildButton = `<button type="button" data-ch="rebuild-turn" title="${esc(t('chat.rebuildTurnTitle'))}">${esc(t('chat.rebuildTurn'))}</button>`;
         let manual;
         if (noConsole) {
             manual = `<div class="chat-prompt" data-kind="${pending.kind}">
                 <div>${esc(t(pending.kind === 'fix' ? 'chat.noConsoleFix' : 'chat.noConsoleTurn',
                     { turn: pending.n, chunks: pending.chunks, n: noConsole.epoch, via: t('chat.held.' + noConsole.chat.via) }))}</div>
-                <div class="chat-row"><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button><button data-ch="rebuild-turn">${esc(t('chat.rebuildNewChat'))}</button></div>
+                <div class="chat-row">${dropButton}<button data-ch="rebuild-turn">${esc(t('chat.rebuildNewChat'))}</button></div>
             </div>`;
         } else if (pending) {
             // The turn to carry. Its answer saved and not yet taken in, the
-            // card's main button imports it; dropping the turn or building it
-            // again is in the ⋯ menu.
+            // card's main button imports it.
             const turnLabel = t(pending.kind === 'fix' ? 'chat.fixTurnN' : 'chat.turnN', { n: pending.n, chunks: pending.chunks });
             manual = pending.answers.length
                 ? `<div class="chat-row"><strong>${esc(turnLabel)}</strong>
-                    <span class="cfg-hint">${esc(t('chat.answerSaved', { files: pending.answers.join(', ') }))}</span></div>`
+                    <span class="cfg-hint">${esc(t('chat.answerSaved', { files: pending.answers.join(', ') }))}</span>
+                    <span class="spacer"></span>${dropButton}</div>`
                 : carried('ch-turn', {
                     prompts: [{ label: turnLabel, size: pending.tokens ? '~' + fmtNum(pending.tokens) : '',
                         note: t(pending.newChat ? 'chat.pasteNew' : 'chat.pasteSame', { n: pending.epoch }), noteKind: pending.newChat ? 'warn' : 'ok',
                         href: pending.file ? fileUrl('batch', pending.file) + '&download=1' : '' }],
                     fields: `<label title="${esc(t('chat.chatTokensTitle'))}">${esc(t('chat.chatTokens'))}
                         <input id="ch-chattokens" data-keep type="number" min="1" style="width:110px"></label>`,
+                    actions: dropButton + rebuildButton,
                     saveLabel: t('chat.saveImport'),
                 }, {
                     copy: () => fileText('batch', pending.file),
@@ -484,7 +495,7 @@ export function createChatRoute(prefix, ctx) {
         const requests = byHand || pending?.answers.length
             ? `<div id="ch-manual">${byHand && !noConsole ? `<div class="cfg-hint">${esc(t('chat.manualHint.batch'))}</div>` : ''}${manual}</div>`
             : pending ? `<div class="chat-row"><span class="cfg-hint">${esc(t(pending.kind === 'fix' ? 'chat.pendingFixTurn' : 'chat.pendingTurn', { n: pending.n, chunks: pending.chunks })
-                + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</span><span class="spacer"></span><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button></div>` : '';
+                + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</span><span class="spacer"></span>${dropButton}</div>` : '';
         return `<p class="ph-lead">${esc(t(kind === 'fix' ? 'chat.purpose.fix' : 'chat.purpose.batch'))}</p>
             ${afterLead}
             ${deliverySection(true)}
@@ -543,12 +554,8 @@ export function createChatRoute(prefix, ctx) {
     function menu(stage) {
         const items = [];
         const x = chat?.[CHAT_TOOL[stage]];
-        if ((stage === 'c.prep') && x?.build) items.push({ action: 'build', label: t('chat.rebuild') });
-        const last = chat?.batch?.turns?.at(-1);
-        if ((stage === 'c.batch' || stage === 'c.fix') && last && !last.importedAt) {
-            if (delivery.manual() && !last.answers.length) items.push({ action: 'rebuild-turn', label: t('chat.rebuildTurn') });
-            items.push({ action: 'drop-turn', label: t('chat.dropTurn'), danger: true });
-        }
+        // By hand it stands beside the requests.
+        if (stage === 'c.prep' && x?.build && !(delivery.manual() && x.prompts?.length)) items.push({ action: 'build', label: t('chat.rebuild') });
         return items;
     }
 
