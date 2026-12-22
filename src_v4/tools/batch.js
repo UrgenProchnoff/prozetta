@@ -249,7 +249,7 @@ function chatHistory(epoch) {
  * The next turn of `kind` ('next' or 'fix') as it would be sent, with nothing
  * written. Null when there is nothing to send.
  */
-function composeTurn(kind, { size, from, newChat = false, sameChat = false, toFile = false } = {}) {
+function composeTurn(kind, { size, from, newChat = false, sameChat = false, withBook = true, toFile = false } = {}) {
     // A size once given is the book's from then on, for that kind of turn.
     settings.size = Number(size) || session.sizes?.[kind] || settings.size;
     const promptLang = config.translation.promptLang;
@@ -271,7 +271,7 @@ function composeTurn(kind, { size, from, newChat = false, sameChat = false, toFi
         prompts: getPrompts(promptLang),
         targetLang: state.data.metadata?.targetLanguage || config.translation.targetLanguage,
         session, settings,
-        newChat: newChat || closed, sameChat,
+        newChat: newChat || closed, sameChat, withBook,
         answerFile: toFile ? answerFileName : undefined,
         decisions: summary?.text,
     };
@@ -407,10 +407,13 @@ if (command === 'import') {
 }
 
 const dryRun = flag('dry-run');
+const runKind = command === 'run' && flag('fix') ? 'fix' : 'next';
+// Fixes by API open a new chat without the book: see buildFixTurn.
+const withBook = !(byApi && runKind === 'fix');
 if (command === 'run' && dryRun) {
     // A turn without its answer would be built again, so it does not count.
     session = dropUnansweredTurn(session);
-    const turn = composeTurn(flag('fix') ? 'fix' : 'next', { size: option('size'), newChat: flag('new-chat'), sameChat: flag('same-chat') })?.turn;
+    const turn = composeTurn(runKind, { size: option('size'), newChat: flag('new-chat'), sameChat: flag('same-chat'), withBook })?.turn;
     const leaving = session.epoch;
     // As the run below decides it.
     const asksSummary = turn?.newChat && leaving >= 1 && !flag('no-summary') && !readSummary(leaving)
@@ -420,7 +423,7 @@ if (command === 'run' && dryRun) {
     console.log(JSON.stringify(turn ? {
         chunks: compressRange(turn.chunks), epoch: turn.epoch, newChat: turn.newChat,
         // A new chat opens with the book translated before these chunks.
-        seeded: turn.newChat && chunks.some((c, i) => c.translation && i + 1 < Math.max(...turn.chunks) && !turn.chunks.includes(i + 1)),
+        seeded: turn.newChat && !turn.bookless && chunks.some((c, i) => c.translation && i + 1 < Math.max(...turn.chunks) && !turn.chunks.includes(i + 1)),
         chat: turn.newChat ? 0 : chat,
         sends: turn.tokens + (turn.newChat ? 0 : chat),
         summary: asksSummary ? { epoch: leaving, sends: chat + countTokens(getPrompts(config.translation.promptLang).batch.summary()) } : null,
@@ -428,7 +431,7 @@ if (command === 'run' && dryRun) {
 }
 
 if (command === 'run' && !dryRun) {
-    const kind = flag('fix') ? 'fix' : 'next';
+    const kind = runKind;
     const maxTurns = Number(option('turns')) || Infinity;
     const size = option('size');
     let newChat = flag('new-chat');
@@ -459,7 +462,7 @@ if (command === 'run' && !dryRun) {
 
     for (let sent = 0; sent < maxTurns; sent++) {
         // Without a summary only when told so: otherwise the chat is asked for one below.
-        let built = buildNextTurn(kind, { size, newChat, sameChat, summaryNote: noSummary });
+        let built = buildNextTurn(kind, { size, newChat, sameChat, withBook, summaryNote: noSummary });
         newChat = false;
         sameChat = false;
         if (!built) {
@@ -479,7 +482,7 @@ if (command === 'run' && !dryRun) {
                     '(to go on without one, pass --no-summary)');
                 fs.writeFileSync(summaryFile(leaving), turns[0].response.trim() + '\n');
                 console.log(`${summaryFile(leaving)} saved — ${describeUsage(turns[0].usage)}.`);
-                built = buildNextTurn(kind, { size });
+                built = buildNextTurn(kind, { size, withBook });
             } else if (!noSummary) {
                 session = dropUnansweredTurn(session);
                 writeSession(session);

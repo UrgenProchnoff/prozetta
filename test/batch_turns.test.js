@@ -225,6 +225,27 @@ test('a fix turn sends the queued chunks with their translation and advice, and 
     assert.deepEqual(r.session.redo, []);
 });
 
+test('a chat opened for fixes without the book has none in it, and translation leaves it for one that has', () => {
+    const chunks = book(6).map((c, i) => (i < 4 ? { ...c, translation: `   Перевод ${i + 1}`, translationTokens: 10 } : c));
+    chunks[2].advice = [{ key: 'k', advice: 'Поправь.' }];
+    const open = { ...fixInput(chunks, emptySession()), newChat: true, decisions: 'Сью — на «ты».' };
+    assert.match(buildFixTurn(open).text, /<previous>\n<chunk id="1">/);
+
+    const alone = buildFixTurn({ ...open, withBook: false });
+    assert.equal(alone.turn.bookless, true);
+    assert.doesNotMatch(alone.text, /<previous>\n/);
+    assert.match(alone.text, /<decisions>\nСью — на «ты»/);
+    assert.match(alone.text, /<translate>   Перевод 3<\/translate>\n<advice>/);
+
+    // More fixes go on in it; translation needs the book.
+    const answered = { ...alone.session, turns: alone.session.turns.map(t => ({ ...t, importedAt: 'now' })) };
+    assert.equal(buildFixTurn({ ...open, newChat: false, withBook: false, session: answered }).turn.newChat, false);
+    const next = turnOf(chunks, answered);
+    assert.equal(next.turn.newChat, true);
+    assert.match(next.text, /<previous>\n<chunk id="1">/);
+    assert.equal(turnOf(chunks, answered, { sameChat: true }).turn.newChat, false);
+});
+
 test('a fix is refused on a chunk edited by hand since, and warned about when it changes nothing or rewrites the chunk', () => {
     const long = id => `   Длинный перевод фрагмента ${id}: Сью смотрит на экран и думает о том, что этот день никогда не кончится, потому что всё идёт не так.`;
     const chunks = book(3).map((c, i) => ({ ...c, translation: long(i + 1), advice: [{ key: `k${i + 1}`, advice: 'Поправь.' }] }));

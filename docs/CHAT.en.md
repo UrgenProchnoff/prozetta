@@ -227,7 +227,8 @@ On the **"By hand"** tab:
 When a chat nears its limit, the next turn opens a new one. The threshold is
 `batch.epochTokens`: 850 thousand by the program's count, about 980 thousand by
 Gemini's. The start of the new chat carries the book translated up to that
-point, as much as `batch.seedTokens` allows.
+point, as much as `batch.seedTokens` allows. Fixes by API are the exception: their
+new chat opens without the book.
 
 Whatever the old chat decided on its own, the new one does not see: names and
 words outside the hints, who addresses whom how, the characters' voices. So
@@ -336,9 +337,12 @@ that:
   every turn how much came from the cache. The tokens are added to the project's
   "Token usage".
 - **How much goes.** Under the send button it says how many tokens the next turn
-  sends with the boxes as they are ticked. A new chat is not always smaller than
-  going on: it opens with the translated part of the book, and if a summary is
-  wanted, the whole old chat goes once more first. So in fixes by API "no
+  sends with the boxes as they are ticked. A new chat for translation is not
+  always smaller than going on: it opens with the translated part of the book. A
+  new chat for fixes by API opens without it: every chunk brings its original,
+  translation, hints and advice, and the book around them would cost many times
+  more. Translation does not go on in such a chat; it gets a new one, with the
+  book. If a summary is wanted, the whole old chat goes once more first. So in fixes by API "no
   summary" is ticked together with "new chat"; it can be unticked.
 - **The size of a chat.** It is set for each provider, in the settings, as
   "Chat limit by API" on the provider's card; the "API" tab shows it. One request
@@ -349,8 +353,8 @@ that:
   takes in a minute. An empty field is the common "Limit for one large request"
   from the settings (200 thousand: what free Google takes in a minute). The value
   holds for every book. The lower the
-  limit, the more often a new chat opens, each time with the translated part of
-  the book and the summary of decisions. A book over the limit is not sent for
+  limit, the more often a new chat opens, for translation each time with the
+  translated part of the book and the summary of decisions. A book over the limit is not sent for
   preparation by API, and the program says so before the request.
 - **The size of a turn.** An answer cannot be longer than the large model's
   answer length limit, and reasoning spends the same allowance. If there are so

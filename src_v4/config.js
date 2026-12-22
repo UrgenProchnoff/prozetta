@@ -243,7 +243,8 @@ const defaults = {
         // original, then translation — as much of it as fits in this many
         // tokens, latest first. Whatever the old chat had besides (reasoning,
         // the per-chunk hints of past turns) is left behind. Half the threshold
-        // leaves the new chat room for turns of its own.
+        // leaves the new chat room for turns of its own. Fixes by API do without
+        // (buildFixTurn, withBook).
         seedTokens: 300000,
         // A thinking model's reasoning stays in the chat, and nothing here sees
         // it: on Halting State with Neon at a high thinking level the console

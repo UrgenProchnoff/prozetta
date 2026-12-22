@@ -18,7 +18,8 @@
  *
  * A session lives in projects/<book>/batch.json:
  *   epoch        the chat in use; a new one opens when the estimate passes
- *                config.batch.epochTokens, seeded with the book translated so far
+ *                config.batch.epochTokens, seeded with the book translated so far;
+ *                one opened for fixes by API is not (the turn's `bookless`)
  *   epochTokens  turns and answers imported in this chat, as counted here
  *   cursor       the last chunk sent as new work
  *   turns        every turn built, with what came of it
@@ -158,7 +159,11 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
         + (fileName ? '\n' + words.toFile(fileName) : '');
 
     const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
-    const opensChat = opensNewChat({ session, settings, newChat, sameChat, text: body + ask, sourceTokens });
+    const opensChat = opensNewChat({
+        session, settings, sameChat, text: body + ask, sourceTokens,
+        // A chat opened for fixes alone has no book for a translation to go on from.
+        newChat: newChat || (!sameChat && isBookless(session)),
+    });
     const head = opensChat
         ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: Math.min(...ids) - 1 }) : '';
     return recordTurn({
@@ -229,6 +234,9 @@ const opensNewChat = ({ session, settings, newChat, sameChat, text, sourceTokens
     || (!sameChat && chatEstimate(session, settings) + countTokens(text) + sourceTokens * ANSWER_PER_SOURCE_TOKEN
         + thinkingPerTurn(session, settings) > settings.epochTokens);
 
+/** Whether the chat in use was opened without the book, for fixes alone. */
+const isBookless = session => Boolean(session.turns.find(t => t.epoch === session.epoch && t.newChat)?.bookless);
+
 const queued = chunk => (chunk?.advice || []).filter(a => String(a?.advice || '').trim());
 
 /**
@@ -239,11 +247,13 @@ const queued = chunk => (chunk?.advice || []).filter(a => String(a?.advice || ''
  *
  * In the chat that translated them the fix is made with the book around it;
  * a new chat, when one is due, is seeded with the book up to the last chunk
- * being fixed.
+ * being fixed — unless `withBook` is false. By API the whole chat is paid for
+ * again with every turn, and a fix carries its own original, translation, hints
+ * and advice: the book around it cost ten times the fix itself.
  *
  * Returns null when no chunk has advice queued.
  */
-export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, newChat = false, sameChat = false, answerFile, decisions }) {
+export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, targetLang, session, settings, newChat = false, sameChat = false, withBook = true, answerFile, decisions }) {
     const words = prompts.batch;
     const waiting = chunks.map((_, i) => i + 1).filter(id => chunks[id - 1].translation && queued(chunks[id - 1]).length);
     if (!waiting.length) return null;
@@ -280,10 +290,10 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
     const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
     const opensChat = opensNewChat({ session, settings, newChat, sameChat, text: body + ask, sourceTokens });
     const head = opensChat
-        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: Math.max(...ids), skip: new Set(ids) }) : '';
+        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: withBook ? Math.max(...ids) : 0, skip: new Set(ids) }) : '';
     return recordTurn({
         session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
-        turn: { kind: 'fix', redo: redo.map(r => r.id), fixes, ...(fileName ? { answerFile: fileName } : {}) },
+        turn: { kind: 'fix', redo: redo.map(r => r.id), fixes, ...(opensChat && !withBook ? { bookless: true } : {}), ...(fileName ? { answerFile: fileName } : {}) },
     });
 }
 

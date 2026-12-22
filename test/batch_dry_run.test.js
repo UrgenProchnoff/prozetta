@@ -41,12 +41,14 @@ test('a dry run says what would go, and writes nothing', (t) => {
     assert.ok(same.sends > 5000);
     assert.equal(same.summary, null);
 
-    // A new chat leaves the old one behind and brings the book so far instead;
-    // the summary is asked of the old chat, whole.
+    // A new chat for fixes by API leaves the old one behind and does not bring
+    // the book instead; the summary is asked of the old chat, whole.
     const fresh = dry('--new-chat');
     assert.equal(fresh.epoch, 2);
     assert.equal(fresh.chat, 0);
-    assert.equal(fresh.seeded, true);
+    assert.equal(fresh.seeded, false);
+    // Four chunks of this book are over a thousand tokens; the one to fix goes alone.
+    assert.ok(fresh.sends < same.sends);
     assert.equal(fresh.summary.epoch, 1);
     assert.ok(fresh.summary.sends > 5000);
     assert.equal(dry('--new-chat', '--no-summary').summary, null);
