@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-22**
 
+- `7c5f857` — A new chat for fixes by API opens without the translated part of the
+  book: a one-chunk turn sends about 13 thousand tokens instead of 122. Translation
+  gets a new chat with the book after it.
 - `32d67ae` — "Take the turn back" and "Build again" stand beside a turn carried by
   hand, no longer in the ⋯ menu; a request on the whole book can be discarded. After
   a turn that opened a new chat, the next one goes on in it.
