@@ -8,7 +8,7 @@ import { outstandingFindings as reviewOutstanding } from '../../src_v4/core/tran
 import { locateQuote } from '../../src_v4/core/quoted_spans.js';
 import { wordDiff, condense, diffSize } from '../../src_v4/core/text_diff.js';
 import { app } from '../app.js';
-import { statePath, transReviewPath, readJson, writeJsonAtomic, validPrefix, passageWithBreaks } from '../helpers.js';
+import { statePath, glossaryPath, transReviewPath, readJson, writeJsonAtomic, validPrefix, passageWithBreaks, projectMode, isExtracted, extractsByChunk } from '../helpers.js';
 
 // --- API: chunks ---
 
@@ -19,7 +19,12 @@ app.get('/api/projects/:prefix/chunks/:i', (req, res) => {
     const i = parseInt(req.params.i, 10);
     const chunk = state.chunks?.[i];
     if (!chunk) return res.status(404).json({ error: 'Chunk not found' });
-    res.json({ i, total: state.chunks.length, chunk, findings: chunkFindings(prefix, state.chunks, i) });
+    let glossaryCount = 0;
+    try { glossaryCount = readJson(glossaryPath(prefix)).length; } catch { /* not made yet */ }
+    const byChunk = extractsByChunk({
+        mode: projectMode(prefix, state.metadata), extracted: state.chunks.filter(isExtracted).length, glossaryCount,
+    });
+    res.json({ i, total: state.chunks.length, chunk, byChunk, findings: chunkFindings(prefix, state.chunks, i) });
 });
 
 /**

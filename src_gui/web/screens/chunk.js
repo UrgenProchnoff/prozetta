@@ -16,7 +16,7 @@ export async function renderChunk(prefix, i, params = new URLSearchParams()) {
     try { data = await api(`/api/projects/${encodeURIComponent(prefix)}/chunks/${i}`); }
     catch (e) { app.innerHTML = `<div class="loading">${esc(t('common.error', { msg: e.message }))}</div>`; return; }
 
-    const { chunk, total } = data;
+    const { chunk, total, byChunk } = data;
     const status = chunk.translation_status === 'success' ? 'success'
         : chunk.translation_status === 'failed_best_effort' ? 'best_effort'
         : chunk.translation_status === 'blocked' ? 'blocked'
@@ -97,7 +97,7 @@ export async function renderChunk(prefix, i, params = new URLSearchParams()) {
             <span class="badge b-${status}">${esc(statusLabel(status))}</span>
             ${chunk.dispute ? `<span class="badge b-disputed">${esc(t('chunk.disputedBadge'))}</span>` : ''}
             <span class="badge">${esc(t('chunk.tokens', { n: chunk.tokens ?? '?' }))}</span>
-            <span class="badge" title="${esc(t('chunk.termsTitle'))}">${extracted ? esc(t('chunk.termsExtracted', { n: nTerms ?? '✓' })) : esc(t('chunk.termsNot'))}</span>
+            ${byChunk ? `<span class="badge" title="${esc(t('chunk.termsTitle'))}">${extracted ? esc(t('chunk.termsExtracted', { n: nTerms ?? '✓' })) : esc(t('chunk.termsNot'))}</span>` : ''}
             <button id="c-find" title="${esc(t('chunk.findTitle'))}">${esc(t('chunk.find'))}</button>
             ${chunk.translation ? `<button id="c-advice" title="${esc(t('man.chunkTitle'))}">${esc(t('man.chunkButton'))}</button>` : ''}
             <button id="c-toggle-orig" title="${esc(t('chunk.toggleTitle'))}"></button>

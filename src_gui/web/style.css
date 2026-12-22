@@ -963,7 +963,7 @@ table.glossary .del .chk { width: auto; margin: 0 6px 0 0; vertical-align: middl
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } }
 
 /* --- Token usage stats --- */
-.card .usage-line { margin: 6px 0 0; color: var(--accent); cursor: help; }
+.card .usage-line { margin: 6px 0 10px; color: var(--accent); cursor: help; }
 
 /* The foldable sections of the monitor — the review, the manual run, the token
    spend. They were three lines of grey text on the page's own colour, under a

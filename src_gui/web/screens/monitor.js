@@ -472,7 +472,7 @@ export async function renderMonitor(prefix) {
             if (p) primary = { ...p, run: () => chatRoute.start('c.prep') };
         } else {
             const gap = translatorProblem();
-            rows.push(stepRow({ name: t('ph.extract'), state: total ? `${s.extracted}/${total}` : '—', run: '1', primary: sub === 'extract' }));
+            rows.push(stepRow({ name: t('ph.extract'), state: !total ? '—' : s.byChunk ? `${s.extracted}/${total}` : '', run: '1', primary: sub === 'extract' }));
             if (sub === 'extract') primary = gap ? { label: t('ph.extractRun'), disabled: true, ...gap } : { label: t('ph.extractRun'), run: () => runStage('1') };
         }
         rows.push(stepRow({ name: t('ph.checkNames'), state: s?.glossaryCount ? t('mon.stepTermsCount', { n: s.glossaryCount }) : '',
@@ -766,7 +766,7 @@ export async function renderMonitor(prefix) {
     }
     function drawGrid() {
         drawUsage();
-        document.getElementById('m-legend-extract').hidden = isChat();
+        document.getElementById('m-legend-extract').hidden = isChat() || summary?.byChunk === false;
         if (!summary) {
             grid.innerHTML = `<span class="loading">${esc(t('mon.gridEmpty'))}</span>`;
             return;
@@ -804,7 +804,7 @@ export async function renderMonitor(prefix) {
                 ? (c.nTerms != null ? t('mon.chunkTermsYes', { n: c.nTerms }) : t('mon.chunkTermsYesNoCount'))
                 : t('mon.chunkTermsNo');
             const title = t('mon.chunkTitle', { n: c.i + 1, status: statusLabel(c.status) })
-                + '\n' + t('mon.chunkTerms', { value: termsValue })
+                + (summary.byChunk ? '\n' + t('mon.chunkTerms', { value: termsValue }) : '')
                 + (c.blocked ? '\n' + t('mon.chunkBlocked') + (c.blockedBy ? ' ' + t('mon.chunkBlockedBy', { model: c.blockedBy }) : '') : '')
                 + (c.status === 'blocked' ? '\n' + t('mon.chunkTransBlocked') + (c.translationBlockedBy ? ' ' + t('mon.chunkTransBlockedBy', { model: c.translationBlockedBy }) : '')
                     : c.translationBlockedBy ? '\n' + t('mon.chunkReworkBlocked', { model: c.translationBlockedBy }) : '')
@@ -827,9 +827,9 @@ export async function renderMonitor(prefix) {
                 : '';
             const corners = (c.fixed ? '<span class="c-fixed"></span>' : '')
                 + (c.disputed ? '<span class="c-disputed"></span>' : '');
-            // In a chat no chunk is extracted on its own, and the corner would
-            // mark every one of them.
-            return `<a class="chunk-cell s-${c.status} ${c.extracted || isChat() ? '' : 'no-terms'} ${c.blocked ? 'blocked' : ''} ${c.advice ? 'advice' : ''} ${c.i === activeChunk && running ? 'active' : ''}"
+            // With the glossary made in a chat no chunk is extracted on its own,
+            // and the corner would mark every one of them.
+            return `<a class="chunk-cell s-${c.status} ${c.extracted || isChat() || !summary.byChunk ? '' : 'no-terms'} ${c.blocked ? 'blocked' : ''} ${c.advice ? 'advice' : ''} ${c.i === activeChunk && running ? 'active' : ''}"
                 ${scored ? `style="${cellTint(c.score)}"` : ''}
                 href="#/chunk/${P}/${c.i}" title="${esc(title)}">${c.i + 1}${scoreHtml}${corners}</a>`;
         }).join('');

@@ -204,10 +204,19 @@ function chunkStatus(chunk) {
 // A chunk counts as extracted if the extraction marked it done — including 'blocked'
 // (the content filter refused the text; extraction skipped it permanently). Older
 // projects predate the extraction_status field but still carry extracted_terms.
-function isExtracted(chunk) {
+export function isExtracted(chunk) {
     return chunk.extraction_status === 'success'
         || chunk.extraction_status === 'blocked'
         || Array.isArray(chunk.extracted_terms);
+}
+
+/**
+ * Whether the terms of this book come from its chunks one by one, so that a
+ * chunk without them is worth pointing out. A glossary made in a chat comes from
+ * the whole book: no chunk is ever extracted, and none was missed.
+ */
+export function extractsByChunk({ mode, extracted, glossaryCount }) {
+    return extracted > 0 || (mode !== 'chat' && !glossaryCount);
 }
 
 function lastScore(chunk) {
@@ -369,9 +378,10 @@ export function projectSummary(prefix) {
         } catch { glossaryReview = { broken: true }; }
     }
 
+    const mode = projectMode(prefix, state.metadata);
     return {
         prefix,
-        mode: projectMode(prefix, state.metadata),
+        mode,
         // Usage recorded before thinking was counted as output is shown the
         // way it is counted now, without waiting for the next run to resave it.
         metadata: state.metadata?.usage
@@ -380,6 +390,7 @@ export function projectSummary(prefix) {
         total: chunks.length,
         statuses,
         extracted,
+        byChunk: extractsByChunk({ mode, extracted, glossaryCount }),
         glossaryCount,
         glossaryForms,
         glossaryReview,
