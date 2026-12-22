@@ -20,6 +20,18 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-22**
+
+- `5d208d2` — The beginner's guide is written anew: its steps follow the monitor's
+  phases, from installing the program to a book for a reader app.
+- `41874d6` — The monitor names what waits for a decision as the next step: the
+  glossary's findings and the passport's notes before translation; after it, it
+  mentions the assessment. Without an agent a project is made in the mode shown as
+  ticked. The target language is filled in beforehand and cannot be left empty. A
+  book is cut into chunks in seconds, where a text of short lines used to take
+  minutes. Confirmations are shorter, buttons carry no emoji, and the delete button
+  in the glossary's table is no longer cut off.
+
 **2026-12-21**
 
 - `ad0f97f` — Findings are decided the same way on the monitor, in the glossary and
