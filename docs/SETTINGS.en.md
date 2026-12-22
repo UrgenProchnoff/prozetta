@@ -19,12 +19,12 @@ That is the place to begin.
 is a lot of this work: a book costs hundreds of requests, so price and speed matter
 here more than depth.
 
-**The book model** makes the whole-book requests — the passport, the glossary
+**The large model** makes the whole-book requests — the passport, the glossary
 assessment, the translation assessment. There are only a handful, but each one reads the entire
 book, and here depth is exactly what matters. It can be turned off: the passport
 and the assessments then become unavailable, and translation still runs.
 
-The book model has a **thinking level**: how much the model thinks before it
+The large model has a **thinking level**: how much the model thinks before it
 answers — "model decides", low, medium or high. It applies to Google (Gemini)
 only. High gives a more considered answer to a whole-book request, but takes longer,
 and the thinking spends the same "Answer length limit" as the answer itself —
@@ -38,7 +38,7 @@ book's own choice, on the monitor. **"API provider"** — where its requests by
 API go, also while the default is the CLI agent: the "API" tab marks it ★. The
 model and the other fields below are for the API.
 
-The book model's card shows only what works with the API provider chosen. With
+The large model's card shows only what works with the API provider chosen. With
 Google, "Your own computer" and "Another service" the address and key come from
 their cards, and instead of empty boxes one line names the card and says
 whether the key or address is set there. Only "OpenAI-compatible (own address)"

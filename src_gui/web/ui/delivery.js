@@ -168,7 +168,7 @@ export function createDelivery(prefix, ctx) {
             ${/^(claude|gpt)/i.test(model()) ? `<div class="chat-low">${esc(t('chat.claudeWarn'))}</div>` : ''}`;
     }
 
-    function apiHtml() {
+    function apiHtml(turns) {
         const p = provider();
         const why = problem();
         const models = (google?.models || []).filter(m => (m.inputTokenLimit || 0) >= CHAT_MIN_WINDOW)
@@ -179,23 +179,24 @@ export function createDelivery(prefix, ctx) {
                 <label>${esc(t('dv.provider'))} <select data-dv="provider">${apiInfo().providers.map(x =>
                     `<option value="${esc(x.id)}" ${x.id === p?.id ? 'selected' : ''}>${esc(t(API_PROVIDER_LABEL[x.id]))}${x.id === apiInfo().provider ? ' ★' : ''}</option>`).join('')}</select></label>
                 <label>${esc(t('chat.model'))} ${modelField}</label>
-                <span class="cfg-hint" title="${esc(t('dv.limitTitle'))}">${esc(t('dv.limitShow', { n: fmtNum(limit()) }))}</span>
+                ${turns ? `<span class="cfg-hint" title="${esc(t('dv.limitTitle'))}">${esc(t('dv.limitShow', { n: fmtNum(limit()) }))}</span>` : ''}
                 <span class="spacer"></span>
                 <a class="cfg-hint" href="#/settings">${esc(t('dv.settings'))}</a>
             </div>
             ${why ? `<div class="chat-low">${esc(why)}</div>` : ''}
             ${google?.error && p?.id === 'google' ? `<div class="chat-low">${esc(t('dv.modelsFailed', { msg: google.error }))}</div>` : ''}
-            <div class="cfg-hint">${esc(t('dv.apiHint', { limit: fmtNum(limit()) }))}</div>`;
+            <div class="cfg-hint">${esc(turns ? t('dv.apiHint', { limit: fmtNum(limit()) }) : t('dv.apiHintOnce'))}</div>`;
     }
 
-    function html() {
+    /** `turns`: the requests are turns of one chat, not one request on the whole book. */
+    function html(turns = false) {
         const now = via();
         return `<div class="dv">
             <div class="dv-tabs" role="tablist" aria-label="${esc(t('dv.title'))}">
                 ${DELIVERY_TABS.map(([id, label]) => `<button type="button" role="tab" data-via="${id}" aria-selected="${id === now}" title="${esc(t('dv.tabTitle.' + id))}">${esc(t(label))}</button>`).join('')}
             </div>
             <div class="dv-body" role="tabpanel">${
-                now === 'manual' ? `<div class="cfg-hint">${esc(t('dv.manualHint'))}</div>` : now === 'cli' ? cliHtml() : apiHtml()}</div>
+                now === 'manual' ? `<div class="cfg-hint">${esc(t('dv.manualHint'))}</div>` : now === 'cli' ? cliHtml() : apiHtml(turns)}</div>
         </div>`;
     }
 

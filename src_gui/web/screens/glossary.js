@@ -110,7 +110,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
                 <th style="width:8%">${esc(t('gloss.colGender'))}</th>
                 <th>${esc(t('gloss.colNotes'))}</th>
                 <th style="width:60px" title="${esc(t('gloss.colCountTitle'))}">#</th>
-                <th style="width:40px"></th>
+                <th style="width:76px"></th>
             </tr></thead>
             <tbody id="g-body"></tbody>
         </table>

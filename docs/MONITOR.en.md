@@ -37,12 +37,19 @@ One phase map for both modes:
 
 A circle is solid if the phase is done and dashed if it can be skipped. A star
 marks the phase the program recommends next. Under the name, how the phase
-stands: `169/169`, `269 terms`, `10 finding(s), score 7`.
+stands: `169/169`, `terms: 269`, `10 finding(s), score 7`.
 
 Clicking a phase opens its card. Until you choose one yourself, the recommended
 phase is open, and the card follows the recommendation. Once you do something in
-a card, it stays open wherever the recommendation goes. While findings of the
-assessment are undecided, the recommendation is to decide them, and Fixes after.
+a card, it stays open wherever the recommendation goes. 
+The program recommends deciding what waits for a decision first, then going on:
+
+- before translation, the glossary's findings and the passport's notes: until
+  accepted, they do not reach the translator;
+- after the translation's assessment, its findings, and only then Fixes.
+
+When everything is translated, the advice to assemble the text comes with a way
+to the assessment, if there has not been one.
 
 ## The phase card
 
@@ -64,7 +71,7 @@ closed or the action is tried again.
 
 Before the project exists: the mode, the target language, the file suffix
 (`Book_rus.txt`) and, in a chat, the chunk size. **Create the project** cuts the
-book into chunks; no model is called. After: how many chunks, of what size, and
+book into chunks; no model is called. The language and the suffix cannot be changed later. After: how many chunks, of what size, and
 the language.
 
 ### Glossary and passport
@@ -78,7 +85,8 @@ The steps of this phase are rows, each with its state and a button:
   most useful thing to do by hand.
 - **Glossary assessment** — optional. The large model reads the book and the
   glossary and says what is wrong in it. Its findings are decided in the glossary.
-- **Book passport** — optional, chunk by chunk. Whole-book decisions: who
+- **Passport notes** — shown while some are undecided.
+- **Book passport** — chunk by chunk. It can be skipped, but the program recommends it. Whole-book decisions: who
   narrates, formal or informal address, the characters' gender. Without it every
   chunk decides these again.
 - **Narrator map** — shown when there are several narrators and no map. It is

@@ -258,7 +258,8 @@ app.get('/api/projects/:prefix/chat', (req, res) => {
         // a translation belongs to its chunk.
         modeSizes: { chat: modeChunkSize('chat'), chunks: modeChunkSize('chunks') },
         translatedAny: chunks.some(c => c.translation || c.history?.length),
-        defaults: { chunkTokens: Number(config.batch.chunkTokens) || 5000, size: Number(config.batch.size) || 10 },
+        defaults: { chunkTokens: Number(config.batch.chunkTokens) || 5000, size: Number(config.batch.size) || 10,
+            lang: config.translation.targetLanguage || '', suffix: config.translation.langSuffix || '' },
         source: exists ? null : resolveSourceFile(prefix),
         prep,
         reference: exchangeStatus(path.join(p.dir, 'reference')),

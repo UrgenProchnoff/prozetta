@@ -565,7 +565,8 @@ table.glossary .grow > textarea {
 table.glossary .cnt { text-align: center; color: var(--muted); font-size: var(--fs-sm); }
 table.glossary .cnt.zero { color: var(--red); font-weight: 600; }
 table.glossary .del { text-align: center; white-space: nowrap; }
-table.glossary .del .chk { margin: 0 6px 0 0; vertical-align: middle; cursor: pointer; }
+/* The row's fields fill their cells; a checkbox does not. */
+table.glossary .del .chk { width: auto; margin: 0 6px 0 0; vertical-align: middle; cursor: pointer; }
 
 /* --- Monitor --- */
 

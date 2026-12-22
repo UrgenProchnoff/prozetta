@@ -39,7 +39,7 @@ export async function renderDashboard() {
                 <span class="badge" title="${esc(t('dash.pendingTitle'))}">⏳ ${p.statuses.pending + p.statuses.in_progress}</span>
                 <span class="badge" title="${esc(t('dash.extractedTitle'))}">${esc(t('dash.extracted', { done: p.extracted, total: p.total }))}</span>
             </div>
-            ${p.metadata?.usage?.totalCalls ? `<div class="meta usage-line" title="${esc(t('usage.cardTitle'))}">⚡ ${esc(t('usage.cardLine', { calls: fmtNum(p.metadata.usage.totalCalls), tokens: fmtNum(p.metadata.usage.totalTokens) }))}</div>` : ''}
+            ${p.metadata?.usage?.totalCalls ? `<div class="meta usage-line" title="${esc(t('usage.cardTitle'))}">${esc(t('usage.cardLine', { calls: fmtNum(p.metadata.usage.totalCalls), tokens: fmtNum(p.metadata.usage.totalTokens) }))}</div>` : ''}
             <div class="row">
                 <a class="btn" href="#/monitor/${encodeURIComponent(p.prefix)}">${esc(t('dash.monitor'))}</a>
                 <a class="btn" href="#/glossary/${encodeURIComponent(p.prefix)}">${esc(t('dash.glossary'))}</a>
@@ -52,7 +52,7 @@ export async function renderDashboard() {
 
     const newBookCards = data.newBooks.map(b => `
         <div class="card">
-            <div class="title">📄 ${esc(b.prefix)}</div>
+            <div class="title">${esc(b.prefix)}</div>
             <div class="meta">${esc(t('dash.notCreated', { file: b.file }))}</div>
             <div class="row">
                 <a class="btn primary" href="#/monitor/${encodeURIComponent(b.prefix)}">${esc(t('dash.openMonitor'))}</a>

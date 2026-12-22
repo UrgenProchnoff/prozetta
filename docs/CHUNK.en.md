@@ -11,7 +11,7 @@ chunk's state: approved or best effort, how many tokens, how many terms were
 extracted. A "disputed" flag means translator and reviewer could not agree and a
 human should look.
 
-- **🔍 Find** — search and replace across the whole book, see below.
+- **Find** — search and replace across the whole book, see below.
 - **Hide the original** — when you are only working on the translation. The choice
   is remembered as you page through chunks.
 - **Scroll together** — the panes stay at the same place: scroll one and the other
@@ -22,7 +22,7 @@ human should look.
 - **Save** — write the edit.
 - **Save and approve** — write it and mark the chunk approved. This clears the
   "disputed" mark and any edits queued on the chunk from findings: the decision is made,
-  and the next Translation run will not "fix" a text you accepted. A finding whose
+  and Fixes will not "fix" a text you accepted. A finding whose
   quote the edit left alone is open again.
 - **Reset the chunk** — wipe this chunk's translation and history, to translate it
   from scratch. The "disputed" mark and queued edits go with them, since they were
@@ -43,7 +43,7 @@ shows, but offering to jump somewhere ambiguous is worse than not offering.
 
 ## Search and replace across the book
 
-**Ctrl+Shift+F**, or the 🔍 Find button. It searches **every chunk at once**, not
+**Ctrl+Shift+F**, or the "Find" button. It searches **every chunk at once**, not
 just the open one.
 
 - In the translation, the original, or both.
@@ -81,8 +81,8 @@ panel closes: it is permission for the thing being done now.
 ## Queue a correction
 
 The **Queue a correction** button on the toolbar opens a field for an instruction
-to the translator about this chunk. The next Translation run carries it out — it
-fixes the saved translation and has it checked, as with an accepted
+to the translator about this chunk. Fixes carry it out — they
+correct the saved translation and have it checked, as with an accepted
 finding. Select a phrase in the translation before pressing it, and the phrase
 becomes the quote. The same correction can go on other chunks at once: the "also on
 chunks" field takes numbers and ranges (`5, 7-12`), and the search finds chunks by

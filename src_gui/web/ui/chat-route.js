@@ -375,7 +375,7 @@ export function createChatRoute(prefix, ctx) {
                 ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}
             </div>`;
         return `<p class="ph-lead">${esc(t('chat.purpose.' + tool))}</p>
-            ${deliverySection()}
+            ${deliverySection(true)}
             ${phaseSection(t('ph.secOptions'), `<div class="chat-row">${opts}</div>`)}
             ${phaseSection(t('ph.secRequests'), facts
                 + (stage === 'c.prep' && x?.report ? reportHtml(x.report) : '')
@@ -487,7 +487,7 @@ export function createChatRoute(prefix, ctx) {
                 + (noConsole ? '' : ' ' + t('chat.pendingByHand')))}</span><span class="spacer"></span><button data-ch="drop-turn" title="${esc(t('chat.dropTurnTitle'))}">${esc(t('chat.dropTurn'))}</button></div>` : '';
         return `<p class="ph-lead">${esc(t(kind === 'fix' ? 'chat.purpose.fix' : 'chat.purpose.batch'))}</p>
             ${afterLead}
-            ${deliverySection()}
+            ${deliverySection(true)}
             ${phaseSection(t('ph.secChat'), facts)}
             ${phaseSection(t('ph.secOptions'), `<div class="chat-row">${opts}
                 <span class="spacer"></span>
@@ -506,7 +506,7 @@ export function createChatRoute(prefix, ctx) {
     }
 
     /** The tabs of how requests are sent, as a part of the card on a ground of its own. */
-    const deliverySection = () => phaseSection(t('dv.title'), delivery.html(), { panel: true });
+    const deliverySection = (turns = false) => phaseSection(t('dv.title'), delivery.html(turns), { panel: true });
 
     /** The card's body for a step: what it does, how it is sent, its options and requests. */
     function body(stage, { afterLead = '' } = {}) {

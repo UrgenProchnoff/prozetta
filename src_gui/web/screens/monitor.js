@@ -209,7 +209,10 @@ export async function renderMonitor(prefix) {
         return !s.passport || !!s.passport.broken;
     }
 
-    /** What to do next, as { phase, text, sub }: `sub` names the step inside the phase. */
+    /**
+     * What to do next, as { phase, text, sub, also, link }: `sub` names the step
+     * inside the phase, `also` another phase worth going to, `link` a page.
+     */
     function recommend(s) {
         const total = s?.total || 0;
         if (!total) return { phase: 'book', text: t('rec.create') };
@@ -232,15 +235,29 @@ export async function renderMonitor(prefix) {
         // before "the book is translated, assemble it".
         if (queuedOf(s)) return { phase: 'fix', text: isChat() ? t('chat.rec.fix', { n: queuedChunksOf(s) }) : t('rec.adviceQueued', { n: queuedOf(s) }) };
         if (done < total) {
+            // What was proposed and not decided reaches nobody: a glossary
+            // finding is not in the glossary, a proposed note is in no prompt.
+            // Only before translation starts: halfway through, the tabs' counts
+            // say it, and the card stays on the work under way.
+            if (done === 0 && s.glossaryCount && s.glossaryOpen) return { phase: 'prep', sub: 'findings', text: t('rec.glossaryOpen', { n: s.glossaryOpen }) };
             // The passport decides what a single chunk cannot: who narrates,
             // "ты" or "вы", gendered forms. Only before translation starts:
             // arriving halfway, it makes the second half differ from the first.
             if (!isChat() && s.glossaryCount && needsPassport(s) && done === 0) return { phase: 'prep', sub: 'passport', text: t('rec.noPassport') };
+            if (done === 0 && s.passport?.proposed) return { phase: 'prep', sub: 'notes', text: t('rec.notesOpen', { n: s.passport.proposed }) };
             if (mapMissing(s.passport)) return { phase: 'prep', sub: 'povmap', text: t(done ? 'chat.rec.povMapLate' : 'chat.rec.povMap', { n: s.passport.characters }) };
+            // The names are worth a look by a person, and nothing tells whether
+            // they had one: said beside the way on, not instead of it.
+            if (done === 0 && s.glossaryCount) {
+                return { phase: 'translate', text: t('rec.canTranslate', { glossary: s.glossaryCount }), link: { href: `#/glossary/${P}`, label: t('ph.openGlossary') } };
+            }
             if (isChat()) return { phase: 'translate', text: t('chat.rec.batch', { done, total }) };
-            return { phase: 'translate', text: s.glossaryCount ? t('rec.canTranslate', { glossary: s.glossaryCount }) : t('rec.glossaryEmpty') };
+            return { phase: 'translate', text: s.glossaryCount ? t('rec.continue', { done, total }) : t('rec.glossaryEmpty') };
         }
         if (undecidedFindings(s)) return { phase: 'assess', text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
+        // The assessment is optional, but a book ready to be assembled is the
+        // moment to say that there is one.
+        if (bookModelOn(s) && !s.translationReview) return { phase: 'export', text: t('rec.allDoneAssess'), also: 'assess' };
         return { phase: 'export', text: t('rec.allDone') };
     }
 
@@ -387,16 +404,16 @@ export async function renderMonitor(prefix) {
         }
         const m = chatRoute.mode();
         const radio = (mode, desc) => `<label class="ph-mode">
-                <input type="radio" name="ph-mode" id="ph-mode-${mode}" value="${mode}" data-keep ${m === mode ? 'checked' : ''}>
+                <input type="radio" name="ph-mode" id="ph-mode-${mode}" value="${mode}" ${m === mode ? 'checked' : ''}>
                 <span><strong>${esc(t(mode === 'chat' ? 'chat.modeChat' : 'chat.modeChunks'))}</strong>
                 <span class="cfg-hint">${esc(t(desc))}</span></span></label>`;
         return {
             body: `<div class="ph-modes">${radio('chunks', 'ph.modeChunksDesc')}${radio('chat', 'ph.modeChatDesc')}</div>
                 <div class="chat-row">
                     <label>${esc(t('mon.targetLangLabel'))}
-                        <input id="ph-lang" data-keep type="text" placeholder="${esc(t('mon.targetLangPlaceholder'))}" style="width:150px"></label>
+                        <input id="ph-lang" data-keep type="text" value="${esc(c?.defaults?.lang || '')}" placeholder="${esc(t('mon.targetLangPlaceholder'))}" style="width:150px"></label>
                     <label>${esc(t('mon.suffixLabel'))}
-                        <input id="ph-suffix" data-keep type="text" placeholder="rus" style="width:64px" maxlength="20"></label>
+                        <input id="ph-suffix" data-keep type="text" value="${esc(c?.defaults?.suffix || '')}" placeholder="rus" style="width:64px" maxlength="20"></label>
                     ${m === 'chat' ? `<label title="${esc(t('chat.chunkTokensHint'))}">${esc(t('chat.chunkTokens'))}
                         <input id="ph-tokens" data-keep type="number" min="200" step="500" value="${c?.defaults?.chunkTokens || 5000}" style="width:90px"></label>` : ''}
                 </div>`,
@@ -462,15 +479,26 @@ export async function renderMonitor(prefix) {
             link: `<a class="btn" href="#/glossary/${P}">${esc(t('ph.openGlossary'))}</a>` }));
         if (bookModelOn(s) && s?.glossaryCount) {
             const r = s.glossaryReview;
-            rows.push(stepRow({ name: t('ph.assessGlossary'), optional: true, run: 'glossary', call: 'glossary',
-                state: r ? (r.broken ? t('mon.reviewBroken') : roundPrefix(r.round) + (r.score != null ? t('mon.reviewSubScore', { n: r.findings, score: r.score }) : t('mon.reviewSub', { n: r.findings }))) : '' }));
+            rows.push(stepRow({ name: t('ph.assessGlossary'), optional: sub !== 'findings', run: 'glossary', call: 'glossary',
+                state: r ? (r.broken ? t('mon.reviewBroken') : roundPrefix(r.round) + (r.score != null ? t('mon.reviewSubScore', { n: s.glossaryOpen, score: r.score }) : t('mon.reviewSub', { n: s.glossaryOpen }))) : '' }));
         }
         if (!isChat() && bookModelOn(s) && total) {
             const pp = s.passport;
-            rows.push(stepRow({ name: t('ph.passport'), optional: true, run: 'passport', call: 'passport', primary: sub === 'passport' && !byHand(),
+            rows.push(stepRow({ name: t('ph.passport'), optional: sub !== 'passport', run: 'passport', call: 'passport', primary: sub === 'passport',
                 state: pp ? (pp.broken ? t('mon.passportBroken') : t('mon.passportSub', { n: pp.characters, person: t('mon.person.' + (pp.person || 'unknown')) })) : '' }));
-            if (sub === 'passport' && !byHand()) primary = callPrimary(t('ph.passportRun'), 'passport');
+            // By hand, once the request is open its own box has the button to press.
+            if (sub === 'passport') {
+                primary = !byHand() ? callPrimary(t('ph.passportRun'), 'passport')
+                    : manualOpen.has('passport') ? null : { label: t('ph.passportBuild'), run: () => runCall('passport') };
+            }
         }
+        if (s?.passport?.proposed) {
+            rows.push(stepRow({ name: t('ph.passportNotes'), state: t('mon.reviewSub', { n: s.passport.proposed }),
+                link: sub === 'notes' ? '' : `<a class="btn" href="#/passport/${P}">${esc(t('chat.toPassport'))}</a>` }));
+        }
+        // Deciding is done on the page where the findings are: the way there is the next thing to do.
+        if (sub === 'findings') primary = { label: t('ph.decideFindings'), run: () => { location.hash = `#/glossary/${P}`; } };
+        if (sub === 'notes') primary = { label: t('ph.decideNotes'), run: () => { location.hash = `#/passport/${P}`; } };
         if (mapMissing(s?.passport)) {
             rows.push(stepRow({ name: t('ph.povmap'), state: '', link: `<a class="btn" href="#/passport/${P}">${esc(t('chat.toPassport'))}</a>` }));
         }
@@ -583,10 +611,15 @@ export async function renderMonitor(prefix) {
         drawnPhase = ph;
 
         const now = runningPhase();
+        const creating = running && !summary?.total;
+        const goTo = to => ` <button class="btn-inline" data-goto="${to}">${esc(t('ph.goTo', { phase: phaseName(to) }))}</button>`;
         cardEl.innerHTML = phaseCardHtml({
             title: phaseName(ph),
-            next: rec.text,
-            nextHtml: rec.phase !== ph ? ` <button class="btn-inline" data-goto="${rec.phase}">${esc(t('ph.goTo', { phase: phaseName(rec.phase) }))}</button>` : '',
+            // Cutting a long book takes a while, and there is no map to watch yet.
+            next: creating ? t('rec.cutting') : rec.text,
+            nextHtml: creating ? '' : rec.phase !== ph ? goTo(rec.phase)
+                : rec.also ? goTo(rec.also)
+                    : rec.link ? ` <a class="btn-inline" href="${rec.link.href}">${esc(rec.link.label)}</a>` : '',
             body: spec.body,
             tail: spec.tail,
             primary: primaryOf(ph, spec.primary),
@@ -651,13 +684,16 @@ export async function renderMonitor(prefix) {
         if (e.target.id !== 'ph-lang' || suffixTouched) return;
         const ascii = e.target.value.toLowerCase().replace(/[^a-z]/g, '').slice(0, 3);
         const suffix = cardEl.querySelector('#ph-suffix');
-        if (ascii && suffix) suffix.value = ascii;
+        // A name in other letters gives no suffix; the last one would name another language's file.
+        if (suffix) suffix.value = ascii || (e.target.value === chatRoute.data()?.defaults?.lang ? chatRoute.data().defaults.suffix : '');
     });
 
     /** Create the project, in the mode picked, cut at its size. */
     async function createProject() {
         const val = id => cardEl.querySelector('#' + id)?.value.trim() || undefined;
         const tokens = val('ph-tokens');
+        // The language is set once: not taken from the settings behind the person's back.
+        if (!val('ph-lang') || !val('ph-suffix')) throw new Error(t('ph.needLang'));
         await chatRoute.init({ mode: chatRoute.mode(), lang: val('ph-lang'), suffix: val('ph-suffix'), tokens: tokens ? Number(tokens) : undefined });
         // The project card has nothing more to do: the card goes on to the next phase.
         phaseChosen = false;

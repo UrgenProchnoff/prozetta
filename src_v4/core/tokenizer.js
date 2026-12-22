@@ -41,11 +41,57 @@ export function modeChunkSize(mode) {
     return mode === 'chunks' ? chunkSizeOf() : chunkSizeFor(config.batch.chunkTokens);
 }
 
+/**
+ * Splits a text on the tokenizer's added tokens, keeping them: what the
+ * library does with one regular expression of all 6,415, the longest first.
+ * V8 ran that one unevenly, compiling it anew over and over: cutting 10 KB of
+ * short lines took 10.8 s. Every added token opens with one of a few
+ * characters, so only the places where one stands need a look.
+ *
+ * It goes where the library keeps its expression: `text.split(x)` asks x for
+ * Symbol.split, whatever x is.
+ *
+ * @param {string[]} contents
+ * @returns {{[Symbol.split]: (text: string) => string[]}}
+ */
+export function addedTokenSplitter(contents) {
+    const byFirst = new Map();   // first character -> { lengths, longest first; tokens }
+    for (const c of contents) {
+        if (!c) continue;
+        const group = byFirst.get(c[0]) || { lengths: new Set(), tokens: new Set() };
+        group.lengths.add(c.length);
+        group.tokens.add(c);
+        byFirst.set(c[0], group);
+    }
+    for (const group of byFirst.values()) group.lengths = [...group.lengths].sort((a, b) => b - a);
+    return {
+        [Symbol.split](text) {
+            const parts = [];
+            let from = 0;
+            for (let i = 0; i < text.length;) {
+                const group = byFirst.get(text[i]);
+                const length = group?.lengths.find(n => group.tokens.has(text.slice(i, i + n)));
+                if (!length) { i++; continue; }
+                if (i > from) parts.push(text.slice(from, i));
+                parts.push(text.slice(i, i + length));
+                i += length;
+                from = i;
+            }
+            if (from < text.length) parts.push(text.slice(from));
+            return parts;
+        },
+    };
+}
+
 let tokenizer = null;
 
 function initTokenizer() {
     if (!tokenizer) {
         tokenizer = fromPreTrained();
+        // Only where the splitter is exact: no token that takes spaces with it.
+        if (tokenizer.added_tokens_regex && !tokenizer.added_tokens.some(x => x.lstrip || x.rstrip)) {
+            tokenizer.added_tokens_regex = addedTokenSplitter(tokenizer.added_tokens.map(x => x.content));
+        }
     }
     return tokenizer;
 }

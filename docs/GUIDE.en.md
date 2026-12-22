@@ -116,7 +116,7 @@ The book has to be a plain `.txt` file:
 
 ### Load it and translate
 
-1. On the front page (**Projects**) press **"📥 Upload a book (.txt)"** and choose
+1. On the front page (**Projects**) press **"Upload a book (.txt)"** and choose
    the file. The book's **Monitor** page opens.
 2. In the **"Project"** card pick the **"Chunk by chunk"** mode. The other mode,
    **"In a chat"**, translates the whole book in one chat with a model that has a
@@ -226,7 +226,7 @@ The **"Book"** tab in the header opens the assembly page:
   description. Every line becomes its own paragraph.
 - **Cover** — JPEG or PNG up to 10 MB, optional.
 
-The **"⬇ Download FB2"** button assembles the book. Chapters are found
+The **"Download FB2"** button assembles the book. Chapters are found
 automatically from headings in the text — "Chapter 7", "Prologue", short lines in
 caps, numbers standing alone — and "* * *" separators become scene breaks. Beside
 it is a button for plain text, if FB2 is not what you want.
@@ -309,7 +309,7 @@ recomputed.
 document or FB2/EPUB, save or convert it to plain text first (see Step 6).
 
 **A book or project with this name already exists.** Rename the book's file, or
-delete the old project on the front page (the "🗑 Delete" button).
+delete the old project on the front page (the "Delete" button).
 
 **127.0.0.1:3457 is taken by another program.** Start on a different port: in a
 terminal `GUI_PORT=3500 ./start.sh` (Windows: `set GUI_PORT=3500` before running

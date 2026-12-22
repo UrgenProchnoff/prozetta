@@ -2,10 +2,10 @@
 import fs from 'fs';
 import { jobManager } from '../jobs.js';
 import { findingKey, outstandingFindings as translationOutstanding } from '../../src_v4/core/translation_review.js';
-import { findingKey as glossaryFindingKey, outstandingFindings as glossaryOutstanding } from '../../src_v4/core/glossary_review.js';
+import { findingKey as glossaryFindingKey } from '../../src_v4/core/glossary_review.js';
 import { manualKey, parseChunkList, chunksContaining } from '../../src_v4/core/manual_advice.js';
 import { app } from '../app.js';
-import { statePath, transReviewPath, reviewPath, passportPath, readJson, readGlossaryOrEmpty, writeJsonAtomic, validPrefix, chunksUsingTerm } from '../helpers.js';
+import { statePath, transReviewPath, reviewPath, passportPath, readJson, readGlossaryOrEmpty, writeJsonAtomic, validPrefix, chunksUsingTerm, openGlossaryFindings, proposedNotes } from '../helpers.js';
 
 /**
  * Decide a finding from the whole-book review.
@@ -210,18 +210,10 @@ app.get('/api/projects/:prefix/open-findings', (req, res) => {
     const glossary = read(reviewPath(prefix));
     const passport = read(passportPath(prefix));
 
-    let glossaryOpen = 0;
-    if (glossary) {
-        // The book is needed only to weigh a merge, and is left out otherwise.
-        const merges = [...(glossary.findings || []), ...(glossary.transferred || [])].some(f => f.action === 'merge');
-        const { byRow, additions } = glossaryOutstanding(glossary, readGlossaryOrEmpty(prefix),
-            merges ? chunks.map(c => c.original || '').join('\n') : '');
-        glossaryOpen = byRow.reduce((n, list) => n + list.length, 0) + additions.length;
-    }
     res.json({
         monitor: translation ? translationOutstanding(translation, chunks).open.filter(f => !f.queued).length : 0,
-        glossary: glossaryOpen,
-        passport: (passport?.notes || []).filter(n => (n.status || 'proposed') === 'proposed' && String(n.advice || '').trim()).length,
+        glossary: openGlossaryFindings(prefix, glossary, chunks),
+        passport: proposedNotes(passport),
     });
 });
 

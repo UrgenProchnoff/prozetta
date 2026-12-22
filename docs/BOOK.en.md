@@ -42,7 +42,7 @@ leave the page: the marking carries on, and on return you see the same line or
 the finished contents. If marking fails, the reason stays in the card until the
 next run.
 
-**Corrected by hand** — the "✎ Edit" button under the contents. You edit the
+**Corrected by hand** — the "Edit" button under the contents. You edit the
 contents themselves:
 
 - a heading's level — "Part", "Chapter", "Subchapter";
@@ -66,8 +66,8 @@ Either way, a "* * *" separator becomes a scene break.
 
 ## Two buttons
 
-- **⬇ Download FB2** — the book with its cover and contents.
-- **⬇ Download TXT** — the translated text, plain.
+- **Download FB2** — the book with its cover and contents.
+- **Download TXT** — the translated text, plain.
 
 ## When to build
 

@@ -15,7 +15,7 @@ import { entryRegex } from '../src_v4/core/text_stats.js';
 import { normalize as normalizeUsage } from '../src_v4/core/usage_tracker.js';
 import { writeFileAtomic } from '../src_v4/utils/atomic_write.js';
 import { outstandingFindings as reviewOutstanding, adviceQueue, spanIn } from '../src_v4/core/translation_review.js';
-import { findingKey as glossaryFindingKey } from '../src_v4/core/glossary_review.js';
+import { findingKey as glossaryFindingKey, outstandingFindings as glossaryOutstanding } from '../src_v4/core/glossary_review.js';
 import { ROOT, TXT_DIR, CONFIG_PATH } from './app.js';
 
 // --- Helpers ---
@@ -101,6 +101,20 @@ export function readGlossaryOrEmpty(prefix) {
         return Array.isArray(g) ? g : [];
     } catch { return []; }
 }
+
+/** How many findings of the glossary's review nobody has decided on yet. */
+export function openGlossaryFindings(prefix, review, chunks) {
+    if (!review) return 0;
+    // The book is needed only to weigh a merge, and is left out otherwise.
+    const merges = [...(review.findings || []), ...(review.transferred || [])].some(f => f.action === 'merge');
+    const { byRow, additions } = glossaryOutstanding(review, readGlossaryOrEmpty(prefix),
+        merges ? chunks.map(c => c.original || '').join('\n') : '');
+    return byRow.reduce((n, list) => n + list.length, 0) + additions.length;
+}
+
+/** How many of the passport's notes nobody has decided on yet. */
+export const proposedNotes = (passport) => (passport?.notes || [])
+    .filter(n => (n.status || 'proposed') === 'proposed' && String(n.advice || '').trim()).length;
 
 export function writeJsonAtomic(file, data) {
     writeFileAtomic(file, JSON.stringify(data, null, 2));
@@ -261,6 +275,8 @@ export function projectSummary(prefix) {
                 dialogue: p.dialogue?.marker ? p.dialogue : null,
                 // Whether rebuilding it would take back somebody's corrections.
                 edited: handEdited(p),
+                // Notes nobody has decided on: they do not reach a prompt.
+                proposed: proposedNotes(p),
             };
         } catch { passport = { broken: true }; }
     }
@@ -339,9 +355,11 @@ export function projectSummary(prefix) {
     }
 
     let glossaryReview = null;
+    let glossaryOpen = 0;
     if (fs.existsSync(reviewPath(prefix))) {
         try {
             const r = readJson(reviewPath(prefix));
+            glossaryOpen = openGlossaryFindings(prefix, r, chunks);
             // Proposals sent from the translation review make the file without a
             // review having run, and the step is not done by that.
             if (r.generatedAt) glossaryReview = {
@@ -365,6 +383,8 @@ export function projectSummary(prefix) {
         glossaryCount,
         glossaryForms,
         glossaryReview,
+        // Its findings still to decide, those sent from the translation's included.
+        glossaryOpen,
         translationReview,
         // Beside the review rather than inside it: advice outlives the review it
         // came from, and a queue nobody can see is a queue nobody can empty.
