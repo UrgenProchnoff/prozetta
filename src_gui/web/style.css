@@ -1545,6 +1545,9 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .dv-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .dv-row label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-md); }
 .dv-row input[type="number"] { width: 110px; }
+/* A typed model name is long ("vendor/model-version"): the field takes the free width. */
+.dv-model:has(input) { flex: 1 1 420px; max-width: 620px; min-width: 0; }
+.dv-model input { flex: 1 1 auto; min-width: 0; }
 .dv-body .chat-low { font-size: var(--fs-md); }
 .chat-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .chat-row label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-md); }

@@ -178,7 +178,7 @@ export function createDelivery(prefix, ctx) {
         return `<div class="dv-row">
                 <label>${esc(t('dv.provider'))} <select data-dv="provider">${apiInfo().providers.map(x =>
                     `<option value="${esc(x.id)}" ${x.id === p?.id ? 'selected' : ''}>${esc(t(API_PROVIDER_LABEL[x.id]))}${x.id === apiInfo().provider ? ' ★' : ''}</option>`).join('')}</select></label>
-                <label>${esc(t('chat.model'))} ${modelField}</label>
+                <label class="dv-model">${esc(t('chat.model'))} ${modelField}</label>
                 ${turns ? `<span class="cfg-hint" title="${esc(t('dv.limitTitle'))}">${esc(t('dv.limitShow', { n: fmtNum(limit()) }))}</span>` : ''}
                 <span class="spacer"></span>
                 <a class="cfg-hint" href="#/settings">${esc(t('dv.settings'))}</a>
