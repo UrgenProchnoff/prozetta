@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-24**
 
+- `db4b95e` — The agent is chosen on the "CLI agent" tab, agy or claude, with its
+  model, quota and, for claude, the reasoning level. claude can also be the large
+  model. When the agent is switched, the program asks before opening a new chat.
 - `cea4c35` — A book can be translated in a chat through Claude Code: `--agent claude`
   in the command line, beside agy. A chat stays with the agent that opened it;
   switching opens a new one with the old one's summary of decisions.
