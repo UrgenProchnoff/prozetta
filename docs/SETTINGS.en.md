@@ -31,7 +31,7 @@ and the thinking spends the same "Answer length limit" as the answer itself —
 raise it with high. Models that cannot think (Gemma, for instance) refuse such a
 request: check with the Test button after changing it.
 
-**"How to send by default"** — **CLI agent** or **API**. That is how the
+**"How to send by default"** — **CLI agent** (agy or claude) or **API**. That is how the
 large model's requests go for a book that has not picked its own delivery tab
 yet: the passport, the assessments, translating in a chat. By hand is the
 book's own choice, on the monitor. **"API provider"** — where its requests by

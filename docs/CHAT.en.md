@@ -22,8 +22,9 @@ card:
   provider, with a key. See "By API" below.
 
 The chosen tab is remembered for the book, with the agent or provider and the model.
-Until you choose, it is "CLI agent", or "By hand" if the agent is not found. "API" is
-never chosen for you: it may cost money.
+Until you choose, it is set by **"How to send by default"** on the large model's
+card: "CLI agent: agy", "CLI agent: claude" or "API". If the agent picked there
+is not found, it is "By hand". Nothing is sent until you press the button; by API it may cost money.
 
 The ways can be mixed: prepare the book by hand and translate through agy. A
 chat begun one way cannot always be continued another:
@@ -312,7 +313,7 @@ How it works:
 agy is the "CLI agents" card in the settings: whether it is installed, its
 default model, and the quota left. The model chosen there is marked ★ on the
 "CLI agent" tab. If the large model's card says "How to send by default: CLI
-agent", a book that has not picked its tab sends the passport, the assessments
+agent: agy", a book that has not picked its tab sends the passport, the assessments
 and the translation through agy.
 
 One such request may be up to 800 thousand tokens, rather than a free API's
