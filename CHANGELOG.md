@@ -20,6 +20,12 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-24**
+
+- `cea4c35` — A book can be translated in a chat through Claude Code: `--agent claude`
+  in the command line, beside agy. A chat stays with the agent that opened it;
+  switching opens a new one with the old one's summary of decisions.
+
 **2026-12-23**
 
 - `0be6ec4` — The model field for requests by API is wide enough for a long model name.
