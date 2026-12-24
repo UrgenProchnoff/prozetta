@@ -1,8 +1,9 @@
 /**
  * Who carries a chat's requests to the model and brings the answers back.
  *
- *   cli   a command-line agent on its subscription (core/agy_chat.js); it holds
- *         the conversation, so it continues only chats it opened itself
+ *   cli   a command-line agent on its subscription — agy (core/agy_chat.js) or
+ *         claude (core/claude_chat.js); it holds the conversation, so it
+ *         continues only chats it opened itself
  *   api   the large model's provider, with a key (core/api_chat.js); the chat is
  *         sent whole every turn, so it continues any
  *
@@ -13,6 +14,7 @@
 import fs from 'fs';
 import path from 'path';
 import { agyChat, describeUsage } from './agy_chat.js';
+import { claudeChat } from './claude_chat.js';
 import { apiChat, apiTokenLimit, ownTokenLimit } from './api_chat.js';
 import { llmManager } from './llm_client.js';
 import { usageTracker } from './usage_tracker.js';
@@ -21,33 +23,45 @@ import config from '../config.js';
 
 export const VIAS = ['cli', 'api'];
 
+/** The command-line agents, by the name that is also their block in the config. */
+const AGENT_CHATS = { agy: agyChat, claude: claudeChat };
+export const AGENTS = Object.keys(AGENT_CHATS);
+export const DEFAULT_AGENT = 'agy';
+
+/** The agent holding a chat, from a record of them: one kept before there was a choice is agy's. */
+export const agentOf = (agents, chat) => agents?.[chat] || DEFAULT_AGENT;
+
 /** How a carrier is called in a message. */
-export const viaName = (via) => (via === 'api' ? 'the API' : 'agy');
+export const viaName = (via, agent = DEFAULT_AGENT) => (via === 'api' ? 'the API' : agent);
 
 /**
- * `--via`, `--provider`, `--model` and `--effort` off a command line.
+ * `--via`, `--agent`, `--provider`, `--model` and `--effort` off a command line.
+ * `agent` is left undefined when none is named: a chat under way settles it.
  * @param {(name: string) => string|undefined} option
  * @throws {Error} with a message for a person
  */
 export function sendOptions(option) {
     const via = option('via') || 'cli';
+    const agent = option('agent');
     const provider = option('provider');
     if (!VIAS.includes(via)) throw new Error(`--via takes ${VIAS.join(' or ')}.`);
     if (provider && via !== 'api') throw new Error('--provider goes with --via api.');
-    const opts = { via, provider, model: option('model'), effort: option('effort') };
+    if (agent && via !== 'cli') throw new Error('--agent goes with --via cli.');
+    if (agent && !AGENTS.includes(agent)) throw new Error(`--agent takes ${AGENTS.join(' or ')}.`);
+    const opts = { via, agent, provider, model: option('model'), effort: option('effort') };
     // A wrong provider is said before anything is built or sent.
     if (via === 'api') llmManager.getChatSettings(opts);
     return opts;
 }
 
 /** The model a chat sent with these options goes to. */
-export function chatModel({ via, provider, model }) {
-    return via === 'api' ? llmManager.getChatSettings({ provider, model }).conf.modelName : model || config.agy?.model;
+export function chatModel({ via, agent = DEFAULT_AGENT, provider, model }) {
+    return via === 'api' ? llmManager.getChatSettings({ provider, model }).conf.modelName : model || config[agent]?.model;
 }
 
-/** The turns of one chat, by whichever carrier; see agyChat and apiChat. */
-export function sendChat(prompts, { via, ...opts }) {
-    return via === 'api' ? apiChat(prompts, opts) : agyChat(prompts, opts);
+/** The turns of one chat, by whichever carrier; see agyChat, claudeChat and apiChat. */
+export function sendChat(prompts, { via, agent = DEFAULT_AGENT, ...opts }) {
+    return via === 'api' ? apiChat(prompts, opts) : AGENT_CHATS[agent](prompts, opts);
 }
 
 /** Share of the output limit left to the answer; the rest is for reasoning, which spends the same allowance. */
@@ -114,6 +128,7 @@ export function saveChatUsage(root, prefix) {
  * @param {string} [opts.builtAt]     ISO time of the build the prompts come from
  * @param {boolean} [opts.separate]
  * @param {'cli'|'api'} [opts.via]    default cli
+ * @param {'agy'|'claude'} [opts.agent]  by cli; default the one the answers so far came from
  * @param {string} [opts.provider]    by API
  * @param {string} [opts.stage]       what an API's spend is recorded as
  * @param {string} [opts.model]
@@ -126,7 +141,6 @@ export async function sendPromptFiles(items, opts) {
     const log = opts.log || (() => {});
     const via = opts.via || 'cli';
     const byApi = via === 'api';
-    const how = byApi ? 'by API' : 'through agy';
     const built = opts.builtAt ? Date.parse(opts.builtAt) : 0;
     const name = (f) => path.basename(f);
     for (const it of items) {
@@ -139,6 +153,10 @@ export async function sendPromptFiles(items, opts) {
 
     let chat = fs.existsSync(opts.chatFile) ? JSON.parse(fs.readFileSync(opts.chatFile, 'utf-8')) : null;
     if (!chat || Date.parse(chat.builtAt || 0) !== built) chat = { builtAt: opts.builtAt || null, conversations: {}, turns: [] };
+    // An unnamed agent is the one that gave the answers there are.
+    const lastAnswered = answered.lastIndexOf(true) + 1;
+    const agent = byApi ? undefined : opts.agent || agentOf(chat.agents, lastAnswered);
+    const how = byApi ? 'by API' : `through ${agent}`;
     const save = () => fs.writeFileSync(opts.chatFile, JSON.stringify(chat, null, 2));
     const read = (f) => fs.readFileSync(f, 'utf-8');
     const keep = (k) => (turn) => {
@@ -152,23 +170,26 @@ export async function sendPromptFiles(items, opts) {
                 'Raise maxOutputTokens or lower the thinking level of the large model in the settings');
         }
         fs.writeFileSync(items[k].answer, turn.response);
-        if (turn.conversation) chat.conversations[k + 1] = turn.conversation;
+        if (turn.conversation) {
+            chat.conversations[k + 1] = turn.conversation;
+            chat.agents = { ...chat.agents, [k + 1]: agent };
+        }
         // Not left over from an earlier build's agent: this answer is not in it.
         else delete chat.conversations[k + 1];
         chat.via = via;
-        chat.model = chatModel({ ...opts, via });
-        chat.turns.push({ prompt: k + 1, via, usage: turn.usage, context: turn.context, at: new Date().toISOString() });
+        chat.model = chatModel({ ...opts, via, agent });
+        chat.turns.push({ prompt: k + 1, via, ...(agent ? { agent } : {}), usage: turn.usage, context: turn.context, at: new Date().toISOString() });
         save();
         log(`${name(items[k].answer)} saved — ${describeUsage(turn.usage)}.`);
     };
     const run = async (texts, chatSoFar, onTurn) => {
         try {
             await sendChat(texts, {
-                ...chatSoFar, via, provider: opts.provider, model: opts.model, effort: opts.effort,
+                ...chatSoFar, via, agent, provider: opts.provider, model: opts.model, effort: opts.effort,
                 stage: opts.stage, bin: opts.bin, log, onTurn,
             });
         } catch (e) {
-            throw new Error(`${byApi ? 'API' : 'agy'}: ${e.message}. The answers saved so far are kept; run again to ask for the rest.`);
+            throw new Error(`${byApi ? 'API' : agent}: ${e.message}. The answers saved so far are kept; run again to ask for the rest.`);
         }
     };
 
@@ -186,9 +207,9 @@ export async function sendPromptFiles(items, opts) {
         throw new Error(`${name(items[first].answer)} is missing while later answers are there: answers come in order. ` +
             'Remove the later ones or add the missing one.');
     }
-    const conversation = !byApi && first > 0 ? chat.conversations[first] : undefined;
+    const conversation = !byApi && first > 0 && agentOf(chat.agents, first) === agent ? chat.conversations[first] : undefined;
     if (!byApi && first > 0 && !conversation) {
-        throw new Error(`The answers before ${name(items[first].prompt)} were not made through agy, so there is no conversation ` +
+        throw new Error(`The answers before ${name(items[first].prompt)} were not made through ${agent}, so there is no conversation ` +
             `to continue: send it by API, or by hand in the chat they came from.`);
     }
     const history = byApi ? items.slice(0, first).map(it => ({ prompt: read(it.prompt), answer: read(it.answer) })) : undefined;

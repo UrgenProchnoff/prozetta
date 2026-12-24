@@ -295,6 +295,21 @@ const defaults = {
         partBytes: 40000,
         partLines: 700,
     },
+
+    // --- A chat through the claude CLI (core/claude_chat.js) ---
+    // The same through Claude Code, on its subscription: the quota is the one
+    // Claude Code itself spends.
+    claude: {
+        bin: 'claude',
+        model: 'claude-sonnet-5-6',
+        // low | medium | high | xhigh | max, as far as the model has them.
+        effort: 'high',
+        // Tokens at which claude would swap the conversation for a summary of
+        // it. The whole window: a chat is kept under it by the program.
+        compactAt: 1000000,
+        // Reasoning and answer together.
+        maxOutputTokens: 128000,
+    },
 };
 
 // --- GUI overrides ---

@@ -29,7 +29,7 @@
  *       later new chat takes the latest summary there is.
  *
  *   node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat|--same-chat]
- *                                     [--no-summary] [--via cli|api] [--provider NAME]
+ *                                     [--no-summary] [--via cli|api] [--agent agy|claude] [--provider NAME]
  *                                     [--model NAME] [--effort LEVEL] [--force] [--dry-run]
  *       The same turns, sent instead of pasted: build, send, save the answer as
  *       batch/answer_NNN.txt, import — --turns of them, or until the book is
@@ -39,10 +39,13 @@
  *       --dry-run sends and writes nothing: it prints, as one line of JSON, what
  *       the next turn would be and how many tokens would go.
  *
- *       --via cli (the default): the agy CLI (core/agy_chat.js). Each chat is
- *       one agy conversation, recorded in the session, so the next turn
+ *       --via cli (the default): a command-line agent, --agent agy
+ *       (core/agy_chat.js) or claude (core/claude_chat.js); without --agent, the
+ *       one holding the current chat, or agy. Another agent than that one opens
+ *       a new chat, after the old one's summary by its own agent. Each chat is
+ *       one conversation of the agent's, recorded in the session, so the next turn
  *       continues it and its earlier turns come from the cache. The chat's size
- *       after a turn is agy's own count, as --chat-tokens would be. A chat
+ *       after a turn is the agent's own count, as --chat-tokens would be. A chat
  *       opened by hand cannot be continued: go on by hand, or --new-chat.
  *
  *       --via api: the large model's provider, or --provider (core/api_chat.js).
@@ -87,7 +90,7 @@ import {
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import { describeUsage } from '../core/agy_chat.js';
 import { countTokens } from '../core/tokenizer.js';
-import { sendChat, sendOptions, batchSettings, chatModel, viaName } from '../core/chat_send.js';
+import { sendChat, sendOptions, batchSettings, chatModel, viaName, agentOf } from '../core/chat_send.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
 
@@ -118,7 +121,8 @@ if (!['next', 'fix', 'import', 'summary', 'drop', 'status', 'run'].includes(comm
         '       node src_v4/tools/batch.js import <project> [answer files...] [--turn N] [--chat-tokens N]\n' +
         '       node src_v4/tools/batch.js summary <project>\n' +
         '       node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat|--same-chat] [--no-summary]\n' +
-        '                                         [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL] [--force] [--dry-run]\n' +
+        '                                         [--via cli|api] [--agent agy|claude] [--provider NAME] [--model NAME]\n' +
+        '                                         [--effort LEVEL] [--force] [--dry-run]\n' +
         '       node src_v4/tools/batch.js drop   <project>\n' +
         '       node src_v4/tools/batch.js status <project> [--chat-tokens N]');
 }
@@ -162,6 +166,10 @@ if (command === 'run') {
     try { sending = sendOptions(option); } catch (e) { die(e.message); }
 }
 const byApi = sending.via === 'api';
+const holder = (epoch) => agentOf(session.agents, epoch);
+if (!byApi) sending.agent ||= holder(session.epoch);
+// A conversation is one agent's: another one opens a chat of its own.
+const changesAgent = () => !byApi && Boolean(session.conversations?.[session.epoch]) && holder(session.epoch) !== sending.agent;
 const settings = batchSettings(sending.via, sending);
 // The chat's size as the console shows it, read off by a person.
 const chatTokensArg = option('chat-tokens');
@@ -413,7 +421,7 @@ const withBook = !(byApi && runKind === 'fix');
 if (command === 'run' && dryRun) {
     // A turn without its answer would be built again, so it does not count.
     session = dropUnansweredTurn(session);
-    const turn = composeTurn(runKind, { size: option('size'), newChat: flag('new-chat'), sameChat: flag('same-chat'), withBook })?.turn;
+    const turn = composeTurn(runKind, { size: option('size'), newChat: flag('new-chat') || changesAgent(), sameChat: flag('same-chat'), withBook })?.turn;
     const leaving = session.epoch;
     // As the run below decides it.
     const asksSummary = turn?.newChat && leaving >= 1 && !flag('no-summary') && !readSummary(leaving)
@@ -438,19 +446,19 @@ if (command === 'run' && !dryRun) {
     let sameChat = flag('same-chat');
     const noSummary = flag('no-summary');
     const conversations = () => session.conversations || {};
-    const send = async (text, epoch, what) => {
+    const send = async (text, epoch, what, by = sending) => {
         try {
             return await sendChat([text], {
-                ...sending, stage: kind === 'fix' ? 'chat_fix' : 'chat_batch',
+                ...by, stage: kind === 'fix' ? 'chat_fix' : 'chat_batch',
                 ...(byApi ? { history: chatHistory(epoch) } : { conversation: conversations()[epoch] }),
                 log: (line) => console.log(line),
             });
         } catch (e) {
-            die(`${byApi ? 'API' : 'agy'}, ${what}: ${e.message}.`);
+            die(`${byApi ? 'API' : by.agent}, ${what}: ${e.message}.`);
         }
     };
     // Can this carrier go on with that chat? By API always — the files are the
-    // chat; agy only where it holds the conversation.
+    // chat; an agent only where it holds the conversation.
     const canContinue = (epoch) => byApi || Boolean(conversations()[epoch]);
     if (byApi) console.log(`By API: ${chatModel(sending)}; a chat of up to ${Math.round(settings.epochTokens / 1000)}k tokens.`);
 
@@ -458,6 +466,13 @@ if (command === 'run' && !dryRun) {
     if (last && !last.importedAt) {
         if (!flag('force')) die(`Turn ${last.n} has no answer imported yet. Import it, or pass --force to build it again and send it.`);
         takeBack();
+    }
+
+    // Taking a turn back may have gone back to a chat before this one.
+    if (changesAgent()) {
+        if (sameChat) die(`Chat ${session.epoch} is held by ${holder(session.epoch)}, and ${sending.agent} cannot go on in it.`);
+        console.log(`Chat ${session.epoch} is held by ${holder(session.epoch)}: ${sending.agent} opens a new one.`);
+        newChat = true;
     }
 
     for (let sent = 0; sent < maxTurns; sent++) {
@@ -479,14 +494,16 @@ if (command === 'run' && !dryRun) {
                 writeSession(session);
                 console.log(`Leaving chat ${leaving}: asking it for the summary of its decisions first.`);
                 const { turns } = await send(getPrompts(config.translation.promptLang).batch.summary(), leaving, 'summary of decisions ' +
-                    '(to go on without one, pass --no-summary)');
+                    '(to go on without one, pass --no-summary)',
+                    // The agent that holds the chat; a model named for another is not its.
+                    byApi || holder(leaving) === sending.agent ? sending : { via: 'cli', agent: holder(leaving) });
                 fs.writeFileSync(summaryFile(leaving), turns[0].response.trim() + '\n');
                 console.log(`${summaryFile(leaving)} saved — ${describeUsage(turns[0].usage)}.`);
                 built = buildNextTurn(kind, { size, withBook });
             } else if (!noSummary) {
                 session = dropUnansweredTurn(session);
                 writeSession(session);
-                die(`Chat ${leaving} was not held through agy, so it cannot be asked for its summary here. ` +
+                die(`Chat ${leaving} was not held by an agent, so it cannot be asked for its summary here. ` +
                     `Ask it by hand (\`summary\`) or with --via api, or pass --no-summary to open the new chat without one.`);
             }
         }
@@ -495,10 +512,10 @@ if (command === 'run' && !dryRun) {
         if (!turn.newChat && !canContinue(turn.epoch)) {
             session = dropUnansweredTurn(session);
             writeSession(session);
-            die(`Chat ${turn.epoch} holds turns that did not go through agy, and agy cannot continue it. ` +
-                `Go on by hand or with --via api, or pass --new-chat to open one through agy.`);
+            die(`Chat ${turn.epoch} holds turns that did not go through ${sending.agent}, which cannot continue it. ` +
+                `Go on by hand or with --via api, or pass --new-chat to open one through ${sending.agent}.`);
         }
-        console.log(`Sending turn ${turn.n} through ${viaName(sending.via)}${turn.newChat ? ` in a new chat (chat ${turn.epoch})` : `, chat ${turn.epoch}`}.`);
+        console.log(`Sending turn ${turn.n} through ${viaName(sending.via, sending.agent)}${turn.newChat ? ` in a new chat (chat ${turn.epoch})` : `, chat ${turn.epoch}`}.`);
         const { turns, conversation: id } = await send(built.text, turn.epoch, `turn ${turn.n}`);
         const answerPath = path.join(paths.batchDir, `answer_${pad(turn.n)}.txt`);
         fs.writeFileSync(answerPath, turns[0].response);
@@ -507,6 +524,7 @@ if (command === 'run' && !dryRun) {
         session = {
             ...session,
             conversations: id ? { ...others, [turn.epoch]: id } : others,
+            ...(id ? { agents: { ...session.agents, [turn.epoch]: sending.agent } } : {}),
             turns: session.turns.map(t => (t.n === turn.n ? { ...t, via: sending.via } : t)),
         };
         writeSession(session);

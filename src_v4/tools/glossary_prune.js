@@ -10,8 +10,8 @@
  *       answer is a list of removals, small enough to come back in one go.
  *       --target is the size the glossary should come under (default 800).
  *
- *   node src_v4/tools/glossary_prune.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]
- *       Send the prompt instead of carrying it by hand: through the agy CLI, or
+ *   node src_v4/tools/glossary_prune.js run <project> [--via cli|api] [--agent agy|claude] [--provider NAME] [--model NAME] [--effort LEVEL]
+ *       Send the prompt instead of carrying it by hand: through a CLI agent, agy or claude, or
  *       with --via api to the large model's provider (core/chat_send.js),
  *       and save the answer as prune/answer.txt.
  *
@@ -55,7 +55,7 @@ function option(name) {
 
 if (!['build', 'run', 'apply'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/glossary_prune.js build <project> [--target N]\n' +
-        '       node src_v4/tools/glossary_prune.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]\n' +
+        '       node src_v4/tools/glossary_prune.js run <project> [--via cli|api] [--agent agy|claude] [--provider NAME] [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/glossary_prune.js apply <project> [--model NAME] [--replace]');
 }
 const paths = projectPaths(ROOT, prefix);
@@ -114,7 +114,7 @@ if (command === 'build') {
     console.log(`Glossary: ${glossary.length} entries, ${once} found in one chunk, ${new Set(groups.filter(g => g != null)).size} group(s) of forms. Target: under ${target}.`);
     console.log(`  ${out} — ~${Math.round(countTokens(text) / 1000)}k tokens`);
     console.log(`Give it to a NEW chat of a model with a 1M window, save the answer as ${path.join(dir, 'answer.txt')} — ` +
-        `or send it (add --via api for the API instead of agy): node src_v4/tools/glossary_prune.js run ${prefix}.`);
+        `or send it (add --agent claude for claude instead of agy, --via api for the API): node src_v4/tools/glossary_prune.js run ${prefix}.`);
     console.log(`Then: node src_v4/tools/glossary_prune.js apply ${prefix}`);
 }
 

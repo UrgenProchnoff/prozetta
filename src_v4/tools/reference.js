@@ -14,8 +14,8 @@
  *       the glossary whole; the answer, a list of edits, is what would not fit
  *       in one go, so the glossary is sent in parts (about 400 entries each).
  *
- *   node src_v4/tools/reference.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]
- *       Send the prompts instead of carrying them by hand: through the agy CLI,
+ *   node src_v4/tools/reference.js run <project> [--via cli|api] [--agent agy|claude] [--provider NAME] [--model NAME] [--effort LEVEL]
+ *       Send the prompts instead of carrying them by hand: through a CLI agent, agy or claude,
  *       or with --via api to the large model's provider (core/chat_send.js):
  *       one conversation for all the parts, or one each when built --separate.
  *       Each answer is saved as its turn ends; run again after a failure, it
@@ -67,7 +67,7 @@ function flag(name) {
 
 if (!['build', 'run', 'apply'].includes(command) || !prefix) {
     die('Usage: node src_v4/tools/reference.js build <project> <reference.txt> [--parts N] [--book] [--separate]\n' +
-        '       node src_v4/tools/reference.js run <project> [--via cli|api] [--provider NAME] [--model NAME] [--effort LEVEL]\n' +
+        '       node src_v4/tools/reference.js run <project> [--via cli|api] [--agent agy|claude] [--provider NAME] [--model NAME] [--effort LEVEL]\n' +
         '       node src_v4/tools/reference.js apply <project> [--model NAME] [--replace]');
 }
 const paths = projectPaths(ROOT, prefix);
@@ -130,7 +130,7 @@ if (command === 'build') {
     console.log(separate
         ? 'Each is whole: give each to a NEW chat of a model with a 1M window, and save each answer as'
         : 'Paste them one after another into ONE chat of a model with a 1M window, and save each answer as');
-    console.log(`${path.join(dir, 'answer_1.txt')}, answer_2.txt … — or send them (add --via api for the API instead of agy): node src_v4/tools/reference.js run ${prefix}.`);
+    console.log(`${path.join(dir, 'answer_1.txt')}, answer_2.txt … — or send them (add --agent claude for claude instead of agy, --via api for the API): node src_v4/tools/reference.js run ${prefix}.`);
     console.log(`Then: node src_v4/tools/reference.js apply ${prefix}`);
 }
 
