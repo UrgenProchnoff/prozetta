@@ -42,6 +42,20 @@ test('through the CLI agent: agy, its model, its window', (t) => {
     assert.equal(llmManager.getBookSettings().provider, 'google', 'the route is taken back after');
 });
 
+test('through claude: the agent the route or the settings name, its own window', (t) => {
+    settings(t);
+    withBookRoute({ via: 'cli', agent: 'claude', effort: 'low' }, () => {
+        const { provider, conf } = llmManager.getBookSettings();
+        assert.equal(provider, 'claude');
+        assert.equal(conf.modelName, config.claude.model);
+        assert.equal(conf.effort, 'low');
+        assert.equal(bookCallBudget(), config.claude.bookTokenBudget);
+    });
+    config.book_model.provider = 'claude';
+    withBookRoute({ via: 'cli' }, () => assert.equal(llmManager.getBookSettings().provider, 'claude'));
+    withBookRoute({ via: 'api' }, () => assert.equal(llmManager.getBookSettings().provider, 'google'));
+});
+
 test('by API to another provider: its model and its own limit, unless the route names a model', (t) => {
     settings(t);
     withBookRoute({ via: 'api', provider: 'local' }, () => {

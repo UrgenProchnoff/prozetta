@@ -3,6 +3,7 @@
 import { app, esc, api, toast, fmtDate, setCrumbs, crumbHome, setHelp } from '../ui/core.js';
 import { t } from '../i18n.js';
 import { ask, askFields } from '../ui/dialog.js';
+import { CLI_AGENTS, quotaFor, quotaName } from '../ui/delivery.js';
 import { translatorGaps, PROVIDER_GROUP } from '../ui/readiness.js';
 
 export async function renderSettings() {
@@ -61,12 +62,12 @@ export async function renderSettings() {
             input = `<input type="checkbox" id="${id}" data-type="bool" data-orig="${f.value ? '1' : ''}" ${f.value ? 'checked' : ''}>`;
         } else if (groupId === 'book_model' && f.key === 'provider') {
             // How a book's large-model requests go until it chooses: through a
-            // CLI agent or by API. Stored as book_model.provider — 'agy', or the
+            // CLI agent or by API. Stored as book_model.provider — an agent, or the
             // API provider, which is then the next field's choice too. The
             // stored field is kept, hidden, and follows the two visible ones.
-            const via = f.value === 'agy' ? 'cli' : 'api';
+            const via = isAgent(f.value) ? f.value : 'api';
             input = `<select id="cfg-book-via">
-                    <option value="cli" ${via === 'cli' ? 'selected' : ''}>${esc(t('settings.viaCli'))}</option>
+                    ${CLI_AGENTS.map(a => `<option value="${a}" ${via === a ? 'selected' : ''}>${esc(t('settings.viaCli'))}: ${a}</option>`).join('')}
                     <option value="api" ${via === 'api' ? 'selected' : ''}>${esc(t('settings.viaApi'))}</option>
                 </select>
                 <select id="${id}" data-type="string" data-orig="${esc(f.value)}" hidden>${BOOK_PROVIDERS.map(v =>
@@ -76,10 +77,10 @@ export async function renderSettings() {
             // failure it produces ("Invalid provider in book_model: gugle")
             // arrives only when a book pass is run, long after the mistake.
             const current = bookField('provider')?.value;
-            const shown = current && current !== 'agy' ? current : (f.value || 'google');
-            // With agy and nothing stored, Google is what is in effect: saving it
+            const shown = current && !isAgent(current) ? current : (f.value || 'google');
+            // With an agent and nothing stored, Google is what is in effect: saving it
             // unchanged writes nothing.
-            const orig = f.value || (current === 'agy' ? 'google' : '');
+            const orig = f.value || (isAgent(current) ? 'google' : '');
             input = `<select id="${id}" data-type="string" data-orig="${esc(orig)}">${API_PROVIDERS.map(v =>
                 `<option value="${esc(v)}" ${shown === v ? 'selected' : ''}>${esc(providerName(v))}</option>`).join('')}</select>${hint}`;
         } else if (groupId === 'book_model' && f.key === 'thinkingLevel') {
@@ -123,9 +124,10 @@ export async function renderSettings() {
     const PRESET_GROUP = 'groq_model';
     // 'openai' exists only here: the large model's own OpenAI-compatible
     // endpoint, with no card of its own to inherit an address from.
-    // 'agy' too: the agy CLI on its subscription, with no address or key.
-    const BOOK_PROVIDERS = ['google', 'local', 'groq', 'openai', 'agy'];
-    const API_PROVIDERS = BOOK_PROVIDERS.filter(p => p !== 'agy');
+    // The command-line agents too: on a subscription, with no address or key.
+    const API_PROVIDERS = ['google', 'local', 'groq', 'openai'];
+    const BOOK_PROVIDERS = [...API_PROVIDERS, ...CLI_AGENTS];
+    const isAgent = (p) => CLI_AGENTS.includes(p);
     const providerName = (p) => {
         const gid = Object.keys(groupProvider).find(k => groupProvider[k] === p);
         return gid ? t('cfg.group.' + gid) : t('cfg.provider.' + p);
@@ -201,7 +203,7 @@ export async function renderSettings() {
             ${groupDesc.startsWith('cfg.') ? '' : `<div class="cfg-groupdesc">${esc(groupDesc)}</div>`}
             ${presetsHtml(g)}
             ${g.fields.map(f => fieldHtml(g.id, f)
-                + (isBook && f.key === 'provider' ? `<div class="cfg-desc cfg-book-agy" hidden>${esc(t('settings.bookAgyModel'))}</div>` : '')
+                + (isBook && f.key === 'provider' ? `<div class="cfg-desc cfg-book-agent" hidden>${esc(t('settings.bookAgentModel'))}</div>` : '')
                 + (isBook && f.key === 'apiProvider' ? bookConnHtml() : '')).join('')}
             ${modelsPickerHtml(g)}
         </div>`;
@@ -217,31 +219,38 @@ export async function renderSettings() {
         </div>`;
     }
 
-    // The command-line agents, a provider card like the others: whether each is
-    // there, its default model, and how much of the subscription remains. One
-    // so far, agy. There is no address, key, timeout or rate to set — agy is
+    // The command-line agents, a provider card like the others: for each,
+    // whether it is there, its default model, and how much of the subscription
+    // remains. There is no address, key, timeout or rate to set — an agent is
     // signed in on its own and keeps its own pace.
+    const agentDefaults = data.agents || {};
     function cliAgentsCardHtml() {
         return `<div class="card cfg-group cfg-agents" data-group="agents">
             <div class="title"><span class="cfg-title-name">${esc(t('settings.cliAgents'))}</span></div>
             <div class="cfg-groupdesc">${esc(t('settings.cliAgentsDesc'))}</div>
-            <div class="cfg-name cfg-agent-name">agy</div>
-            ${agyPanelHtml()}
+            ${CLI_AGENTS.map(agentPanelHtml).join('')}
         </div>`;
     }
 
-    function agyPanelHtml() {
-        return `<div class="cfg-agy-panel">
+    function agentPanelHtml(id) {
+        const { model, effort } = agentDefaults[id] || {};
+        const select = (key, value) => `<select id="cfg-${id}-${key}" data-orig="${esc(value || '')}"><option value="${esc(value || '')}">${esc(value || '—')}</option></select>`;
+        return `<div class="cfg-name cfg-agent-name">${id}</div>
+        <div class="cfg-agent-panel" data-agent="${id}">
             <div class="cfg-field">
-                <label for="cfg-agy-model"><span class="cfg-name">${esc(t('cfg.label.modelName'))}</span><span class="cfg-key">agy.model</span></label>
+                <label for="cfg-${id}-model"><span class="cfg-name">${esc(t('cfg.label.modelName'))}</span><span class="cfg-key">${id}.model</span></label>
                 <div class="cfg-input">
-                    <select id="cfg-agy-model" data-orig="${esc(data.agy?.model || '')}"><option value="${esc(data.agy?.model || '')}">${esc(data.agy?.model || '—')}</option></select>
-                    <button class="btn" type="button" id="cfg-agy-refresh">${esc(t('cfg.agyRefresh'))}</button>
+                    ${select('model', model)}
+                    <button class="btn" type="button" data-agent-refresh="${id}">${esc(t('cfg.agentRefresh'))}</button>
                 </div>
-                <div class="cfg-desc">${esc(t('cfg.agyModelDesc'))}</div>
+                <div class="cfg-desc">${esc(t('cfg.agentModelDesc.' + id))}</div>
             </div>
-            <div class="cfg-agy-quota" id="cfg-agy-quota"></div>
-            <div class="cfg-desc cfg-agy-note">${esc(t('cfg.agyNote'))}</div>
+            ${effort ? `<div class="cfg-field">
+                <label for="cfg-${id}-effort"><span class="cfg-name">${esc(t('cfg.label.thinkingLevel'))}</span><span class="cfg-key">${id}.effort</span></label>
+                <div class="cfg-input">${select('effort', effort)}</div>
+            </div>` : ''}
+            <div class="cfg-agent-quota" id="cfg-${id}-quota"></div>
+            <div class="cfg-desc cfg-agent-note">${esc(t('cfg.agentNote.' + id))}</div>
         </div>`;
     }
 
@@ -307,7 +316,7 @@ export async function renderSettings() {
         const { gaps, gid } = readiness(provider);
         const model = groups.find(g => g.id === gid)?.fields.find(f => f.key === 'modelName')?.value || '—';
         const bookOn = bookField('enabled')?.value !== false;
-        const bookName = (bookProvider === 'agy' ? `agy · ${data.agy?.model || '—'}` : bookField('modelName')?.value) || '—';
+        const bookName = (isAgent(bookProvider) ? `${bookProvider} · ${agentDefaults[bookProvider]?.model || '—'}` : bookField('modelName')?.value) || '—';
         const rows = [
             `<div class="rd-row"><span class="rd-mark ${gaps.length ? 'bad' : 'ok'}">${gaps.length ? '✗' : '✓'}</span>
                 ${esc(t('settings.rdTranslator', { where: providerLabel(provider), model }))}</div>`,
@@ -420,14 +429,14 @@ export async function renderSettings() {
     const bookProviderEl = document.getElementById(fieldId('book_model', 'provider'));
     const bookViaEl = document.getElementById('cfg-book-via');
     const bookApiEl = document.getElementById(fieldId('book_model', 'apiProvider'));
-    // The API the large model uses: the stored provider, or with agy the API one.
-    const apiProvider = () => (bookProvider === 'agy' ? bookApiEl?.value || 'google' : bookProvider);
+    // The API the large model uses: the stored provider, or with an agent the API one.
+    const apiProvider = () => (isAgent(bookProvider) ? bookApiEl?.value || 'google' : bookProvider);
     function syncBookProvider() {
-        bookProvider = bookViaEl?.value === 'cli' ? 'agy' : bookApiEl?.value || 'google';
+        bookProvider = isAgent(bookViaEl?.value) ? bookViaEl.value : bookApiEl?.value || 'google';
         if (bookProviderEl) bookProviderEl.value = bookProvider;
-        // apiProvider is stored only while agy is the way: otherwise it is the
+        // apiProvider is stored only while an agent is the way: otherwise it is the
         // provider itself, and an empty value keeps the file as it was.
-        if (bookApiEl) bookApiEl.dataset.store = bookProvider === 'agy' ? '1' : '';
+        if (bookApiEl) bookApiEl.dataset.store = isAgent(bookProvider) ? '1' : '';
         document.querySelectorAll('.cfg-group[data-provider]').forEach(card =>
             card.classList.toggle('cfg-uses-book', card.dataset.provider === apiProvider()));
         updateBookOwnFields();
@@ -438,7 +447,7 @@ export async function renderSettings() {
     // The card shows what works for the provider chosen, and hides the rest —
     // hidden, not dropped, so switching back brings the rows as they were.
     //   off:            the switch alone; nothing else is used.
-    //   agy:            its own panel (model from agy's list, quota).
+    //   an agent:       its own panel (model from its list, quota).
     //   'openai':       its own address and key.
     //   the three cards: the connection is borrowed, and named in one line.
     //   thinking level: Google only — the others never receive it.
@@ -446,7 +455,6 @@ export async function renderSettings() {
     function updateBookOwnFields() {
         const enabledEl = document.getElementById(fieldId('book_model', 'enabled'));
         const on = !enabledEl || enabledEl.checked;
-        const agy = bookProvider === 'agy';
         // The API fields describe the API the large model uses, even while
         // the way by default is the agent: the API tab goes there.
         const own = apiProvider() === 'openai';
@@ -470,8 +478,8 @@ export async function renderSettings() {
         drawBookConn();
         const picker = card.querySelector('.cfg-models');
         if (picker) picker.hidden = !on || !google;
-        const agyLine = card.querySelector('.cfg-book-agy');
-        if (agyLine) agyLine.hidden = !on || !agy;
+        const agentLine = card.querySelector('.cfg-book-agent');
+        if (agentLine) agentLine.hidden = !on || !isAgent(bookProvider);
     }
 
     /** "From the Google card · key set": where the connection comes from, and whether it is there. */
@@ -485,10 +493,10 @@ export async function renderSettings() {
         let what;
         if (apiProvider() === 'google') {
             const set = !!input('apiKey')?.value.trim() || !!field('apiKey')?.set;
-            what = `<span class="${set ? '' : 'cfg-agy-low'}">${esc(t(set ? 'cfg.bookConnKeySet' : 'cfg.bookConnKeyUnset'))}</span>`;
+            what = `<span class="${set ? '' : 'cfg-agent-low'}">${esc(t(set ? 'cfg.bookConnKeySet' : 'cfg.bookConnKeyUnset'))}</span>`;
         } else {
             const url = (input('baseUrl')?.value ?? field('baseUrl')?.value ?? '').trim();
-            what = url ? esc(t('cfg.bookConnUrl', { url })) : `<span class="cfg-agy-low">${esc(t('cfg.bookConnNoUrl'))}</span>`;
+            what = url ? esc(t('cfg.bookConnUrl', { url })) : `<span class="cfg-agent-low">${esc(t('cfg.bookConnNoUrl'))}</span>`;
         }
         el.innerHTML = `${esc(from)} · ${what}`;
     }
@@ -498,65 +506,66 @@ export async function renderSettings() {
     }
     document.getElementById(fieldId('book_model', 'enabled'))?.addEventListener('change', updateBookOwnFields);
 
-    let agyLoaded = false;
-    let agyStatus = null;
+    const agentState = {};    // { status, models } by agent
 
-    /** agy's models and quota, asked once per visit (both are free to ask). */
-    async function loadAgyPanel(fresh = false) {
-        if (agyLoaded && !fresh) return;
-        agyLoaded = true;
-        const sel = document.getElementById('cfg-agy-model');
-        const quotaEl = document.getElementById('cfg-agy-quota');
+    /** An agent's models and quota, asked once per visit (both are free to ask). */
+    async function loadAgentPanel(id, fresh = false) {
+        const sel = document.getElementById(`cfg-${id}-model`);
+        const quotaEl = document.getElementById(`cfg-${id}-quota`);
         if (!sel || !quotaEl) return;
-        quotaEl.textContent = t('cfg.agyChecking');
-        let models;
+        quotaEl.textContent = t('cfg.agentAsking', { agent: id });
+        let models, status;
         try {
-            [models, agyStatus] = await Promise.all([
-                api(fresh ? '/api/agy/models?fresh=1' : '/api/agy/models'),
-                api(fresh ? '/api/agy?fresh=1' : '/api/agy'),
+            [models, status] = await Promise.all([
+                api(fresh ? `/api/agents/${id}/models?fresh=1` : `/api/agents/${id}/models`),
+                api(fresh ? `/api/agents/${id}?fresh=1` : `/api/agents/${id}`),
             ]);
         } catch (e) {
             quotaEl.textContent = t('common.error', { msg: e.message });
             return;
         }
-        if (!models.installed || !agyStatus.installed) {
-            quotaEl.innerHTML = `<span class="cfg-agy-low">${esc(t('cfg.agyMissing'))}</span>`;
+        agentState[id] = { status, models: models.models };
+        if (!models.installed || !status.installed) {
+            quotaEl.innerHTML = `<span class="cfg-agent-low">${esc(t('cfg.agentMissing', { agent: id }))}</span>`;
             return;
         }
         const current = sel.value || sel.dataset.orig;
         const ids = models.models.map(m => m.id);
-        // A saved model agy no longer offers stays listed, marked, rather than
+        // A saved model no longer offered stays listed, marked, rather than
         // being swapped for another behind the person's back.
-        const list = ids.includes(current) || !current ? models.models : [{ id: current, name: t('cfg.agyGone') }, ...models.models];
+        const list = ids.includes(current) || !current ? models.models : [{ id: current, name: t('cfg.agentGone') }, ...models.models];
         sel.innerHTML = list.map(m => `<option value="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.name)} — ${esc(m.id)}</option>`).join('');
-        if (!current && ids.length) sel.value = models.default && ids.includes(models.default) ? models.default : ids[0];
-        drawAgyQuota();
+        drawAgent(id);
     }
 
-    /** What is left of the subscription, for the family of the model chosen. */
-    function drawAgyQuota() {
-        const quotaEl = document.getElementById('cfg-agy-quota');
-        const model = document.getElementById('cfg-agy-model')?.value || '';
-        if (!quotaEl || !agyStatus?.installed) return;
-        const mine = /claude|gpt/i.test(model) ? /claude|gpt/i : /gemini/i;
-        const rows = (agyStatus.quota || []).filter(q => mine.test(q.group)).map(q => {
-            const which = /week/i.test(q.limit) ? t('chat.quotaWeek') : /five|5/i.test(q.limit) ? t('chat.quota5h') : q.limit;
-            return `<div class="cfg-agy-q ${q.remaining < 20 ? 'cfg-agy-low' : ''}">
-                <span class="cfg-agy-q-name">${esc(which)}</span>
-                <span class="cfg-agy-bar"><span style="width:${Math.max(0, Math.min(100, q.remaining))}%"></span></span>
+    /** The levels the chosen model has, and what is left of the subscription for it. */
+    function drawAgent(id) {
+        const { status, models } = agentState[id] || {};
+        if (!status?.installed) return;
+        const model = document.getElementById(`cfg-${id}-model`)?.value || '';
+        const levelEl = document.getElementById(`cfg-${id}-effort`);
+        const levels = models.find(m => m.id === model)?.efforts || [];
+        if (levelEl) {
+            const now = levelEl.value;
+            // A level this model lacks stays, for the model it was set for.
+            levelEl.innerHTML = [...new Set([...levels, now])].map(l => `<option value="${esc(l)}" ${l === now ? 'selected' : ''}>${esc(l)}</option>`).join('');
+        }
+        const quota = quotaFor(id, status.quota, model);
+        const rows = quota.map(q => `<div class="cfg-agent-q ${q.remaining < 20 ? 'cfg-agent-low' : ''}">
+                <span class="cfg-agent-q-name">${esc(quotaName(q.limit))}</span>
+                <span class="cfg-agent-bar"><span style="width:${Math.max(0, Math.min(100, q.remaining))}%"></span></span>
                 <span>${q.remaining}%</span>
                 ${q.resetsAt ? `<span class="cfg-hint">${esc(t('chat.quotaResets', { at: fmtDate(q.resetsAt) }))}</span>` : ''}
-            </div>`;
-        }).join('');
-        const group = (agyStatus.quota || []).find(q => mine.test(q.group))?.group || '';
-        quotaEl.innerHTML = `<div class="cfg-name">${esc(t('cfg.agyQuota', { group, version: agyStatus.version || '' }))}</div>${rows}`
-            + (agyStatus.quotaFailed ? `<div class="cfg-agy-low">${esc(t('chat.quotaFailed'))}</div>` : '');
+            </div>`).join('');
+        document.getElementById(`cfg-${id}-quota`).innerHTML =
+            `<div class="cfg-name">${esc(t('cfg.agentQuota', { group: quota[0]?.group || '—', agent: id, version: status.version || '' }))}</div>${rows}`
+            + (status.quotaFailed ? `<div class="cfg-agent-low">${esc(t('chat.quotaFailed.' + id))}</div>` : '');
     }
 
-    document.getElementById('cfg-agy-model')?.addEventListener('change', drawAgyQuota);
-    document.getElementById('cfg-agy-refresh')?.addEventListener('click', () => loadAgyPanel(true));
+    for (const id of CLI_AGENTS) document.getElementById(`cfg-${id}-model`)?.addEventListener('change', () => drawAgent(id));
+    app.querySelectorAll('[data-agent-refresh]').forEach(b => b.addEventListener('click', () => loadAgentPanel(b.dataset.agentRefresh, true)));
     syncBookProvider();
-    loadAgyPanel();
+    CLI_AGENTS.forEach(id => loadAgentPanel(id));
 
     // The pipeline is shown as several cards but stored as one block, so a card
     // id has to be mapped back to where the value actually lives.
@@ -584,8 +593,12 @@ export async function renderSettings() {
         }
         const chosen = document.getElementById('cfg-active-provider')?.value ?? pickedProvider;
         if (chosen && chosen !== activeProvider) payload.activeProvider = chosen;
-        const agyModel = document.getElementById('cfg-agy-model');
-        if (agyModel?.value && agyModel.value !== agyModel.dataset.orig) payload.agy = { model: agyModel.value };
+        for (const id of CLI_AGENTS) {
+            for (const key of ['model', 'effort']) {
+                const el = document.getElementById(`cfg-${id}-${key}`);
+                if (el?.value && el.value !== el.dataset.orig) (payload[id] ||= {})[key] = el.value;
+            }
+        }
         return payload;
     }
 
@@ -695,7 +708,7 @@ export async function renderSettings() {
                     method: 'POST',
                     body: {
                         group: groupId, provider: btn.dataset.provider, values: collectGroupValues(groupId),
-                        agyModel: groupId === 'book_model' ? document.getElementById('cfg-agy-model')?.value || undefined : undefined,
+                        agentModel: groupId === 'book_model' && isAgent(bookProvider) ? document.getElementById(`cfg-${bookProvider}-model`)?.value || undefined : undefined,
                     },
                 });
                 if (r.ok) {
@@ -768,7 +781,7 @@ export async function renderSettings() {
             // budget allows, and that is better learnt here than mid-book.
             const budget = Number(pipeline?.fields.find(f => f.key === 'bookCallTokenBudget')?.value) || 0;
             const small = groupId === 'book_model' && budget && m.inputTokenLimit && m.inputTokenLimit < budget
-                ? `<span class="mdl-free cfg-agy-low">${esc(t('settings.windowBelowBudget', { budget: budget.toLocaleString() }))}</span>` : '';
+                ? `<span class="mdl-free cfg-agent-low">${esc(t('settings.windowBelowBudget', { budget: budget.toLocaleString() }))}</span>` : '';
             infoEl.innerHTML =
                 small +
                 (badges.length ? `<span class="mdl-badges">${badges.join('')}</span>` : '') +

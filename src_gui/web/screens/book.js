@@ -89,7 +89,7 @@ export async function renderBook(prefix) {
     setCleanup(stopStructureTimers);
     const clock = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
     const runningLine = (run) => {
-        const viaKey = { agy: 'cfg.provider.agy', google: 'cfg.group.google_model', local: 'cfg.group.logic_model',
+        const viaKey = { agy: 'cfg.provider.agy', claude: 'cfg.provider.claude', google: 'cfg.group.google_model', local: 'cfg.group.logic_model',
             groq: 'cfg.group.groq_model', openai: 'cfg.provider.openai' }[run.provider];
         const parts = [run.model, viaKey ? t('book.structureVia', { via: t(viaKey) }) : ''].filter(Boolean);
         const who = parts.length ? ' — ' + parts.join(' ') : '';

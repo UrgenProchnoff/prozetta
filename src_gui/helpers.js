@@ -7,6 +7,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import { jobManager, clockTime } from './jobs.js';
 import { PROVIDER_CONFIG_KEY, BOOK_ONLY_PROVIDERS, BOOK_OWN_PROVIDER, BOOK_OWN_FIELDS } from '../src_v4/core/llm_client.js';
+import { AGENTS, isAgent, settingsAgent } from '../src_v4/core/cli_agents.js';
 import { projectPaths, exportFileName } from '../src_v4/core/paths.js';
 import { handEdited } from '../src_v4/core/passport.js';
 import { dominantMarker, deviatingChunks, adherence } from '../src_v4/core/dialogue.js';
@@ -509,6 +510,23 @@ export function passageWithBreaks(text, f) {
 }
 
 /**
+ * How a whole-book request goes, as a book's delivery tabs chose it, checked:
+ * { via: 'cli' | 'api', agent, provider, model, effort }.
+ * @throws {Error} on anything it cannot be
+ */
+export function bookRouteOf(route, cfg) {
+    const providers = [...Object.keys(PROVIDER_CONFIG_KEY), BOOK_OWN_PROVIDER];
+    const { via, agent, provider, model, effort } = route;
+    if (!['cli', 'api'].includes(via)) throw new Error('route.via must be cli or api');
+    if (agent !== undefined && !isAgent(agent)) throw new Error(`route.agent must be one of ${AGENTS.join(', ')}`);
+    if (provider !== undefined && !providers.includes(provider)) throw new Error(`route.provider must be one of ${providers.join(', ')}`);
+    if (model !== undefined && !/^[\w.:\/@-]{1,200}$/.test(String(model))) throw new Error('route.model is not a model name');
+    if (effort !== undefined && !/^[a-z]{1,20}$/.test(String(effort))) throw new Error('route.effort is not a level');
+    return via === 'cli' ? { via, agent: agent || settingsAgent(cfg), model: model || undefined, effort }
+        : { via, provider, model: model || undefined };
+}
+
+/**
  * The large model's settings as the pipeline will resolve them: its own block
  * over the provider it names, with unsaved edits from the settings form on top.
  * Mirrors LLMClient.getBookSettings — the two must agree, or a green test would
@@ -526,11 +544,11 @@ export function bookEffective(cfg, pending = {}) {
     const base = BOOK_ONLY_PROVIDERS.includes(provider) ? {} : (cfg[PROVIDER_CONFIG_KEY[provider]] || {});
     const effective = { ...base };
     for (const [key, value] of Object.entries(book)) {
-        if (key === 'provider' || key === 'apiProvider' || key === 'enabled') continue;
+        if (key === 'provider' || key === 'apiProvider' || key === 'enabled' || key === 'agentModel') continue;
         if (provider !== BOOK_OWN_PROVIDER && BOOK_OWN_FIELDS.includes(key)) continue;
         if (value !== undefined && value !== null && value !== '') effective[key] = value;
     }
-    if (provider === 'agy') effective.modelName = pending.agyModel || cfg.agy?.model || effective.modelName;
+    if (isAgent(provider)) effective.modelName = pending.agentModel || cfg[provider]?.model || effective.modelName;
     return { effective, provider };
 }
 

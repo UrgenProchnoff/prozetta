@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { jobManager } from '../jobs.js';
 import { createRawClient, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER, isTransientServerError, failureSummary } from '../../src_v4/core/llm_client.js';
+import { isAgent } from '../../src_v4/core/cli_agents.js';
 import { assembleBookText, assembleBookFb2 } from '../../src_v4/core/book_assembler.js';
 import { structureCandidates, structureLines, matchStructure, outline, loadStructure, headingLookup, buildStructurePrompt, applyStructureAnswer, applyHandEdit, findLines } from '../../src_v4/core/book_structure.js';
 import { getPrompts } from '../../src_v4/prompts.js';
@@ -11,7 +12,7 @@ import { extractJson } from '../../src_v4/utils/parsers.js';
 import { writeFileAtomic } from '../../src_v4/utils/atomic_write.js';
 import config from '../../src_v4/config.js';
 import { TXT_DIR, app } from '../app.js';
-import { statePath, passportPath, structurePath, outputFileName, coverPath, findCover, readJson, writeJsonAtomic, validPrefix, bookEffective, loadEffectiveConfig } from '../helpers.js';
+import { statePath, passportPath, structurePath, outputFileName, coverPath, findCover, readJson, writeJsonAtomic, validPrefix, bookEffective, bookRouteOf, loadEffectiveConfig } from '../helpers.js';
 
 // --- API: book metadata (title/author for export) + cover ---
 
@@ -111,7 +112,7 @@ app.delete('/api/projects/:prefix/cover', (req, res) => {
 const STRUCTURE_ATTEMPTS = 4;
 
 // A call in flight, per project, and the last one that failed. The call runs
-// inside this server for minutes — through agy, or waiting out a 503 between
+// inside this server for minutes — through an agent, or waiting out a 503 between
 // attempts — and the page that started it may be left and come back, so what
 // it is doing is kept here for the page to ask, not only told to the request
 // that started it. In memory on purpose: a restart ends the call too.
@@ -207,20 +208,19 @@ app.post('/api/projects/:prefix/structure', async (req, res) => {
     if (cfg.book_model?.enabled === false) {
         return res.status(409).json({ code: 'book_off', error: 'The large model is switched off (Settings → Large model)' });
     }
-    // The way the book's tabs chose ({ via: cli | api, provider, model }), laid
+    // The way the book's tabs chose ({ via: cli | api, agent, provider, model }), laid
     // over the large model's settings as a pending change would be.
-    const route = req.body?.route;
+    let route = req.body?.route;
     let pending = {};
     if (route) {
-        if (!['cli', 'api'].includes(route.via)) return res.status(400).json({ error: 'route.via must be cli or api' });
-        if (route.model !== undefined && !/^[\w.:\/@-]{1,200}$/.test(String(route.model))) return res.status(400).json({ error: 'route.model is not a model name' });
-        if (route.via === 'cli') pending = { provider: 'agy', ...(route.model ? { agyModel: route.model } : {}) };
+        try { route = bookRouteOf(route, cfg); } catch (e) { return res.status(400).json({ error: e.message }); }
+        if (route.via === 'cli') pending = { provider: route.agent, ...(route.model ? { agentModel: route.model } : {}) };
         else {
-            const own = cfg.book_model?.provider === 'agy' ? cfg.book_model?.apiProvider || 'google' : cfg.book_model?.provider;
+            const own = isAgent(cfg.book_model?.provider) ? cfg.book_model?.apiProvider || 'google' : cfg.book_model?.provider;
             const chosen = route.provider || own;
             if (!PROVIDER_CONFIG_KEY[chosen] && chosen !== BOOK_OWN_PROVIDER) return res.status(400).json({ error: `route.provider is not an API provider: ${chosen}` });
             // Another provider than the large model's brings its own model; with
-            // the large model on agy, its modelName is the one kept for Google.
+            // the large model on an agent, its modelName is the one kept for Google.
             const model = route.model || (chosen !== own && PROVIDER_CONFIG_KEY[chosen] ? cfg[PROVIDER_CONFIG_KEY[chosen]]?.modelName : undefined);
             pending = { provider: chosen, ...(model ? { modelName: model } : {}) };
         }
@@ -237,7 +237,7 @@ app.post('/api/projects/:prefix/structure', async (req, res) => {
         // Picking headings out of a list is light work. At the book profile's
         // usual "high" even "Reply with just: OK" took 217 s, and the longer a
         // request hangs on a busy model the likelier it ends in "fetch failed".
-        const client = createRawClient(provider, { ...effective, thinkingLevel: 'low' });
+        const client = createRawClient(provider, { ...effective, thinkingLevel: 'low', effort: 'low' });
         const ask = () => Promise.race([
             client.invoke([
                 { role: 'system', content: built.system },

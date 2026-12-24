@@ -116,7 +116,7 @@ const defaults = {
         // needs no large model, and should not be nagged about one it has not
         // configured.
         enabled: true,
-        // 'local' | 'google' | 'groq' | 'openai' | 'agy'. The first three inherit their
+        // 'local' | 'google' | 'groq' | 'openai' | 'agy' | 'claude'. The first three inherit their
         // connection from that provider's own block above, so a key entered once
         // does not have to be entered twice. 'openai' is this profile's own
         // OpenAI-compatible endpoint: it inherits nothing and uses the baseUrl
@@ -309,6 +309,9 @@ const defaults = {
         compactAt: 1000000,
         // Reasoning and answer together.
         maxOutputTokens: 128000,
+        // The largest whole-book call, by our tokenizer: Claude Sonnet 5.6 counts
+        // a text as ~1.56 times as many (2026-12-24).
+        bookTokenBudget: 500000,
     },
 };
 

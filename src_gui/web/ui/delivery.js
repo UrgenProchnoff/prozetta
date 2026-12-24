@@ -18,8 +18,18 @@ import { t } from '../i18n.js';
 
 const DELIVERY_TABS = [['manual', 'dv.manual'], ['cli', 'dv.cli'], ['api', 'dv.api']];
 
-/** The command-line agents that can carry a chat. One so far; with two, the tab shows a list. */
-const CLI_AGENTS = [{ id: 'agy', name: 'agy' }];
+/** The command-line agents that can carry a chat (src_v4/core/cli_agents.js). */
+export const CLI_AGENTS = ['agy', 'claude'];
+
+/** What is left of a subscription's limit, by the name the server gives it: "5h", "week", "week (Opus)". */
+export const quotaName = (limit) => limit.replace(/^week/, t('chat.quotaWeek')).replace(/^5h$/, t('chat.quota5h'));
+
+/** The limits that bear on a model: agy counts Gemini apart from Claude and GPT. */
+export function quotaFor(agent, quota, model) {
+    if (agent !== 'agy') return quota || [];
+    const family = /claude|gpt/i.test(model) ? /claude|gpt/i : /gemini/i;
+    return (quota || []).filter(q => family.test(q.group));
+}
 
 const API_PROVIDER_LABEL = {
     google: 'cfg.group.google_model', local: 'cfg.group.logic_model', groq: 'cfg.group.groq_model', openai: 'cfg.provider.openai',
@@ -34,26 +44,40 @@ const CHAT_MIN_WINDOW = 100000;
  */
 export function createDelivery(prefix, ctx) {
     let picked = null;         // what was chosen on this page; the project's own until then
-    let agent = null;          // GET /api/agy
-    let agentModels = [];      // GET /api/agy/models
+    const agents = {};         // GET /api/agents/:agent, by agent, once asked
+    const agentModels = {};    // GET /api/agents/:agent/models
     let google = null;         // { models } or { error }, once asked
     let cost = {};             // what the next turn sends: { key, text } as last counted
     let costTimer = null;
 
     const saved = () => picked || ctx.chat()?.delivery || {};
+    // The agent chosen; until then the one holding the chat, which may have
+    // been opened from the command line, or the large model's.
+    const agentId = () => {
+        const held = ctx.chat()?.batch?.chat;
+        return saved().agent || (held?.via === 'cli' && !held.closed && held.agent) || apiInfo().defaultAgent || CLI_AGENTS[0];
+    };
+    const agent = () => agents[agentId()];
     // Until the book chooses, as the large model's settings send it; through
     // an agent that is not there, by hand.
     const via = () => {
         const v = saved().via || ctx.chat()?.api?.defaultVia || 'cli';
-        return v === 'cli' && agent && !agent.installed && !saved().via ? 'manual' : v;
+        return v === 'cli' && agent() && !agent().installed && !saved().via ? 'manual' : v;
     };
     const apiInfo = () => ctx.chat()?.api || { providers: [] };
     const provider = () => apiInfo().providers.find(p => p.id === saved().provider)
         || apiInfo().providers.find(p => p.id === apiInfo().provider) || null;
     // A model of one provider means nothing at another, so they are kept apart.
-    const modelKey = () => (via() === 'api' ? `api.${provider()?.id}` : `cli.${CLI_AGENTS[0].id}`);
-    const settingsModel = () => (via() === 'api' ? provider()?.model : agent?.model) || '';
+    const modelKey = () => (via() === 'api' ? `api.${provider()?.id}` : `cli.${agentId()}`);
+    const settingsModel = () => (via() === 'api' ? provider()?.model : agent()?.model) || '';
     const model = () => saved().models?.[modelKey()] || settingsModel();
+    // The levels the model has; agy's are part of its models' names. While the
+    // list is not there, none is named, and the settings' own holds.
+    const efforts = () => (agentModels[agentId()] || []).find(m => m.id === model())?.efforts || [];
+    const effort = () => {
+        const level = saved().efforts?.[agentId()] || agent()?.effort || '';
+        return [level, 'high'].find(l => efforts().includes(l)) || '';
+    };
 
     const limit = () => provider()?.own || apiInfo().common || 0;
 
@@ -62,6 +86,7 @@ export function createDelivery(prefix, ctx) {
         picked = { via: via(), ...saved(), ...change };
         ctx.redraw();
         if (via() === 'api') loadGoogle();
+        else if (via() === 'cli' && !agent()) loadAgent();
         api(`/api/projects/${encodeURIComponent(prefix)}/chat/delivery`, { method: 'POST', body: picked }).catch(() => {});
     }
 
@@ -74,12 +99,13 @@ export function createDelivery(prefix, ctx) {
     }
 
     async function loadAgent(fresh) {
-        try { agent = await api(fresh ? '/api/agy?fresh=1' : '/api/agy'); } catch { agent = { installed: false }; }
+        const id = agentId();
+        try { agents[id] = await api(fresh ? `/api/agents/${id}?fresh=1` : `/api/agents/${id}`); } catch { agents[id] = { installed: false }; }
         ctx.redraw();
-        // The list comes after: `agy models` takes a few seconds the first time,
-        // and the card need not wait for it.
-        if (!agent.installed || agentModels.length) return;
-        try { agentModels = (await api('/api/agy/models')).models || []; } catch { return; }
+        // The list comes after: an agent takes a few seconds to give it the
+        // first time, and the card need not wait for it.
+        if (!agents[id].installed || agentModels[id]?.length) return;
+        try { agentModels[id] = (await api(`/api/agents/${id}/models`)).models || []; } catch { return; }
         ctx.redraw();
     }
 
@@ -121,7 +147,7 @@ export function createDelivery(prefix, ctx) {
 
     /** Why the chosen way cannot send now, or null. */
     function problem() {
-        if (via() === 'cli') return agent?.installed ? null : t(agent ? 'dv.agentMissing' : 'chat.agyChecking');
+        if (via() === 'cli') return agent()?.installed ? null : t(agent() ? 'dv.agentMissing' : 'chat.agentChecking', { agent: agentId() });
         if (via() === 'api') {
             const p = provider();
             return !p ? t('dv.noProvider') : p.missing ? t('dv.missing.' + p.missing, { provider: t(API_PROVIDER_LABEL[p.id]) }) : null;
@@ -135,37 +161,42 @@ export function createDelivery(prefix, ctx) {
         // One no longer offered stays listed, marked, rather than swapped for
         // another behind the person's back.
         const all = list.some(m => m.id === current) || !current ? list
-            : [{ id: current, name: list.length ? `${current} — ${t('cfg.agyGone')}` : current }, ...list];
+            : [{ id: current, name: list.length ? `${current} — ${t('cfg.agentGone')}` : current }, ...list];
         return `<select data-dv="model">${(all.length ? all : [{ id: '', name: '—' }]).map(m =>
             `<option value="${esc(m.id)}" title="${esc(m.title || m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.name)}${m.id === starred ? ' ★' : ''}</option>`).join('')}</select>`;
     }
 
     function quotaHtml() {
-        const family = /claude|gpt/i.test(model()) ? /claude|gpt/i : /gemini/i;
-        return (agent.quota || []).filter(q => family.test(q.group)).map(q => {
-            const which = /week/i.test(q.limit) ? t('chat.quotaWeek') : /five|5/i.test(q.limit) ? t('chat.quota5h') : q.limit;
-            return `<span class="${q.remaining < 20 ? 'chat-low' : ''}" title="${esc(q.resetsAt ? t('chat.quotaResets', { at: fmtDate(q.resetsAt) }) : '')}">${esc(which)} ${q.remaining}%</span>`;
-        }).join(' · ');
+        return quotaFor(agentId(), agent().quota, model()).map(q =>
+            `<span class="${q.remaining < 20 ? 'chat-low' : ''}" title="${esc(q.resetsAt ? t('chat.quotaResets', { at: fmtDate(q.resetsAt) }) : '')}">${esc(quotaName(q.limit))} ${q.remaining}%</span>`).join(' · ');
     }
 
     function cliHtml() {
-        if (!agent) return `<div class="cfg-hint">${esc(t('chat.agyChecking'))}</div>`;
-        if (!agent.installed) return `<div class="chat-low">${esc(t('dv.agentMissing'))}</div>`;
+        const id = agentId();
+        const now = agent();
+        const choice = `<label>${esc(t('dv.agent'))} <select data-dv="agent">${CLI_AGENTS.map(a =>
+            `<option value="${a}" ${a === id ? 'selected' : ''}>${a}</option>`).join('')}</select></label>`;
+        if (!now?.installed) {
+            return `<div class="dv-row">${choice}<span class="${now ? 'chat-low' : 'cfg-hint'}">${esc(t(now ? 'dv.agentMissing' : 'chat.agentChecking', { agent: id }))}</span></div>`;
+        }
         const quota = quotaHtml();
+        const levels = efforts();
         // Claude through agy: measured on a 951 KB book, one call took about a
         // third of its weekly quota, and its tokenizer counts a text as ~1.7
         // times ours, so a chat sized for Gemini overflows its window. Said
         // where the model is chosen, before a book is sent.
         return `<div class="dv-row">
-                ${CLI_AGENTS.length > 1
-                    ? `<label>${esc(t('dv.agent'))} <select data-dv="agent">${CLI_AGENTS.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label>`
-                    : `<span class="cfg-hint">${esc(CLI_AGENTS[0].name)} ${esc(agent.version || '')}</span>`}
+                ${choice}
+                <span class="cfg-hint">${esc(now.version || '')}</span>
                 ${quota ? `<span class="cfg-hint">${esc(t('chat.quota'))}: ${quota}</span>`
-                    : agent.quotaFailed ? `<span class="chat-low">${esc(t('chat.quotaFailed'))}</span>` : ''}
+                    : now.quotaFailed ? `<span class="chat-low">${esc(t('chat.quotaFailed.' + id))}</span>` : ''}
                 <span class="spacer"></span>
-                <label>${esc(t('chat.model'))} ${modelList(agentModels, model(), agent.model)}</label>
+                <label>${esc(t('chat.model'))} ${modelList(agentModels[id] || [], model(), now.model)}</label>
+                ${levels.length ? `<label>${esc(t('dv.effort'))} <select data-dv="effort">${levels.map(l =>
+                    `<option value="${esc(l)}" ${l === effort() ? 'selected' : ''}>${esc(l)}${l === now.effort ? ' ★' : ''}</option>`).join('')}</select></label>` : ''}
             </div>
-            ${/^(claude|gpt)/i.test(model()) ? `<div class="chat-low">${esc(t('chat.claudeWarn'))}</div>` : ''}`;
+            ${id === 'agy' && /^(claude|gpt)/i.test(model()) ? `<div class="chat-low">${esc(t('chat.claudeWarn'))}</div>` : ''}
+            ${id === 'claude' ? `<div class="cfg-hint">${esc(t('dv.claudeQuotaHint'))}</div>` : ''}`;
     }
 
     function apiHtml(turns) {
@@ -209,9 +240,12 @@ export function createDelivery(prefix, ctx) {
         const value = e.target.value?.trim();
         if (what === 'provider') choose({ provider: value });
         if (what === 'agent') choose({ agent: value });
+        if (what === 'effort') choose({ agent: agentId(), efforts: { ...saved().efforts, [agentId()]: value === agent()?.effort ? '' : value } });
         // The settings' own model is not recorded: changed there, it changes here.
-        if (what === 'model') choose({ models: { ...saved().models, [modelKey()]: value === settingsModel() ? '' : value } });
+        if (what === 'model') choose({ ...(via() === 'cli' ? { agent: agentId() } : {}), models: { ...saved().models, [modelKey()]: value === settingsModel() ? '' : value } });
     });
+
+    const carrier = () => (via() === 'api' ? { provider: provider()?.id } : { agent: agentId(), effort: effort() || undefined });
 
     return {
         via, html, problem,
@@ -219,19 +253,21 @@ export function createDelivery(prefix, ctx) {
         limit,
         showCost,
         /** Whether the agent is installed: true, false, or null while not yet asked. */
-        agentInstalled: () => (agent ? !!agent.installed : null),
+        agentInstalled: () => (agent() ? !!agent().installed : null),
+        /** The agent chosen on its tab. */
+        agent: agentId,
         /** Nobody but a person can carry it. */
         manual: () => via() === 'manual',
         choose: (v) => { if (v !== via()) choose({ via: v }); },
         /** What the tool's `run` is told. */
-        options: () => ({ via: via(), model: model() || undefined, ...(via() === 'api' ? { provider: provider()?.id } : {}) }),
+        options: () => ({ via: via(), model: model() || undefined, ...carrier() }),
         /** How a whole-book stage goes (POST /api/run's `route`); null by hand. */
         route: () => (via() === 'manual' ? null
-            : { via: via(), model: model() || undefined, ...(via() === 'api' ? { provider: provider()?.id } : {}) }),
-        /** The agent's state, and the model list of the tab that is open. `fresh` after a turn agy carried, for the quota. */
+            : { via: via(), model: model() || undefined, ...carrier() }),
+        /** The agent's state, and the model list of the tab that is open. `fresh` after a turn it carried, for the quota. */
         async load(fresh = false) {
             if (via() === 'api') loadGoogle();
-            if (!agent || (fresh && via() === 'cli')) await loadAgent(fresh);
+            if (!agent() || (fresh && via() === 'cli')) await loadAgent(fresh);
         },
     };
 }

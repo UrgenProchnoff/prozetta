@@ -15,13 +15,14 @@ card:
   console's chat (Google AI Studio) and paste the answer back into the program.
   Any model with a large window will do.
 - **"CLI agent".** The program sends the requests itself, through a command-line
-  agent, and saves the answers. There is one agent so far, agy (Antigravity). It
-  works on the subscription, with no API key. See "Through agy" below.
+  agent, and saves the answers. There are two, agy (Antigravity) and
+  claude (Claude Code). Each works on its own subscription, with no API key. See
+  "Through agy" and "Through claude" below.
 - **"API".** The program sends the requests itself, to the large model's
   provider, with a key. See "By API" below.
 
-The chosen tab is remembered for the book, with the provider and the model.
-Until you choose, it is "CLI agent", or "By hand" if agy is not found. "API" is
+The chosen tab is remembered for the book, with the agent or provider and the model.
+Until you choose, it is "CLI agent", or "By hand" if the agent is not found. "API" is
 never chosen for you: it may cost money.
 
 The ways can be mixed: prepare the book by hand and translate through agy. A
@@ -29,8 +30,10 @@ chat begun one way cannot always be continued another:
 
 - **by API** any chat can be continued: the program sends it again from the
   saved turns and answers;
-- **agy** continues only chats it has carried from the start;
-- **by hand** a chat that went through agy or by API cannot be continued: no web
+- **an agent** continues only chats it has carried from the start. Pick the other
+  agent and the old one writes its summary of decisions, with which the other
+  opens a new chat; the program asks first;
+- **by hand** a chat that went through an agent or by API cannot be continued: no web
   console has it.
 
 When a chat cannot be continued, the program asks whether to open a new one.
@@ -66,8 +69,9 @@ The "Next: …" line in a phase's card says what to do, and the card's main
 button does it.
 
 In the card are the tabs **"By hand"**, **"CLI agent"** and
-**"API"**. "CLI agent" shows agy's version, the quota left and a **"model"**
-list — the same agy models as the large model's settings. The quota is for the
+**"API"**. "CLI agent" has the **"agent"** list, the agent's version, the quota left and a
+**"model"** list — the same models as in the settings. claude also has a
+**"reasoning"** list, with the levels the chosen model has. agy's quota is for the
 chosen model's family. "API" shows the provider and the model. The model and the
 provider from the settings are marked ★.
 
@@ -316,12 +320,39 @@ per-minute quota. For Claude and GPT models it is 500 thousand: they count the
 same text as about 1.7 times as many tokens as the program does, and Gemini as
 about 1.15 times.
 
+## Through claude
+
+claude is Claude Code, Anthropic's command-line agent. Install it and sign in to
+it yourself, once, in a terminal. The program starts that same `claude`; it does
+not see or keep your sign-in.
+
+> A subscription's limits assume ordinary individual use. Use this at your own
+> risk. The quota is shared with your own work in Claude Code.
+
+The default is Sonnet 5.6 with `high` reasoning; the settings or the card's lists
+change both. The models are the ones Claude Code offers your subscription.
+
+How it differs from agy:
+
+- It is run without tools and without your Claude Code settings, plugins and
+  CLAUDE.md, in an empty folder of its own, and adds only a few hundred tokens to
+  a chat.
+- A long message goes whole, not as files.
+- An API key in the environment (`ANTHROPIC_API_KEY`) is not used: requests go on
+  the subscription.
+- Should Claude Code compact the conversation all the same, the run stops: open a
+  new chat. The threshold is 1 million tokens.
+
+For scale: a turn of 10 chunks, 22 thousand tokens by the program's count, was 35
+thousand by Sonnet's, took three minutes and moved a Pro plan's five-hour limit by
+about one per cent.
+
 ## By API
 
 The "API" tab sends the chat to the large model's provider: Google, your own
 computer, "Another service" or an OpenAI-compatible address. Keys and addresses
 come from the settings. The large model's provider is chosen first. If the large
-model is on agy, it is Google, with the model the card keeps for the API.
+model is on an agent, it is Google, with the model the card keeps for the API.
 
 For Google the model is picked from the list the service gives your key, those
 with a window of 100 thousand tokens or more. For the others its name is typed.
@@ -398,8 +429,9 @@ node src_v4/main.js --stage=export --file=txt/Book.txt
 ```
 
 `Book` is the project's name, the book's file name without the extension. On
-every `run`, `--via` chooses who sends: `cli` is agy, the default, `api` the
-large model's provider. `--provider google|local|groq|openai` names another
+every `run`, `--via` chooses who sends: `cli` is an agent, the default, `api` the
+large model's provider. `--agent agy|claude` names the agent; without it, the one
+holding the chat goes on, and a first chat is agy's. `--provider google|local|groq|openai` names another
 provider for the API; `groq` is "Another service", `openai` the large model's own
 address. The tab chosen in the interface does not affect the commands. The book
 remembers `--size`, separately for translation and for fixes, and later turns
@@ -429,10 +461,10 @@ Answers saved by hand lie beside the requests: `prep/answer_N.txt`,
 | `prep/report.json` | the report of applying the preparation |
 | `reference/…`, `prune/…` | the same for the reference check and the clean-up |
 | `*/build.json` | when and from what a request was built; it tells old answers apart |
-| `*/chat.json` | who sent it, the agy conversation and the tokens spent turn by turn |
+| `*/chat.json` | who sent it, the agent's conversation and the tokens spent turn by turn |
 | `batch/turn_NNN.txt`, `answer_NNN.txt` | translation turns and their answers |
 | `batch/summary_N.txt` | chat N's summary of decisions |
-| `batch.json` | the batches' state: the chat, the turns, what to send again, agy conversations |
+| `batch.json` | the batches' state: the chat, the turns, what to send again, the agents' conversations |
 
 ## Settings
 
@@ -459,3 +491,9 @@ In `src_v4/config.js`:
   goes as files, and how large those files are.
 - `agy.bin`, `agy.compactAt`: the agy command and the conversation's compaction
   threshold.
+- `claude.model`, `claude.effort`: claude's default model and reasoning level;
+  chosen in the settings.
+- `claude.bookTokenBudget`: the limit of a large-model request through claude
+  (500,000).
+- `claude.bin`, `claude.compactAt`, `claude.maxOutputTokens`: the claude command,
+  the compaction threshold, and the most one answer may take with its reasoning.

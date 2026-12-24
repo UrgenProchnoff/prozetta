@@ -1099,7 +1099,7 @@ export async function renderMonitor(prefix) {
     await chatRoute.load();
     drawAll();
     // A book not created yet is offered the mode its surroundings suit: a chat
-    // when there is an agent to carry it, chunk by chunk otherwise. Asking agy
+    // when there is an agent to carry it, chunk by chunk otherwise. Asking it
     // takes a few seconds; the page does not wait for it, and a mode the
     // person has picked meanwhile is theirs.
     if (!summary?.total) {

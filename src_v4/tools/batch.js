@@ -90,7 +90,8 @@ import {
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import { describeUsage } from '../core/agy_chat.js';
 import { countTokens } from '../core/tokenizer.js';
-import { sendChat, sendOptions, batchSettings, chatModel, viaName, agentOf } from '../core/chat_send.js';
+import { sendChat, sendOptions, batchSettings, chatModel, viaName } from '../core/chat_send.js';
+import { agentOf } from '../core/cli_agents.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
 

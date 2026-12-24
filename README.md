@@ -12,7 +12,7 @@ A book can be translated in two ways:
 - **in a chat**: a model with a million-token window holds the whole book in one
   chat and translates it in turns, with what it has translated so far in view.
   The translation comes out more consistent, but it needs a strong model:
-  through the agy command-line agent on a subscription, by API with a key, or by
+  through a command-line agent, agy or claude, on a subscription, by API with a key, or by
   hand, through a web console such as Google AI Studio.
 
 The mode is chosen per book and can be switched at any time: both write into
@@ -101,7 +101,8 @@ chunk-by-chunk translation on Gemma.
 Requests travel one of three ways, chosen by tabs. Through [agy](docs/CHAT.en.md#through-agy),
 Antigravity's command-line agent, the program sends them itself. agy silently
 truncates a message longer than about 190 KB, so long requests go as files, and
-the program checks that the model read every one. [By API](docs/CHAT.en.md#by-api)
+the program checks that the model read every one. [claude](docs/CHAT.en.md#through-claude)
+(Claude Code) can carry them instead. [By API](docs/CHAT.en.md#by-api)
 the chat goes to the large model's provider, whole again every turn, so a chat
 begun any way can be continued like this. By hand a request is copied into a web
 console and the answer is pasted back into the program. The answer goes through
@@ -154,9 +155,12 @@ You can connect:
   model: a whole-book request may then take up to 800,000 tokens instead of the
   free API's 200,000. Google does not support using agy from other programs on
   consumer plans, so this is at your own risk.
+- **claude**, Claude Code, on a Claude subscription, does the same work; a
+  whole-book request may take up to 500,000 tokens. The quota is shared with your
+  own use of Claude Code, and its limits assume ordinary individual use.
 
 The book model can use a service of its own. Its card in the settings shows only
-what works with the provider chosen: agy's models and quota, Google's model
+what works with the provider chosen: an agent's models and quota, Google's model
 list, the thinking level for Google.
 
 Keys are entered on the settings page. They are stored in
@@ -345,10 +349,10 @@ project's files, the answers are saved beside them and checked on `apply`.
 ```bash
 node src_v4/tools/prep.js init  txt/My_Book.txt --lang German --suffix de   # the project, no model called [--mode chat|chunks]
 node src_v4/tools/prep.js build My_Book [--reference txt/Book1_de.txt]     # preparation requests
-node src_v4/tools/prep.js run   My_Book [--via api]                        # through agy or by API
+node src_v4/tools/prep.js run   My_Book [--agent claude | --via api]       # through agy, claude or by API
 node src_v4/tools/prep.js apply My_Book                                    # glossary and passport into the project
 
-node src_v4/tools/batch.js run    My_Book [--turns N] [--via api]   # turns through agy or by API
+node src_v4/tools/batch.js run    My_Book [--turns N] [--agent claude | --via api]   # turns through agy, claude or by API
 node src_v4/tools/batch.js run    My_Book --fix                     # fixes from the findings
 node src_v4/tools/batch.js next   My_Book                           # the next turn, by hand
 node src_v4/tools/batch.js import My_Book                           # take in the answer

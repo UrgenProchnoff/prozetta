@@ -80,8 +80,8 @@ export function createChatRoute(prefix, ctx) {
     // them, null while untouched. Untouched they are ticked: a new chat without
     // the book is always smaller than the one it would go on in.
     let fixBoxes = null;
-    let agentRan = false;  // the job under way is agy's
-    let quotaTimer = null; // the quota asked shortly after a turn agy carried
+    let agentRan = false;  // the job under way is an agent's
+    let quotaTimer = null; // the quota asked shortly after a turn an agent carried
     let quotaAt = 0;       // when it was last asked so
     const delivery = createDelivery(prefix, { el, chat: () => chat, redraw: () => draw() });
 
@@ -142,7 +142,11 @@ export function createChatRoute(prefix, ctx) {
         };
     }
 
-    /** The chat in use, while it is one that agy or an API held: no web console has it. */
+    /** Who carried a chat or a request, in words. */
+    const heldBy = (c) => t('chat.held.' + c.via, { agent: c.agent || '' });
+    const sendLabel = () => t('chat.send.' + delivery.via(), { agent: delivery.agent() });
+
+    /** The chat in use, while it is one that an agent or an API held: no web console has it. */
     const heldElsewhere = () => {
         const b = chat?.batch;
         return b?.epoch && !b.chat.closed && b.chat.via !== 'manual' ? b : null;
@@ -153,7 +157,7 @@ export function createChatRoute(prefix, ctx) {
         const held = v.newChat ? null : heldElsewhere();
         return {
             tool: 'batch', command: kind, options: { size: v.size, 'new-chat': v.newChat || !!held, 'same-chat': v.sameChat && !held },
-            confirm: held ? t('chat.confirmNoConsole', { n: held.epoch, via: t('chat.held.' + held.chat.via) }) : null,
+            confirm: held ? t('chat.confirmNoConsole', { n: held.epoch, via: heldBy(held.chat) }) : null,
         };
     }
 
@@ -182,7 +186,7 @@ export function createChatRoute(prefix, ctx) {
             }
             if (delivery.problem()) return { error: delivery.problem() };
             // Some chats cannot be gone on with, nor asked for their summary:
-            // agy continues only conversations it holds, and an API takes only
+            // an agent continues only conversations it holds, and an API takes only
             // so much. The next turn then opens a new chat without a summary.
             // Asked first, not discovered as a failed run.
             const b = chat?.batch;
@@ -193,9 +197,16 @@ export function createChatRoute(prefix, ctx) {
             if (stuck && !(v.newChat && v.noSummary) && !(v.sameChat && stuck === 'chat.confirmBigChat')) {
                 return {
                     ...batchRun(stage, { ...v, newChat: true, noSummary: true }, pending),
-                    confirm: t(stuck, { n: b.epoch, k: fmtNum(b.chat.api.estimate || 0), limit: fmtNum(delivery.limit()) }),
+                    confirm: t(stuck, { n: b.epoch, agent: delivery.agent(), k: fmtNum(b.chat.api.estimate || 0), limit: fmtNum(delivery.limit()) }),
                     cancelToManual: b.chat.via === 'manual',
                 };
+            }
+            // Another agent than the chat's: the tool asks the old one for its
+            // summary and opens a new chat, which spends on both subscriptions.
+            const other = b?.epoch && !b.chat.closed && delivery.via() === 'cli' && b.chat.agent !== delivery.agent();
+            if (other && !v.noSummary) {
+                return { ...batchRun(stage, { ...v, newChat: true, sameChat: false }, pending),
+                    confirm: t('chat.confirmOtherAgent', { n: b.epoch, old: b.chat.agent, agent: delivery.agent() }) };
             }
             return { ...batchRun(stage, v, pending), confirm: pending ? t('chat.confirmForce', { n: pending.n }) : null };
         }
@@ -248,8 +259,8 @@ export function createChatRoute(prefix, ctx) {
         const newChat = el.querySelector('#ch-newchat');
         if (newChat && was?.last === 'import' && code === 0) newChat.checked = false;
         await load();
-        // The quota is asked anew only when agy spent some: every asking starts
-        // agy. Not again when a turn of this job has just had it asked.
+        // The quota is asked anew only when an agent spent some: every
+        // asking starts it. Not again when a turn of this job has just had it asked.
         clearTimeout(quotaTimer);
         delivery.load(agentRan && Date.now() - quotaAt > 30000);
         agentRan = false;
@@ -374,13 +385,13 @@ export function createChatRoute(prefix, ctx) {
         const facts = factsHtml([
             built,
             x?.prompts?.length ? t('chat.answers', { n: answered(x), total: x.prompts.length }) : '',
-            x?.sent ? t('chat.sentUsed', { via: t('chat.held.' + x.sent.via), model: x.sent.model || '?', turns: x.sent.turns, context: fmtNum(x.sent.context || 0) }) : '',
+            x?.sent ? t('chat.sentUsed', { via: heldBy(x.sent), model: x.sent.model || '?', turns: x.sent.turns, context: fmtNum(x.sent.context || 0) }) : '',
         ]);
         // The glossary draws this card itself and keeps its own buttons; on
         // the monitor the phase card's main button and ⋯ menu stand for them.
         const buttons = ctx.drawCard ? '' : `<div class="chat-row"><span class="spacer"></span>
                 <button data-ch="build">${esc(t(x?.build ? 'chat.rebuild' : 'chat.build'))}</button>
-                ${!delivery.manual() && x?.prompts?.length && !allAnswered(x) ? `<button data-ch="run" ${delivery.problem() ? 'disabled' : ''}>${esc(t('chat.send.' + delivery.via()))}</button>` : ''}
+                ${!delivery.manual() && x?.prompts?.length && !allAnswered(x) ? `<button data-ch="run" ${delivery.problem() ? 'disabled' : ''}>${esc(sendLabel())}</button>` : ''}
                 ${allAnswered(x) ? `<button data-ch="apply" class="primary">${esc(t('chat.apply'))}</button>` : ''}
             </div>`;
         return `<p class="ph-lead">${esc(t('chat.purpose.' + tool))}</p>
@@ -401,7 +412,7 @@ export function createChatRoute(prefix, ctx) {
         const pending = last && !last.importedAt ? last : null;
         // The last one of this step's own: a translation turn says nothing about the fixes.
         const lastDone = turns.findLast(tr => tr.importedAt && (tr.kind === 'fix') === (kind === 'fix'));
-        // A turn for a chat an API or agy held has no console to be pasted into.
+        // A turn for a chat an API or an agent held has no console to be pasted into.
         const noConsole = pending && !pending.newChat && !pending.answers.length ? heldElsewhere() : null;
         const byHand = delivery.manual();
         // By API the chat has another size and another limit.
@@ -409,16 +420,16 @@ export function createChatRoute(prefix, ctx) {
         const chatLine = b?.epoch
             ? t('chat.chatLine', { n: b.epoch, k: fmtNum(size.estimate || 0), limit: fmtNum(size.limit),
                 how: t(b.chat.measured && delivery.via() !== 'api' ? 'chat.measured' : 'chat.assumed') })
-                + ' · ' + t('chat.held.' + b.chat.via)
+                + ' · ' + heldBy(b.chat)
                 + (b.summaries.length ? ' · ' + t('chat.summaries', { list: b.summaries.join(', ') }) : '')
                 + (b.chat.closed ? ' · ' + t('chat.closed') : '')
             : t('chat.noChatYet');
         const full = chatNearlyFull();
         const queued = queuedCount(s);
         // Only a chat this way of sending can go on with: by hand one a console
-        // has, through agy one agy holds; by API any.
+        // has, through an agent one it holds; by API any.
         const canGoOn = b?.epoch && !b.chat.closed
-            && (byHand ? !heldElsewhere() : delivery.via() !== 'cli' || b.chat.via === 'cli');
+            && (byHand ? !heldElsewhere() : delivery.via() !== 'cli' || (b.chat.via === 'cli' && b.chat.agent === delivery.agent()));
 
         // A turn waiting for its answer shows the chat it was built for, so that
         // building it again after a reload does not move it to the old one.
@@ -450,7 +461,7 @@ export function createChatRoute(prefix, ctx) {
         if (noConsole) {
             manual = `<div class="chat-prompt" data-kind="${pending.kind}">
                 <div>${esc(t(pending.kind === 'fix' ? 'chat.noConsoleFix' : 'chat.noConsoleTurn',
-                    { turn: pending.n, chunks: pending.chunks, n: noConsole.epoch, via: t('chat.held.' + noConsole.chat.via) }))}</div>
+                    { turn: pending.n, chunks: pending.chunks, n: noConsole.epoch, via: heldBy(noConsole.chat) }))}</div>
                 <div class="chat-row">${dropButton}<button data-ch="rebuild-turn">${esc(t('chat.rebuildNewChat'))}</button></div>
             </div>`;
         } else if (pending) {
@@ -558,9 +569,9 @@ export function createChatRoute(prefix, ctx) {
         const label = {
             build: t('chat.build'), apply: t('chat.apply'), import: t('chat.import'),
             next: t('chat.buildTurn'), fix: t('chat.buildFixTurn'),
-            run: stage === 'c.fix' ? t('chat.sendFix') : t('chat.send.' + delivery.via()),
-        }[cmd.command] || t('chat.send.' + delivery.via());
-        return cmd.error ? { label: t('chat.send.' + delivery.via()), disabled: true, reason: cmd.error } : { label };
+            run: stage === 'c.fix' ? t('chat.sendFix') : sendLabel(),
+        }[cmd.command] || sendLabel();
+        return cmd.error ? { label: sendLabel(), disabled: true, reason: cmd.error } : { label };
     }
 
     /** What is rare or undoes something, for the card's ⋯ menu. */
@@ -720,7 +731,7 @@ export function createChatRoute(prefix, ctx) {
     }
 
     /**
-     * The book's state was written while a job runs. In a run agy carries that
+     * The book's state was written while a job runs. In a run an agent carries that
      * is a turn taken in, and the quota is asked anew after each, not only when
      * the run ends. A turn's import may write the state more than once, so it
      * is asked once things have been quiet a few seconds.
@@ -737,7 +748,7 @@ export function createChatRoute(prefix, ctx) {
 
     /**
      * A job found running when the page opens, started before a reload or
-     * from another tab: whether agy carries it is read off its arguments, so
+     * from another tab: whether an agent carries it is read off its arguments, so
      * its quota is asked after its turns and its end as if started here.
      */
     function adoptJob(job) {

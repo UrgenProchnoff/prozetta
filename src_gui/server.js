@@ -14,6 +14,7 @@ import './routes/passport.js';
 import './routes/glossary.js';
 import './routes/run.js';
 import './routes/chat.js';
+import './routes/agents.js';
 import './routes/review.js';
 import './routes/book.js';
 import './routes/settings.js';

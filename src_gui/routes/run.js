@@ -11,9 +11,9 @@ import { buildGlossaryReviewPrompt, applyGlossaryReview } from '../../src_v4/sta
 import { buildPassportPrompt, applyPassportAnswer, buildPovMapPrompt, applyPovMapAnswer } from '../../src_v4/stages/03_passport.js';
 import { extractJson, describeJsonError } from '../../src_v4/utils/parsers.js';
 import config from '../../src_v4/config.js';
-import { withBookRoute, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER } from '../../src_v4/core/llm_client.js';
+import { withBookRoute } from '../../src_v4/core/llm_client.js';
 import { ROOT, app } from '../app.js';
-import { isValidPrefix, statePath, runLogTail, validPrefix, projectSummary, resolveSourceFile } from '../helpers.js';
+import { isValidPrefix, statePath, runLogTail, validPrefix, projectSummary, resolveSourceFile, bookRouteOf } from '../helpers.js';
 
 // --- API: jobs (run pipeline stages) ---
 
@@ -52,14 +52,10 @@ app.post('/api/run', (req, res) => {
     const cleanLang = typeof lang === 'string' ? lang.replace(/[\r\n]/g, ' ').trim().slice(0, 60) : '';
 
     // How a whole-book call goes, as the book's delivery tabs chose it:
-    // { via: cli | api, provider, model }. Without it, as book_model says.
+    // { via: cli | api, agent, provider, model, effort }. Without it, as book_model says.
     let bookRoute = null;
     if (route && BOOK_STAGE[stage]) {
-        const providers = [...Object.keys(PROVIDER_CONFIG_KEY), BOOK_OWN_PROVIDER];
-        if (!['cli', 'api'].includes(route.via)) return res.status(400).json({ error: 'route.via must be cli or api' });
-        if (route.provider !== undefined && !providers.includes(route.provider)) return res.status(400).json({ error: `route.provider must be one of ${providers.join(', ')}` });
-        if (route.model !== undefined && !/^[\w.:\/@-]{1,200}$/.test(String(route.model))) return res.status(400).json({ error: 'route.model is not a model name' });
-        bookRoute = { via: route.via, provider: route.via === 'api' ? route.provider : undefined, model: route.model || undefined };
+        try { bookRoute = bookRouteOf(route, config); } catch (e) { return res.status(400).json({ error: e.message }); }
     }
 
     // A whole-book stage that will not fit is refused here rather than spawned to
@@ -97,6 +93,8 @@ app.post('/api/run', (req, res) => {
     if (only) args.push(`--only=${only}`);
     if (bookRoute) {
         args.push(`--book-via=${bookRoute.via}`);
+        if (bookRoute.agent) args.push(`--book-agent=${bookRoute.agent}`);
+        if (bookRoute.effort) args.push(`--book-effort=${bookRoute.effort}`);
         if (bookRoute.provider) args.push(`--book-provider=${bookRoute.provider}`);
         if (bookRoute.model) args.push(`--book-model=${bookRoute.model}`);
     }

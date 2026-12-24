@@ -16,6 +16,7 @@ import { jobManager } from '../jobs.js';
 import { projectPaths } from '../../src_v4/core/paths.js';
 import { chatEstimate, compressRange } from '../../src_v4/core/batch_turns.js';
 import { VIAS, batchSettings } from '../../src_v4/core/chat_send.js';
+import { AGENTS, agentOf, isAgent, settingsAgent } from '../../src_v4/core/cli_agents.js';
 import { ownTokenLimit } from '../../src_v4/core/api_chat.js';
 import { syncPrepPovPrompt } from '../../src_v4/stages/03_passport.js';
 import { modeChunkSize } from '../../src_v4/core/tokenizer.js';
@@ -26,7 +27,7 @@ import { validPrefix, statePath, readJson, writeJsonAtomic, resolveSourceFile, M
 
 // --- the tools, and what the interface may pass them ---
 
-/** The providers a chat can be sent to by API; agy is one of the large model's, and has no API. */
+/** The providers a chat can be sent to by API; the agents are the large model's too, and have no API. */
 const API_PROVIDERS = [...Object.keys(PROVIDER_CONFIG_KEY), BOOK_OWN_PROVIDER];
 
 const MODEL_NAME_MAX = 200;
@@ -37,7 +38,7 @@ const TOOLS = {
         script: 'src_v4/tools/prep.js',
         commands: {
             build: { reference: 'txt' },
-            run: { via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
+            run: { via: VIAS, agent: AGENTS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
             apply: { replace: 'flag', 'min-chunks': 'int', only: ['glossary', 'passport', 'pov'] },
         },
     },
@@ -46,7 +47,7 @@ const TOOLS = {
         commands: {
             // The earlier book's translation is a positional argument here.
             build: { file: 'txt-positional', parts: 'int', book: 'flag', separate: 'flag' },
-            run: { via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
+            run: { via: VIAS, agent: AGENTS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
             apply: { replace: 'flag' },
         },
     },
@@ -54,14 +55,14 @@ const TOOLS = {
         script: 'src_v4/tools/glossary_prune.js',
         commands: {
             build: { target: 'int' },
-            run: { via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
+            run: { via: VIAS, agent: AGENTS, provider: API_PROVIDERS, model: 'model', effort: 'word' },
             apply: { replace: 'flag' },
         },
     },
     batch: {
         script: 'src_v4/tools/batch.js',
         commands: {
-            run: { turns: 'int', size: 'int', fix: 'flag', 'new-chat': 'flag', 'same-chat': 'flag', 'no-summary': 'flag', via: VIAS, provider: API_PROVIDERS, model: 'model', effort: 'word', force: 'flag' },
+            run: { turns: 'int', size: 'int', fix: 'flag', 'new-chat': 'flag', 'same-chat': 'flag', 'no-summary': 'flag', via: VIAS, agent: AGENTS, provider: API_PROVIDERS, model: 'model', effort: 'word', force: 'flag' },
             next: { size: 'int', from: 'int', 'new-chat': 'flag', 'same-chat': 'flag', force: 'flag' },
             fix: { size: 'int', 'new-chat': 'flag', 'same-chat': 'flag', force: 'flag' },
             import: { 'chat-tokens': 'int' },
@@ -156,6 +157,7 @@ function exchangeStatus(dir) {
         }),
         sent: chat?.turns?.length ? {
             via: chat.via || 'cli',
+            agent: agentOf(chat.agents, Math.max(0, ...Object.keys(chat.agents || {}).map(Number))),
             model: chat.model || null,
             turns: (chat.turns || []).length,
             context: chat.turns?.at(-1)?.context ?? null,
@@ -186,7 +188,7 @@ function batchStatus(prefix, chunks) {
     const estimate = (settings) => (session.epoch ? chatEstimate(session, settings) : 0);
     const agent = batchSettings('cli');
     const lastHere = (session.turns || []).findLast(t => t.epoch === session.epoch && t.importedAt);
-    // Who holds it: agy while every turn went through it, otherwise whoever
+    // Who holds it: an agent while every turn went through it, otherwise whoever
     // carried the last one.
     const via = session.conversations?.[session.epoch] ? 'cli' : lastHere?.via === 'api' ? 'api' : 'manual';
     const bare = estimate({ ...agent, noReasoning: true });
@@ -198,6 +200,7 @@ function batchStatus(prefix, chunks) {
             api: { estimate: bare },
             measured: session.chatReport?.epoch === session.epoch,
             via,
+            agent: via === 'cli' ? agentOf(session.agents, session.epoch) : null,
             closed: summaries.includes(session.epoch),
         },
         summaries,
@@ -223,7 +226,8 @@ function apiStatus() {
         common: Math.min(Number(config.batch.epochTokens), Number(config.pipeline.bookCallTokenBudget)),
         // The way a book's large-model requests go until it chooses one: as the
         // large model's settings send them.
-        defaultVia: config.book_model?.provider === 'agy' ? 'cli' : 'api',
+        defaultVia: isAgent(config.book_model?.provider) ? 'cli' : 'api',
+        defaultAgent: settingsAgent(),
         provider: of({})?.provider || 'google',
         providers: API_PROVIDERS.map(id => {
             const conf = of({ provider: id })?.conf || {};
@@ -302,16 +306,19 @@ app.post('/api/projects/:prefix/mode', (req, res) => {
 app.post('/api/projects/:prefix/chat/delivery', (req, res) => {
     const prefix = validPrefix(req, res);
     if (!prefix) return;
-    const { via, provider, models } = req.body || {};
+    const { via, agent, provider, models, efforts } = req.body || {};
     if (via !== 'manual' && !VIAS.includes(via)) return res.status(400).json({ error: `via must be manual, ${VIAS.join(' or ')}` });
+    if (agent && !AGENTS.includes(agent)) return res.status(400).json({ error: `agent must be one of ${AGENTS.join(', ')}` });
     if (provider && !API_PROVIDERS.includes(provider)) return res.status(400).json({ error: `provider must be one of ${API_PROVIDERS.join(', ')}` });
     if (!fs.existsSync(statePath(prefix))) return res.status(404).json({ error: 'Project not found' });
     if (jobManager.isRunning(prefix)) return res.status(409).json({ error: 'Этап выполняется — выбор запишется после него' });
     const kept = Object.entries(models && typeof models === 'object' ? models : {})
         .filter(([k, v]) => /^(cli|api)\.\w{1,20}$/.test(k) && typeof v === 'string' && v).slice(0, 12).map(([k, v]) => [k, v.slice(0, MODEL_NAME_MAX)]);
+    const levels = Object.entries(efforts && typeof efforts === 'object' ? efforts : {})
+        .filter(([k, v]) => AGENTS.includes(k) && /^[a-z]{1,20}$/.test(v));
     try {
         const state = readJson(statePath(prefix));
-        const delivery = { via, ...(provider ? { provider } : {}), ...(kept.length ? { models: Object.fromEntries(kept) } : {}) };
+        const delivery = { via, ...(agent ? { agent } : {}), ...(levels.length ? { efforts: Object.fromEntries(levels) } : {}), ...(provider ? { provider } : {}), ...(kept.length ? { models: Object.fromEntries(kept) } : {}) };
         state.metadata = { ...(state.metadata || {}), delivery };
         writeJsonAtomic(statePath(prefix), state);
         res.json({ ok: true, delivery });
@@ -429,86 +436,4 @@ app.post('/api/projects/:prefix/chat/answer', (req, res) => {
     // The passport may call for a fourth request: where the narrators change.
     const more = dirName === 'prep' && name === 'answer_3.txt' && syncPrepPovPrompt(dir);
     res.json({ ok: true, name, ...(more ? { added: 'prompt_4.txt' } : {}) });
-});
-
-// --- agy ---
-
-/**
- * How long agy's quota is kept. Every `agy -p /quota` starts agy, which renews
- * its hour-long sign-in when due; should Google not answer then, agy opens a
- * browser sign-in instead of failing. So it is asked seldom: on opening a card,
- * after a turn agy carried, and on Refresh.
- */
-const AGY_QUOTA_TTL = 600000;
-
-let agyVersion = null;   // { at, version } — null version: not installed
-let agyCache = null;     // { at, data }
-let agyAsking = null;    // the request under way, which a second caller waits on
-
-const runAgy = (args) => new Promise((resolve) => {
-    execFile(config.agy?.bin || 'agy', args, { timeout: 60000, cwd: ROOT }, (error, stdout) => resolve(error ? null : String(stdout)));
-});
-
-/**
- * agy's version and what is left of its quota. `/quota` costs nothing. The
- * version is asked once while the server runs, a missing agy again with the quota.
- */
-async function agyStatus() {
-    if (!agyVersion?.version) agyVersion = { at: Date.now(), version: await runAgy(['--version']) };
-    if (agyVersion.version === null) return { installed: false };
-    const quota = await runAgy(['-p', '/quota']);
-    return {
-        installed: true,
-        version: agyVersion.version.trim(),
-        model: config.agy?.model || null,
-        // agy gave nothing: Google did not answer, or it wants a sign-in. Not
-        // asked again until the cache runs out or Refresh is pressed.
-        quotaFailed: quota === null,
-        // "Gemini Models<TAB>Weekly Limit Remaining<TAB>16%<TAB>2026-12-08T08:00:48Z"
-        quota: (quota || '').split('\n').map(l => l.split('\t')).filter(c => c.length >= 3 && /%$/.test(c[2].trim())).map(c => ({
-            group: c[0].trim(), limit: c[1].trim(),
-            remaining: Number(c[2].trim().replace('%', '')),
-            resetsAt: c[3] && !c[3].startsWith('1970') ? c[3].trim() : null,
-        })),
-    };
-}
-
-app.get('/api/agy', async (req, res) => {
-    const fresh = req.query.fresh === '1';
-    if (!fresh && agyCache && Date.now() - agyCache.at < AGY_QUOTA_TTL) return res.json(agyCache.data);
-    try {
-        agyAsking ||= agyStatus().finally(() => { agyAsking = null; });
-        const data = await agyAsking;
-        agyCache = { at: Date.now(), data };
-        res.json(data);
-    } catch (e) {
-        res.status(500).json({ error: e.message });
-    }
-});
-
-let modelsCache = null;
-
-/**
- * The models agy offers this account, as `agy models` lists them: an id and a
- * name, "gemini-4-neon-high<TAB>Gemini 4 Neon (High)". Free to ask; kept ten
- * minutes, the list changes with agy's releases, not by the hour.
- */
-let modelsAsking = null;
-
-/** `agy models`, read. A failure is kept as long as a list: asking again starts agy again. */
-const agyModels = () => new Promise((resolve) => {
-    execFile(config.agy?.bin || 'agy', ['models'], { timeout: 60000, cwd: ROOT }, (error, stdout) => {
-        if (error) return resolve({ installed: error.code !== 'ENOENT', models: [], error: error.code === 'ENOENT' ? null : error.message });
-        const models = String(stdout).split('\n').map(l => l.split('\t')).filter(c => c.length >= 2 && /^[\w.:-]+$/.test(c[0].trim()))
-            .map(c => ({ id: c[0].trim(), name: c[1].trim() }));
-        resolve({ installed: true, models, default: config.agy?.model || null });
-    });
-});
-
-app.get('/api/agy/models', async (req, res) => {
-    if (req.query.fresh !== '1' && modelsCache && Date.now() - modelsCache.at < AGY_QUOTA_TTL) return res.json(modelsCache.data);
-    modelsAsking ||= agyModels().finally(() => { modelsAsking = null; });
-    const data = await modelsAsking;
-    modelsCache = { at: Date.now(), data };
-    res.json(data);
 });

@@ -13,8 +13,8 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { agyChat, describeUsage } from './agy_chat.js';
-import { claudeChat } from './claude_chat.js';
+import { describeUsage } from './agy_chat.js';
+import { AGENTS, DEFAULT_AGENT, agentOf, agentChat } from './cli_agents.js';
 import { apiChat, apiTokenLimit, ownTokenLimit } from './api_chat.js';
 import { llmManager } from './llm_client.js';
 import { usageTracker } from './usage_tracker.js';
@@ -22,14 +22,6 @@ import { ProjectState } from './state_manager.js';
 import config from '../config.js';
 
 export const VIAS = ['cli', 'api'];
-
-/** The command-line agents, by the name that is also their block in the config. */
-const AGENT_CHATS = { agy: agyChat, claude: claudeChat };
-export const AGENTS = Object.keys(AGENT_CHATS);
-export const DEFAULT_AGENT = 'agy';
-
-/** The agent holding a chat, from a record of them: one kept before there was a choice is agy's. */
-export const agentOf = (agents, chat) => agents?.[chat] || DEFAULT_AGENT;
 
 /** How a carrier is called in a message. */
 export const viaName = (via, agent = DEFAULT_AGENT) => (via === 'api' ? 'the API' : agent);
@@ -61,7 +53,7 @@ export function chatModel({ via, agent = DEFAULT_AGENT, provider, model }) {
 
 /** The turns of one chat, by whichever carrier; see agyChat, claudeChat and apiChat. */
 export function sendChat(prompts, { via, agent = DEFAULT_AGENT, ...opts }) {
-    return via === 'api' ? apiChat(prompts, opts) : AGENT_CHATS[agent](prompts, opts);
+    return via === 'api' ? apiChat(prompts, opts) : agentChat(agent, prompts, opts);
 }
 
 /** Share of the output limit left to the answer; the rest is for reasoning, which spends the same allowance. */

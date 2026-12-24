@@ -9,6 +9,7 @@ import { runGlossaryReviewStage } from './stages/04_glossary_review.js';
 import { runTranslationReviewStage } from './stages/05_translation_review.js';
 import { runTranslationLoopStage } from './stages/translation_loop.js';
 import { llmManager } from './core/llm_client.js';
+import { AGENTS, isAgent } from './core/cli_agents.js';
 import { usageTracker } from './core/usage_tracker.js';
 import { assembleBookText } from './core/book_assembler.js';
 import { initFileLog } from './utils/logger.js';
@@ -47,6 +48,8 @@ async function main() {
     const bookViaArg = args.find(a => a.startsWith('--book-via='));
     const bookProviderArg = args.find(a => a.startsWith('--book-provider='));
     const bookModelArg = args.find(a => a.startsWith('--book-model='));
+    const bookAgentArg = args.find(a => a.startsWith('--book-agent='));
+    const bookEffortArg = args.find(a => a.startsWith('--book-effort='));
 
     if (!stageArg || !fileArg) {
         console.error('Usage: node src_v4/main.js --stage=<extract|glossary|passport|povmap|translate|review|export> --file=<path/to/book.txt> [--model=google|local|custom] [--lang=<язык>] [--suffix=<код>]');
@@ -56,7 +59,7 @@ async function main() {
         console.error('  --stage=glossary reviews the glossary against the whole book and writes glossary_review.json (applies nothing).');
         console.error('  --stage=translate is the translation itself, chunk by chunk (also accepted as 2).');
         console.error('    --only=new translates only what is not translated yet; --only=advice only fixes chunks along queued advice. Without it, both.');
-        console.error('  --book-via=cli|api [--book-provider=NAME] [--book-model=NAME] send the whole-book calls (passport, reviews) through agy or to an API provider, not as book_model says.');
+        console.error('  --book-via=cli|api [--book-agent=agy|claude] [--book-provider=NAME] [--book-model=NAME] [--book-effort=LEVEL] send the whole-book calls (passport, reviews) through a CLI agent or to an API provider, not as book_model says.');
         console.error('  --stage=review reads the finished translation in one call and writes translation_review.json (changes nothing).');
         console.error('  --file is always required to identify the project.');
         console.error('  --lang / --suffix override the target language and output suffix from config.js (set once at extraction).');
@@ -89,8 +92,15 @@ async function main() {
             console.error('[Error] --book-via takes cli or api.');
             process.exit(1);
         }
+        const agent = bookAgentArg ? argValue(bookAgentArg) : undefined;
+        if (agent && !isAgent(agent)) {
+            console.error(`[Error] --book-agent takes ${AGENTS.join(' or ')}.`);
+            process.exit(1);
+        }
         llmManager.setBookRoute({
             via,
+            agent,
+            effort: bookEffortArg ? argValue(bookEffortArg) : undefined,
             provider: bookProviderArg ? argValue(bookProviderArg) : undefined,
             model: bookModelArg ? argValue(bookModelArg) : undefined,
         });

@@ -1563,16 +1563,17 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
     .dv-row label, .dv-row input, .dv-row select { width: 100%; }
 }
 
-/* --- The large model's card with agy --- */
-.cfg-field[hidden], .cfg-agy-panel[hidden] { display: none !important; }
-.cfg-agy-panel { display: flex; flex-direction: column; gap: 10px; }
-.cfg-agy-quota { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-md); }
-.cfg-agy-q { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cfg-agy-q-name { min-width: 70px; color: var(--muted); }
-.cfg-agy-bar { width: 160px; height: 8px; background: var(--panel2); border-radius: var(--radius-sm); overflow: hidden; display: inline-block; }
-.cfg-agy-bar > span { display: block; height: 100%; background: var(--green); }
-.cfg-agy-low { color: var(--yellow); }
-.cfg-agy-low .cfg-agy-bar > span { background: var(--yellow); }
+/* --- The large model's card with an agent --- */
+.cfg-field[hidden], .cfg-agent-panel[hidden] { display: none !important; }
+.cfg-agent-panel + .cfg-agent-name { margin-top: 18px; }
+.cfg-agent-panel { display: flex; flex-direction: column; gap: 10px; }
+.cfg-agent-quota { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-md); }
+.cfg-agent-q { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cfg-agent-q-name { min-width: 70px; color: var(--muted); }
+.cfg-agent-bar { width: 160px; height: 8px; background: var(--panel2); border-radius: var(--radius-sm); overflow: hidden; display: inline-block; }
+.cfg-agent-bar > span { display: block; height: 100%; background: var(--green); }
+.cfg-agent-low { color: var(--yellow); }
+.cfg-agent-low .cfg-agent-bar > span { background: var(--yellow); }
 
 /* A marking call running on the server: as visible as the step that runs on
    the monitor, since it can take minutes and the page is otherwise still. */

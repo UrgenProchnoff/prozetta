@@ -1,6 +1,7 @@
 /** Settings: the effective configuration, presets, connection tests and the Google model list. */
 import fs from 'fs';
 import { createRawClient, PROVIDER_CONFIG_KEY, BOOK_OWN_PROVIDER, BOOK_OWN_FIELDS } from '../../src_v4/core/llm_client.js';
+import { AGENTS, isAgent } from '../../src_v4/core/cli_agents.js';
 import { writeFileAtomic } from '../../src_v4/utils/atomic_write.js';
 import { reloadConfig } from '../../src_v4/config.js';
 import { OVERRIDES_PATH, PRESETS_PATH, app } from '../app.js';
@@ -194,7 +195,8 @@ function describeConfig(cfg, overrides) {
 app.get('/api/config', async (req, res) => {
     try {
         const cfg = await loadEffectiveConfig();
-        res.json({ groups: describeConfig(cfg, readOverrides()), activeProvider: cfg.activeProvider || 'local', agy: { model: cfg.agy?.model || null } });
+        res.json({ groups: describeConfig(cfg, readOverrides()), activeProvider: cfg.activeProvider || 'local', 
+            agents: Object.fromEntries(AGENTS.map(a => [a, { model: cfg[a]?.model || null, effort: cfg[a]?.effort || null }])) });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }
@@ -223,12 +225,15 @@ app.put('/api/config', async (req, res) => {
         overrides.activeProvider = body.activeProvider;
     }
 
-    // agy's model, chosen on the large model's card from agy's own list. Only
-    // this one key of the agy block is set from the page.
-    if (body.agy?.model !== undefined) {
-        const model = String(body.agy.model);
-        if (!/^[\w.:-]{1,80}$/.test(model)) return res.status(400).json({ error: 'Invalid agy model' });
-        overrides.agy = { ...(overrides.agy || {}), model };
+    // An agent's model, chosen from its own list, and its reasoning level. Only
+    // these keys of its block are set from the page.
+    for (const agent of AGENTS) {
+        for (const key of ['model', 'effort']) {
+            if (body[agent]?.[key] === undefined || !(key in (cfg[agent] || {}))) continue;
+            const value = String(body[agent][key]);
+            if (!/^[\w.:-]{1,80}$/.test(value)) return res.status(400).json({ error: `Invalid ${agent} ${key}` });
+            overrides[agent] = { ...(overrides[agent] || {}), [key]: value };
+        }
     }
 
     for (const groupId of Object.keys(body)) {
@@ -321,7 +326,7 @@ app.post('/api/config/test', async (req, res) => {
     // it refuses before sending anything — "timeout must be an integer" — so the
     // test failed for every provider but Google.
     const { effective, provider: bookProvider } = isBook
-        ? bookEffective(cfg, { ...typedValues(cfg.book_model || {}, values || {}), agyModel: req.body?.agyModel })
+        ? bookEffective(cfg, { ...typedValues(cfg.book_model || {}, values || {}), agentModel: req.body?.agentModel })
         : { effective: null, provider: null };
     if (isBook && !effective) {
         return res.status(400).json({ error: `Invalid provider in book_model: ${bookProvider}` });
@@ -342,12 +347,12 @@ app.post('/api/config/test', async (req, res) => {
         const coerced = coerce(fieldType(key, base[key]), raw);
         if (coerced !== null) conf[key] = coerced;
     }
-    // The form's model field is the API's; agy's is chosen from its own list.
-    if (isBook && bookProvider === 'agy') conf.modelName = effective.modelName;
+    // The form's model field is the API's; an agent's is chosen from its own list.
+    if (isBook && isAgent(bookProvider)) conf.modelName = effective.modelName;
 
     // agy starts an agent and signs in before it answers: ten to twenty seconds
     // for "OK" is its normal, not a failure.
-    const TEST_TIMEOUT_MS = isBook && bookProvider === 'agy' ? 90000 : 20000;
+    const TEST_TIMEOUT_MS = isBook && isAgent(bookProvider) ? 90000 : 20000;
     const started = Date.now();
     try {
         const client = createRawClient(isBook ? bookProvider : provider, conf);

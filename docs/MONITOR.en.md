@@ -17,11 +17,11 @@ A book is translated **chunk by chunk** or **in a chat**.
 
 - **Chunk by chunk**, the main model translates each chunk by API, with a hint
   from the glossary. A free Google key is enough.
-- **In a chat**, a large model holds the whole book in one chat: through agy, by
+- **In a chat**, a large model holds the whole book in one chat: through a CLI agent, by
   API, or by hand in a web console such as Google AI Studio. The translation is
   more even. See [the article on translating in a chat](CHAT.en.md).
 
-The mode is picked when the project is created. If the program finds agy, "In a
+The mode is picked when the project is created. If the program finds the agent, "In a
 chat" is ticked to begin with, otherwise "Chunk by chunk". Later the status line
 switches it at any time: both write the same chunks, glossary and passport.
 
@@ -158,8 +158,8 @@ say:
   such as Google AI Studio, which has a million-token window, and paste the
   answer back. It goes through the same checks as an answer by API. A refused
   answer leaves its reasons under it: the line, the column and the line itself.
-- **"CLI agent"** — the program sends the request through agy, on its
-  subscription.
+- **"CLI agent"** — the program sends the request through agy or claude, on
+  its subscription.
 - **"API"** — the program sends the request to a provider with a key.
 
 The choice belongs to the book and holds on all its screens. By API a request is

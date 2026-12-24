@@ -14,7 +14,7 @@ const GEMINI_SAFETY_SETTINGS = [
 ].map(category => ({ category, threshold: HarmBlockThreshold.BLOCK_NONE }));
 import { RateLimiter } from '../utils/rate_limiter.js';
 import { usageTracker } from './usage_tracker.js';
-import { agyChat } from './agy_chat.js';
+import { AGENTS, DEFAULT_AGENT, isAgent, agentChat } from './cli_agents.js';
 
 /**
  * Pull token counts out of an LLM response across the shapes the different
@@ -389,16 +389,6 @@ export const PROVIDER_CONFIG_KEY = {
 export const BOOK_OWN_PROVIDER = 'openai';
 
 /**
- * The other provider that exists only inside book_model: the agy CLI, on its
- * subscription (core/agy_chat.js). It takes no address and no key — agy is
- * signed in on its own — and its model is agy.model, an agy model such as
- * gemini-4-neon-high (`agy models`), whose suffix is the reasoning level;
- * book_model.modelName stays the API's. Google does not support wrapping agy
- * on consumer plans.
- */
-export const BOOK_AGY_PROVIDER = 'agy';
-
-/**
  * The fields of book_model that belong to its own endpoint alone. They stay
  * saved when another provider is chosen, so switching back finds them, and must
  * not reach that other one: a Mistral key kept there went to Google in place of
@@ -406,23 +396,30 @@ export const BOOK_AGY_PROVIDER = 'agy';
  */
 export const BOOK_OWN_FIELDS = ['baseUrl', 'apiKey', 'chatTokens'];
 
-/** The providers book_model may name that no other block can. */
-export const BOOK_ONLY_PROVIDERS = [BOOK_OWN_PROVIDER, BOOK_AGY_PROVIDER];
+/**
+ * The providers book_model may name that no other block can: its own endpoint,
+ * and the command-line agents on their subscriptions (core/cli_agents.js). An
+ * agent takes no address and no key — it is signed in on its own — and its model
+ * is the one of its block, agy.model or claude.model; book_model.modelName stays
+ * the API's. Google does not support wrapping agy on consumer plans.
+ */
+export const BOOK_ONLY_PROVIDERS = [BOOK_OWN_PROVIDER, ...AGENTS];
 
 /**
  * How large one whole-book call may be. pipeline.bookCallTokenBudget is what a
- * free API tier takes in a minute; agy has no such quota, only its window,
- * which the agent's own ~10k a turn shares (agy.bookTokenBudget) — lower for a
- * model that counts the same text as more tokens (agy.bookTokenBudgetClaude).
+ * free API tier takes in a minute; an agent has no such quota, only its window
+ * (its block's bookTokenBudget) — with agy lower for a model that counts the
+ * same text as more tokens (agy.bookTokenBudgetClaude).
  */
 export function bookCallBudget() {
     const route = llmManager.bookRoute;
     const { provider, conf } = llmManager.getBookSettings();
-    if (provider !== BOOK_AGY_PROVIDER) {
+    if (!isAgent(provider)) {
         // A provider chosen for this run brings its own limit, where it has one.
         const own = route ? Number(conf.chatTokens) || 0 : 0;
         return own || config.pipeline.bookCallTokenBudget;
     }
+    if (provider !== 'agy') return Number(config[provider]?.bookTokenBudget) || 500000;
     return isCountedLarger(conf.modelName)
         ? Number(config.agy?.bookTokenBudgetClaude) || 500000
         : Number(config.agy?.bookTokenBudget) || 800000;
@@ -430,7 +427,7 @@ export function bookCallBudget() {
 
 /**
  * Run `fn` with whole-book calls going another way than the settings say:
- * { via: 'cli' | 'api', provider, model }, as a book's delivery tabs choose
+ * { via: 'cli' | 'api', agent, provider, model, effort }, as a book's delivery tabs choose
  * it. The route is set for the call and taken back after, so one process can
  * weigh a call for several routes (the GUI server does, before it starts one).
  */
@@ -450,14 +447,17 @@ export function isCountedLarger(model) {
 }
 
 /**
- * The agy CLI behind the same `invoke` the API clients have, so every
+ * A command-line agent behind the same `invoke` the API clients have, so every
  * whole-book stage runs through it unchanged. Each call is a conversation of
  * its own: these calls are single questions, not chats. The messages are sent
  * as one, system first, as they are carried to a web console by hand.
  */
-class AgyBookClient {
-    constructor(conf) {
-        this.model = conf.modelName || config.agy?.model;
+class AgentBookClient {
+    constructor(agent, conf) {
+        this.agent = agent;
+        this.model = conf.modelName || config[agent]?.model;
+        // agy's level is part of its model's name.
+        this.effort = agent === 'agy' ? undefined : conf.effort;
     }
 
     async invoke(messages) {
@@ -465,7 +465,9 @@ class AgyBookClient {
             const content = typeof m === 'string' ? m : m?.content;
             return Array.isArray(content) ? content.map(p => p?.text || '').join('') : String(content ?? '');
         }).join('\n\n');
-        const { turns } = await agyChat([text], { model: this.model, log: (line) => console.log(`[agy] ${line}`) });
+        const { turns } = await agentChat(this.agent, [text], { model: this.model, effort: this.effort, log: (line) => console.log(`[${this.agent}] ${line}`) });
+        // Half an answer would be read as a whole one.
+        if (turns[0].cut) throw new Error(`${this.agent}: the answer stopped at the output limit`);
         const { response, usage } = turns[0];
         const input = (usage.input_tokens || 0) + (usage.cache_read_tokens || 0);
         const output = usage.output_tokens || 0;
@@ -536,7 +538,7 @@ function liftFetchLimit() {
 }
 
 export function createRawClient(provider, conf) {
-    if (provider === BOOK_AGY_PROVIDER) return new AgyBookClient(conf);
+    if (isAgent(provider)) return new AgentBookClient(provider, conf);
     liftFetchLimit();
     if (provider === 'google') {
         return new ChatGoogleGenerativeAIWithDiagnostics({
@@ -638,7 +640,7 @@ class LLMClient {
         const book = config.book_model || {};
         const route = providerOverride ? null : this.bookRoute;
         const provider = providerOverride
-            || (route ? (route.via === 'cli' ? BOOK_AGY_PROVIDER : route.provider || (book.provider === BOOK_AGY_PROVIDER ? book.apiProvider || 'google' : book.provider)) : null)
+            || (route ? (route.via === 'cli' ? route.agent || (isAgent(book.provider) ? book.provider : DEFAULT_AGENT) : route.provider || (isAgent(book.provider) ? book.apiProvider || 'google' : book.provider)) : null)
             || book.provider || this.provider;
         if (!PROVIDER_CONFIG_KEY[provider] && !BOOK_ONLY_PROVIDERS.includes(provider)) {
             throw new Error(`Invalid provider in book_model: "${provider}". ` +
@@ -646,7 +648,7 @@ class LLMClient {
         }
         // The book profile's own endpoint inherits nothing: its whole point is to
         // be a different machine from the one doing the chunk-by-chunk work.
-        // Nor does agy, which has no connection settings to inherit.
+        // Nor does an agent, which has no connection settings to inherit.
         const base = BOOK_ONLY_PROVIDERS.includes(provider) ? {} : (config[PROVIDER_CONFIG_KEY[provider]] || {});
         const conf = { ...base };
         for (const [key, value] of Object.entries(book)) {
@@ -654,20 +656,21 @@ class LLMClient {
             if (provider !== BOOK_OWN_PROVIDER && BOOK_OWN_FIELDS.includes(key)) continue;
             if (value !== undefined && value !== null && value !== '') conf[key] = value;
         }
-        // agy's model is agy.model, the one setting the chat route uses too,
-        // so choosing agy does not overwrite the model kept for the API.
-        if (provider === BOOK_AGY_PROVIDER) conf.modelName = config.agy?.model || conf.modelName;
+        // An agent's model is its block's, the one setting the chat route uses
+        // too, so choosing an agent does not overwrite the model kept for the API.
+        if (isAgent(provider)) conf.modelName = config[provider]?.model || conf.modelName;
         // Another provider named than the profile's brings its own model, unless
         // the route names one: the profile's name would mean nothing there. With
-        // the profile on agy, its modelName is the one kept for Google's API.
+        // the profile on an agent, its modelName is the one kept for Google's API.
         if (route?.provider && route.provider !== book.provider && PROVIDER_CONFIG_KEY[route.provider]) conf.modelName = config[PROVIDER_CONFIG_KEY[route.provider]].modelName;
         if (route?.model) conf.modelName = route.model;
+        if (route?.effort && isAgent(provider)) conf.effort = route.effort;
         return { provider, conf };
     }
 
     /**
      * Send whole-book calls another way than book_model says, for this run:
-     * { via: 'cli' | 'api', provider, model }, or null for the settings' way.
+     * { via: 'cli' | 'api', agent, provider, model, effort }, or null for the settings' way.
      * The book client made before is dropped, so the next call takes the route.
      */
     setBookRoute(route) {
@@ -677,16 +680,16 @@ class LLMClient {
 
     /**
      * Where a chat sent by API goes: the large model's profile, on a provider
-     * that has an API. With the large model on agy that is Google, whose model
+     * that has an API. With the large model on an agent that is Google, whose model
      * name book_model keeps for this. Another provider chosen for the chat
      * alone brings its own model with it — the profile's name would mean
      * nothing there.
      */
     getChatSettings({ provider, model, effort } = {}) {
         const book = config.book_model || {};
-        const own = book.provider === BOOK_AGY_PROVIDER ? book.apiProvider || 'google' : book.provider || this.provider;
+        const own = isAgent(book.provider) ? book.apiProvider || 'google' : book.provider || this.provider;
         const chosen = provider || own;
-        if (chosen === BOOK_AGY_PROVIDER) throw new Error('agy is not an API provider.');
+        if (isAgent(chosen)) throw new Error(`${chosen} is not an API provider.`);
         const { conf } = this.getBookSettings(chosen);
         if (chosen !== own && PROVIDER_CONFIG_KEY[chosen]) conf.modelName = config[PROVIDER_CONFIG_KEY[chosen]].modelName;
         if (model) conf.modelName = model;

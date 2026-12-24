@@ -54,12 +54,14 @@ Each job picks a provider from the cards below. The same card can serve both.
 Where to connect and with what. Filled in once.
 
 A card of its own — **CLI agents**: command-line programs that send requests on
-a subscription, with no API key. One so far, agy (Antigravity). The card shows
-whether it is installed, its default model from the list agy offers the
-subscription, and the quota left. agy has to be installed and signed in to once
-in a terminal. A request through agy may be up to 800 thousand tokens, 500
+a subscription, with no API key. There are two, agy (Antigravity) and claude
+(Claude Code). For each the card shows whether it is installed, its default model
+from the list it offers the subscription, and the quota left; for claude also the
+thinking level. An agent has to be installed and signed in to once in a terminal.
+A request through claude may be up to 500 thousand tokens, and its quota is shared
+with your own work in Claude Code. A request through agy may be up to 800 thousand tokens, 500
 thousand for Claude and GPT models. Google does not support such use on consumer
-plans: at your own risk. More in the [help on translating in a chat](CHAT.en.md).
+plans, and Claude's limits assume ordinary individual use: at your own risk. More in the [help on translating in a chat](CHAT.en.md).
 
 Each API provider has a **"Chat limit by API"** (`chatTokens`) in the detailed view: how
 far a chat by API grows and how large one request may be. The monitor's "API"
