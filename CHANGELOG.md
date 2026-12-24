@@ -22,6 +22,8 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-24**
 
+- `69df1ec` — The help says which tab a book opens on until it picks its own: the one
+  set by "How to send by default" on the large model's card, "API" included.
 - `db4b95e` — The agent is chosen on the "CLI agent" tab, agy or claude, with its
   model, quota and, for claude, the reasoning level. claude can also be the large
   model. When the agent is switched, the program asks before opening a new chat.
