@@ -187,13 +187,20 @@ reaches the glossary only when you accept it.
 
 ### Clean-up
 
-The **"Clean-up"** button in the glossary editor, with the same kind of card as
-the reference check. If the glossary has grown too large, the model proposes
-what to delete. **"Keep
-entries"** is how many entries should remain, 800 by default. The deletions
-become findings in the glossary editor too, and nothing is deleted by itself.
-Clean-up leaves entries marked "checked" alone. The forms of one word are deleted
-only together.
+The **"Clean-up"** button in the glossary editor; the card is the same as the
+reference check's. For an overgrown glossary the model proposes what to delete.
+**"Keep words"** is how many words should remain, 800 by default. Words are
+counted, not entries: every form has an entry, and in a book with grammatical cases
+there can be three times as many. The card says how many words there are now; under
+800 no clean-up is needed.
+
+The removals become findings in the glossary editor too, and nothing is deleted by
+itself. There is one finding per word, listing the forms that go with it. A word
+stays if any of its entries is marked "checked".
+
+The forms of a name are the entries linked to its main one ("= …"); the forms of a
+term are the entries with the same translation. So the rule is the same for every
+language. Two names translated alike ("Joe" and "Jo") are not taken for one word.
 
 ### Translation
 

@@ -128,7 +128,7 @@ function noteOf(term) {
 }
 
 /** Two spellings that begin alike: most likely forms of one word. */
-function sameStem(a, b) {
+export function sameStem(a, b) {
     const [x, y] = [a, b].map(s => String(s).trim().toLowerCase().split(/\s+/)[0]);
     let n = 0;
     while (n < x.length && x[n] === y[n]) n++;
@@ -143,7 +143,8 @@ function sameStem(a, b) {
  * books often before the first form that is listed. A model that has seen the
  * whole list knows the word in any form, so here the forms go: one is kept only
  * where it says something of its own — another translation ("Johnson" beside
- * "Maria Johnson") or another word altogether.
+ * "Maria Johnson") or another word altogether. A name's forms are those linked to
+ * it: two names translated alike may be two people, each with a note.
  *
  * @returns {Map<string, string>} the line's main original → the line
  */
@@ -153,11 +154,12 @@ export function wholeGlossary(glossary, contradicted = new Set(), prime = []) {
     const byRoot = new Map();
     const byTranslation = new Map();
     const same = (a, b) => alike(a.translation) === alike(b.translation) && sameStem(a.original, b.original);
+    const oneWord = (a, b) => (a.type === 'name' ? alike(a.original) === alike(b.original) : same(a, b));
     glossary.forEach((term, i) => {
         if (prime[i] != null || !String(term?.original || '').trim() || !String(term.translation || '').trim()) return;
         // Forms of a term are entries of their own, told by the translation.
         const key = `${term.type === 'name'}|${alike(term.translation)}`;
-        const line = (byTranslation.get(key) || []).find(l => same(l.head, term));
+        const line = (byTranslation.get(key) || []).find(l => oneWord(l.head, term));
         if (line) {
             byRoot.set(i, line);
             if (!noteOf(line.head) && noteOf(term)) line.note = line.note || noteOf(term);

@@ -1,22 +1,27 @@
 /**
- * Thinning a glossary: which entries go together, and which removals to refuse.
+ * Thinning a glossary: which entries are one word, and what removing it takes.
  *
- * Extraction over small chunks filed every form a word took — one book came out
- * at 1125 entries, 460 of them found in one chunk only — and past ~700 a
- * glossary is hard going for a person and a model alike. A model can say what
- * a translator does not need; what it cannot be trusted with is the matching:
- * an entry is found as a whole word in exactly its own form, so removing
- * "Stripsom" while "Stripsów" stays leaves the chunks that only say "Stripsom"
- * with no note at all, and the entry that stays suggests nothing is missing.
+ * Extraction over small chunks files every form a word takes: one Polish book
+ * came to 2292 entries for 756 words. Counted by entries it was three times over
+ * the size asked for while its words were under it, and a word met in ten chunks
+ * in five cases read as five rare ones. So the model is shown words, one row
+ * each, and names a word; the entries that go with it are found here. An entry is
+ * found as a whole word in exactly its own form, so a form left behind — or a
+ * main entry gone from under its forms — would be worse than either.
+ *
+ * No language's grammar is assumed. Forms are told by what the glossary itself
+ * says: a link, or for terms the same translation.
  */
 import { resolveLinks } from './glossary_links.js';
 
-const translationKey = (term) => String(term?.translation || '').toLowerCase()
+/** A spelling or a translation without what does not tell words apart: case and quotation marks. */
+const plain = (value) => String(value || '').toLowerCase()
     .replace(/[«»"„”“]/g, '').replace(/\s+/g, ' ').trim();
 
 /**
- * Forms of one word: entries with the same translation, and the forms of a name
- * linked to its prime.
+ * Forms of one word: a name's by their link to its prime, a term's by their
+ * translation, and either's by the same spelling. Names translated alike are not
+ * one name — "Joe" and "Jo" both come out as «Джо».
  *
  * @returns {Array<number|null>} a group number per entry, or null for an entry
  *   that stands alone; numbered from 1 in the glossary's own order
@@ -25,12 +30,12 @@ export function pruneGroups(glossary) {
     const parent = glossary.map((_, i) => i);
     const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
     const join = (a, b) => { parent[find(a)] = find(b); };
-    const byTranslation = new Map();
+    const seen = new Map();
+    const same = (key, i) => { if (seen.has(key)) join(i, seen.get(key)); else seen.set(key, i); };
     glossary.forEach((term, i) => {
-        const key = translationKey(term);
-        if (!key) return;
-        if (byTranslation.has(key)) join(i, byTranslation.get(key));
-        else byTranslation.set(key, i);
+        const name = term?.type === 'name';
+        if (plain(term?.original)) same(`spelling|${name}|${plain(term.original)}`, i);
+        if (!name && plain(term?.translation)) same(`translation|${plain(term.translation)}`, i);
     });
     resolveLinks(glossary).prime.forEach((p, i) => { if (p != null) join(i, p); });
 
@@ -46,36 +51,66 @@ export function pruneGroups(glossary) {
 }
 
 /**
- * The items of a pruning answer that must not reach the editor, with why.
+ * The glossary as words, in its own order.
  *
- * Only removals are asked for, so anything else is refused ('notRemove'); a
- * removal that leaves another form of the same word behind is refused too
- * ('partialForms'). An item naming no entry is left for verifyFindings, which
- * counts it as unknownEntry.
- *
- * @returns {Map<object, string>} item → reason
+ * @returns {Array<{head: number, members: number[], checked: boolean}>} `head` —
+ *   the entry the word goes by: the prime of a name, the first entry of a term;
+ *   `checked` — a person has settled at least one of its entries
  */
-export function screenRemovals(list, glossary, groups = pruneGroups(glossary)) {
-    const indexOf = new Map();
-    glossary.forEach((t, i) => {
-        const key = String(t.original || '').trim().toLowerCase();
-        if (key && !indexOf.has(key)) indexOf.set(key, i);
+export function glossaryWords(glossary) {
+    const groups = pruneGroups(glossary);
+    const { prime } = resolveLinks(glossary);
+    const words = new Map();
+    groups.forEach((g, i) => {
+        const key = g ?? `alone ${i}`;
+        if (!words.has(key)) words.set(key, []);
+        words.get(key).push(i);
     });
-    const at = (item) => indexOf.get(String(item?.entry || '').trim().toLowerCase());
+    return [...words.values()].map(members => ({
+        head: members.find(i => members.some(j => prime[j] === i)) ?? members[0],
+        members,
+        checked: members.some(i => Boolean(glossary[i].checked)),
+    }));
+}
 
+/**
+ * A pruning answer turned into removals of whole words.
+ *
+ * Whichever of its entries the model named, a word goes once, under its main
+ * entry, with the rest in `removeForms`. Refused, with why: anything but a
+ * removal ('notRemove'), and a word a person has settled any entry of
+ * ('checked'). An item naming no entry is left for verifyFindings, which counts
+ * it as unknownEntry.
+ *
+ * @returns {{list: Array<object>, reasons: Map<object, string>}}
+ */
+export function wordRemovals(answer, glossary) {
+    const words = glossaryWords(glossary);
+    const byExact = new Map();
+    const byLower = new Map();
+    for (const word of words) {
+        for (const i of word.members) {
+            const original = String(glossary[i].original || '').trim();
+            if (!byExact.has(original)) byExact.set(original, word);
+            if (!byLower.has(original.toLowerCase())) byLower.set(original.toLowerCase(), word);
+        }
+    }
+    const list = [];
     const reasons = new Map();
-    const removed = new Set();
-    for (const item of list) {
+    const taken = new Set();
+    for (const item of answer) {
+        const entry = String(item?.entry || '').trim();
+        const word = byExact.get(entry) || byLower.get(entry.toLowerCase());
         if (String(item?.action || '').trim().toLowerCase() !== 'remove') reasons.set(item, 'notRemove');
-        else if (at(item) != null) removed.add(at(item));
+        else if (word?.checked) reasons.set(item, 'checked');
+        if (reasons.has(item) || !word) { list.push(item); continue; }
+        if (taken.has(word)) continue;
+        taken.add(word);
+        list.push({
+            ...item,
+            entry: glossary[word.head].original,
+            removeForms: word.members.filter(i => i !== word.head).map(i => glossary[i].original),
+        });
     }
-    const members = new Map();
-    groups.forEach((g, i) => { if (g != null) (members.get(g) || members.set(g, []).get(g)).push(i); });
-    for (const item of list) {
-        if (reasons.has(item)) continue;
-        const i = at(item);
-        if (i == null || groups[i] == null) continue;
-        if (members.get(groups[i]).some(j => !removed.has(j))) reasons.set(item, 'partialForms');
-    }
-    return reasons;
+    return { list, reasons };
 }

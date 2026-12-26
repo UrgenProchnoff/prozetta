@@ -363,7 +363,8 @@ export function createChatRoute(prefix, ctx) {
                 <label title="${esc(t('chat.separateTitle'))}"><input id="ch-separate" data-keep type="checkbox"> ${esc(t('chat.separate'))}</label>
                 <label><input id="ch-replace" data-keep type="checkbox"> ${esc(t('chat.replaceFindings'))}</label>`,
             'c.prune': `<label>${esc(t('chat.target'))} <input id="ch-target" data-keep type="number" min="1" placeholder="800" style="width:80px"></label>
-                <label><input id="ch-replace" data-keep type="checkbox"> ${esc(t('chat.replaceFindings'))}</label>`,
+                <label><input id="ch-replace" data-keep type="checkbox"> ${esc(t('chat.replaceFindings'))}</label>
+                ${chat.glossaryWords ? `<span class="cfg-hint">${esc(t(chat.glossaryWords < 800 ? 'chat.pruneNotNeeded' : 'chat.pruneWords', { n: chat.glossaryWords }))}</span>` : ''}`,
         }[stage];
         const built = x?.build
             ? t('chat.builtAt', { at: fmtDate(x.build.createdAt), n: x.prompts.length }) + (x.build.reference ? ` · ${x.build.reference}` : '')

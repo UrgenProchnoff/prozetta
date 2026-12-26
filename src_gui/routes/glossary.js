@@ -8,8 +8,9 @@ import { glossaryFindings } from '../../src_v4/tools/glossary_hygiene.js';
 import { personGroups, MAX_NOTE_CHARS } from '../../src_v4/core/glossary_links.js';
 import { getPrompts } from '../../src_v4/prompts.js';
 import { outstandingFindings as glossaryOutstanding } from '../../src_v4/core/glossary_review.js';
+import { glossaryWords } from '../../src_v4/core/glossary_prune.js';
 import { listProjects, projectPaths } from '../../src_v4/core/paths.js';
-import { indexText, entryMatches } from '../../src_v4/core/text_stats.js';
+import { chunkFinder } from '../../src_v4/core/text_stats.js';
 import { extractFromTags } from '../../src_v4/utils/parsers.js';
 import config from '../../src_v4/config.js';
 import { ROOT, app } from '../app.js';
@@ -124,25 +125,10 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
         // Even so, 2269 entries over a 1.3 MB book took eleven seconds,
         // counted here and again by the hygiene below. Now the book is indexed
         // once, each entry is looked for only around its rarest word
-        // (indexText), and the hygiene is handed these counts.
+        // (chunkFinder), and the hygiene is handed these counts.
         source = chunks.map(c => c.original || '').join('\n');
-        const starts = [];
-        for (let i = 0, at = 0; i < chunks.length; i++) {
-            starts.push(at);
-            at += (chunks[i].original || '').length + 1;
-        }
-        // The chunk a place in `source` belongs to.
-        const chunkAt = (pos) => {
-            let lo = 0, hi = starts.length - 1;
-            while (lo < hi) {
-                const mid = (lo + hi + 1) >> 1;
-                if (starts[mid] <= pos) lo = mid; else hi = mid - 1;
-            }
-            return lo;
-        };
-        const index = indexText(source);
-        counts = terms.map(t => (String(t.original || '').trim()
-            ? new Set(entryMatches(index, t).map(chunkAt)).size : 0));
+        const foundIn = chunkFinder(chunks.map(c => c.original || ''));
+        counts = terms.map(term => foundIn(term).size);
         try {
             findings = glossaryFindings(terms, source, counts);
         } catch (e) {
@@ -209,6 +195,8 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
 
     res.json({
         terms, counts, findings,
+        // Entries are forms; how many words they are is what the clean-up goes by.
+        words: glossaryWords(terms).length,
         // Entries that are inflections of one source word and are translated two
         // ways. Sent per row rather than as a list of groups: the editor shows
         // rows, and a group number on each member is what lets it gather them

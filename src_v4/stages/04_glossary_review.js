@@ -38,7 +38,7 @@ const tokenBudget = () => bookCallBudget();
  * translator knows a word in any form and remembers who is who, so the review
  * looks for wrong decisions, not for missing forms and thin notes.
  */
-const wholeInChat = (state) => Boolean(config.batch.wholeGlossary)
+export const wholeInChat = (state) => Boolean(config.batch.wholeGlossary)
     && projectMode(state.workDir, state.filePrefix, state.data.metadata) === 'chat';
 
 /**

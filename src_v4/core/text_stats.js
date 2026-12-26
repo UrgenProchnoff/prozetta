@@ -266,3 +266,25 @@ export function genderFromPronouns(text, name, maxScope = null) {
     }
     return { gender, masculine, feminine, supported: true };
 }
+
+/**
+ * Which chunks an entry is found in, for many entries over one book.
+ *
+ * @param {string[]} texts  the chunks' originals
+ * @returns {(entry: object) => Set<number>} chunk indices
+ */
+export function chunkFinder(texts) {
+    const starts = [];
+    let at = 0;
+    for (const text of texts) { starts.push(at); at += text.length + 1; }
+    const chunkAt = (pos) => {
+        let lo = 0, hi = starts.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (starts[mid] <= pos) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+    };
+    const index = indexText(texts.join('\n'));
+    return (entry) => new Set(String(entry?.original || '').trim() ? entryMatches(index, entry).map(chunkAt) : []);
+}

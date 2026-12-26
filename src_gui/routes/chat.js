@@ -14,6 +14,7 @@ import path from 'path';
 import { execFile } from 'child_process';
 import { jobManager } from '../jobs.js';
 import { projectPaths } from '../../src_v4/core/paths.js';
+import { glossaryWords } from '../../src_v4/core/glossary_prune.js';
 import { chatEstimate, compressRange } from '../../src_v4/core/batch_turns.js';
 import { VIAS, batchSettings } from '../../src_v4/core/chat_send.js';
 import { AGENTS, agentOf, isAgent, settingsAgent } from '../../src_v4/core/cli_agents.js';
@@ -268,6 +269,7 @@ app.get('/api/projects/:prefix/chat', (req, res) => {
         prep,
         reference: exchangeStatus(path.join(p.dir, 'reference')),
         prune: exchangeStatus(path.join(p.dir, 'prune')),
+        glossaryWords: glossaryWords(readMaybe(p.glossary) || []).length,
         batch: batchStatus(prefix, chunks),
         books: txtFiles(),
         job: chatJobOf(jobManager.getJob(prefix).args),

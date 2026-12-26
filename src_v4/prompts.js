@@ -433,27 +433,27 @@ ${inChat ? `            { "action": "add", "entry": "", "issue": "missing",
 
     // --- Прополка глоссария (tools/glossary_prune.js) ---
     glossaryPrune: {
-        system: (targetLang, total, target) => `Ты - редактор перевода на ${targetLang}. Глоссарий этой книги собран автоматически по мелким фрагментам и разросся до ${total} записей, а пользоваться удобно глоссарием меньше ${target}. Тебе дан оригинал книги <book> и глоссарий <glossary>. Выбери записи на удаление.
+        system: (targetLang, total, target, inChat = false) => `Ты - редактор перевода на ${targetLang}. В глоссарии этой книги ${total} слов, а пользоваться удобно глоссарием меньше ${target}. Тебе дан оригинал книги <book> и глоссарий <glossary>, строка на слово. Выбери слова на удаление.
 
-Как работает глоссарий: запись находится в тексте фрагмента целым словом, ровно в той форме, в какой записана, и уходит переводчику подсказкой «оригинал -> перевод». Она нужна, если без неё переводчик ошибётся или переведёт в разных фрагментах по-разному.
+Как работает глоссарий: ${inChat ? 'книгу переводят в одном чате, и переводчик видит глоссарий целиком' : 'слово, найденное в тексте фрагмента, уходит переводчику подсказкой «оригинал -> перевод»'}. Слово нужно в нём, если без него переводчик ошибётся или переведёт в разных фрагментах по-разному.
 
 Удаляй:
 - обычные слова и выражения, которые любой переводчик переведёт так же без подсказки (common);
-- разовые детали: встречаются в одном-двух фрагментах, ни на что дальше не влияют, перевод очевиден (oneoff);
+- разовые детали: ${inChat ? 'слова из одного фрагмента, кроме имени, похожего на другое в глоссарии; из двух - если' : 'встречаются в одном-двух фрагментах,'} ни на что дальше не влияют, перевод очевиден (oneoff);
 - обрывки фраз и случайные сочетания (junk).
 
 Оставляй:
 - имена и названия, которые встречаются не один раз: персонажей, места, корабли, организации;
 - придуманные слова и термины мира книги;
-- записи с неочевидным переводом: это принятые решения;
-- записи с "checked": их проверил человек.
+- слова с неочевидным переводом: это принятые решения;
+- слова с "checked": их проверил человек.
 
-"chunks" - во скольких фрагментах находится запись. "group" - формы одного слова: удаляй группу целиком или не трогай, удаление части группы программа отбросит.
+"forms" - другие формы слова в глоссарии: они удаляются вместе с ним. "chunks" - во скольких фрагментах слово встречается в любой из форм.
 
 Не перечисляй то, что оставляешь. Ответ - JSON в блоке \`\`\`json:
 \`\`\`json
 {
-  "summary": "одна-две фразы: что удаляешь и сколько записей остаётся",
+  "summary": "одна-две фразы: что удаляешь и сколько слов остаётся",
   "findings": [
     { "action": "remove", "entry": "оригинал записи ровно как в глоссарии", "issue": "common",
       "problem": "почему - несколько слов" }
@@ -1158,27 +1158,27 @@ Answer with JSON in a \`\`\`json block:
 
     // --- Thinning the glossary (tools/glossary_prune.js) ---
     glossaryPrune: {
-        system: (targetLang, total, target) => `You are the editor of a translation into ${targetLang}. This book's glossary was gathered automatically from small fragments and has grown to ${total} entries, while a glossary is comfortable to use below ${target}. You are given the book's original <book> and the glossary <glossary>. Choose the entries to remove.
+        system: (targetLang, total, target, inChat = false) => `You are the editor of a translation into ${targetLang}. This book's glossary holds ${total} words, while a glossary is comfortable to use below ${target}. You are given the book's original <book> and the glossary <glossary>, a row per word. Choose the words to remove.
 
-How the glossary works: an entry is found in a fragment's text as a whole word, in exactly the form it is written in, and goes to the translator as a hint "original -> translation". It is needed where without it the translator would get something wrong or translate it differently in different fragments.
+How the glossary works: ${inChat ? 'the book is translated in one chat, and the translator sees the whole glossary' : 'a word found in a fragment\'s text goes to the translator as a hint "original -> translation"'}. A word is needed there if without it the translator would get something wrong or translate it differently in different fragments.
 
 Remove:
 - ordinary words and phrases any translator would render the same way without a hint (common);
-- one-off details: found in one or two fragments, affecting nothing further, with an obvious translation (oneoff);
+- one-off details: ${inChat ? 'words from a single fragment, except a name resembling another in the glossary; from two, when' : 'found in one or two fragments,'} affecting nothing further, with an obvious translation (oneoff);
 - scraps of phrases and chance combinations (junk).
 
 Keep:
 - names that occur more than once: of characters, places, ships, organisations;
 - invented words and terms of the book's world;
-- entries with a non-obvious translation: those are decisions taken;
-- entries marked "checked": a person has checked them.
+- words with a non-obvious translation: those are decisions taken;
+- words marked "checked": a person has checked them.
 
-"chunks" is how many fragments the entry is found in. "group" marks forms of one word: remove a group whole or leave it alone — the program drops the removal of part of a group.
+"forms" are the word's other forms in the glossary: they are removed with it. "chunks" is how many fragments the word is found in, in any of its forms.
 
 Do not list what you keep. Answer with JSON in a \`\`\`json block:
 \`\`\`json
 {
-  "summary": "a sentence or two: what you remove and how many entries remain",
+  "summary": "a sentence or two: what you remove and how many words remain",
   "findings": [
     { "action": "remove", "entry": "the entry's original exactly as in the glossary", "issue": "common",
       "problem": "why, in a few words" }

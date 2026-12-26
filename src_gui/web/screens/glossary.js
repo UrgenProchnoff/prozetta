@@ -14,10 +14,11 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
     setHelp('glossary');
     app.innerHTML = `<div class="loading">${esc(t('common.loading'))}</div>`;
 
-    let terms, counts, findings, forms, people, noteLimit, review, estimate, running, bookModel, unconfirmed;
+    let terms, words, counts, findings, forms, people, noteLimit, review, estimate, running, bookModel, unconfirmed;
     try {
         const data = await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`);
         terms = data.terms;
+        words = data.words ?? null;
         counts = data.counts;
         findings = data.findings || [];
         forms = data.forms || [];
@@ -203,6 +204,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
             const same = fresh.terms.length === terms.length && fresh.terms.every((x, i) => x.original === terms[i].original);
             terms.splice(0, terms.length, ...fresh.terms);
             counts.splice(0, counts.length, ...(fresh.counts || []));
+            words = fresh.words ?? null;
             forms = fresh.forms || [];
             people = fresh.people || [];
             openCard = null;
@@ -341,7 +343,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
                 undefined, { sensitivity: 'base', numeric: true }) || (a.idx - b.idx));
         }
 
-        countEl.textContent = `${rows.length} / ${terms.length}`;
+        countEl.textContent = `${rows.length} / ${terms.length}` + (words != null && words !== terms.length ? ` · ${t('gloss.words', { n: words })}` : '');
 
         // The same list drawn again after an edit keeps as many rows as had
         // been scrolled through, so the page does not jump; another filter,
@@ -463,6 +465,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
                 ${fromTranslation(m)}${esc(m.detail)}${m.mergeInto ? ` → <b>${esc(m.mergeInto)}</b>` : ''}${m.linkTo ? ` = <b>${esc(m.linkTo)}</b>` : ''}</div>
             <div class="rv-quote">${esc(m.quote)}</div>
             ${fix ? `<div class="rv-fix">${fix}</div>` : ''}
+            ${m.removeForms?.length ? `<div class="rv-fix">${esc(t('gloss.rvForms', { list: m.removeForms.join(', ') }))}</div>` : ''}
             <div class="rv-acts">${buttons.join(' ')}</div>
         </td></tr>`;
     }
@@ -712,6 +715,14 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
         syncDecisions();
     }
 
+    // The rows a removal takes: the entry, and the word's other forms with it.
+    const removedRows = (idx, m) => {
+        const gone = new Set(m.removeForms || []);
+        return terms.map((_, i) => i).filter(i => i === idx || gone.has(terms[i].original));
+    };
+    // From the bottom up, so the indices still to come stay right.
+    const removeRows = (rows) => { for (const i of [...rows].sort((a, b) => b - a)) removeRow(i); };
+
     // Every proposal that can be taken without a judgement only a person can
     // make. Left for a person: a merge, which has no single right result, and a
     // link where both entries carry a note of their own — taking it would drop
@@ -722,7 +733,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
         findings.forEach((list, idx) => {
             for (const m of (list || []).filter(isModel)) {
                 if (m.action === 'edit' && m.fix) edits.push([idx, m]);
-                else if (m.action === 'remove') removes.push([idx, m]);
+                else if (m.action === 'remove') removes.push(...removedRows(idx, m).map(i => [i, m]));
                 else if (m.action === 'link' && m.linkTo) {
                     const head = terms.find(x => trimmed(x.original) === trimmed(m.linkTo));
                     const note = linkOf(terms[idx].notes) === null ? trimmed(terms[idx].notes) : '';
@@ -791,8 +802,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
         const done = await decide({ change: () => {
             for (const [idx, m] of all.edits) applyEdit(idx, m);
             for (const [idx, m] of all.links) applyLink(idx, m);
-            // From the bottom up, so the indices still to come stay right.
-            for (const idx of [...all.removes].sort((a, b) => b - a)) removeRow(idx);
+            removeRows(all.removes);
             // Last: each one moves every row down by one.
             for (const a of [...all.adds].reverse()) applyAdd(a);
         } });
@@ -804,7 +814,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
         const m = (findings[idx] || []).filter(isModel)[mi];
         if (!m) return;
         if (verb === 'accept') {
-            if (m.action === 'remove') { await decide({ change: () => removeRow(idx) }); return; }
+            if (m.action === 'remove') { await decide({ change: () => removeRows(removedRows(idx, m)) }); return; }
             if (m.action === 'edit' && m.fix) { await decide({ change: () => applyEdit(idx, m) }); return; }
             if (m.action !== 'link' || !m.linkTo) return;
             const head = terms.find(x => trimmed(x.original) === trimmed(m.linkTo));

@@ -162,8 +162,9 @@ test('a review against the earlier book of a series checks its quotes there, and
     assert.equal(review.reference, 'txt/one.txt');
 });
 
-test('pruning removes forms of one word together, and records removals without quotes', async (t) => {
-    const { pruneGroups, screenRemovals } = await import('../src_v4/core/glossary_prune.js');
+test('the clean-up counts words, removes one with all its forms, and leaves a word a person settled any form of', async (t) => {
+    const { glossaryWords, wordRemovals } = await import('../src_v4/core/glossary_prune.js');
+    const { outstandingFindings } = await import('../src_v4/core/glossary_review.js');
     const { ProjectState } = await import('../src_v4/core/state_manager.js');
     const { applyGlossaryReview } = await import('../src_v4/stages/04_glossary_review.js');
     const { tempWorkDir, silenceConsole } = await import('./helpers.js');
@@ -171,35 +172,40 @@ test('pruning removes forms of one word together, and records removals without q
     const glossary = [
         term('Stripsowie', 'Стрипсы'),
         term('Stripsom', '«Стрипсы»'),
-        name('Madella Nox', 'Маделла Нокс', { gender: 'f' }),
         name('Madello', 'Маделла', { notes: '= Madella Nox' }),
-        term('kubek', 'кружка'),
+        name('Madella Nox', 'Маделла Нокс', { gender: 'f' }),
+        // Translated alike, and two people.
+        name('Joe', 'Джо'),
+        name('Jo', 'Джо'),
+        name('„Nemesis”', '«Немезида»'),
+        name('Nemesis', '«Немезида»'),
         term('holo', 'голо'),
+        term('hologramu', 'голо', { checked: true }),
     ];
-    // Same translation, quotes aside; a linked form; the rest alone.
-    assert.deepEqual(pruneGroups(glossary), [1, 1, 2, 2, null, null]);
+    const words = glossaryWords(glossary);
+    assert.deepEqual(words.map(w => w.members), [[0, 1], [2, 3], [4], [5], [6, 7], [8, 9]]);
+    // A name goes by its main entry, wherever that stands.
+    assert.equal(words[1].head, 3);
 
-    const half = { action: 'remove', entry: 'Stripsom' };
-    const alone = { action: 'remove', entry: 'kubek' };
-    const edit = { action: 'edit', entry: 'holo', fix: { translation: 'голограмма' } };
-    const person = [{ action: 'remove', entry: 'Madello' }, { action: 'remove', entry: 'madella nox' }];
-    const reasons = screenRemovals([half, alone, edit, ...person], glossary);
-    assert.equal(reasons.get(half), 'partialForms');
-    assert.equal(reasons.get(edit), 'notRemove');
-    assert.equal(reasons.has(alone), false);
-    assert.equal(reasons.has(person[0]) || reasons.has(person[1]), false);
-
+    const answer = [
+        { action: 'remove', entry: 'Stripsom' }, { action: 'remove', entry: 'Stripsowie' },
+        { action: 'remove', entry: 'madello' }, { action: 'remove', entry: 'Jo' },
+        { action: 'remove', entry: 'holo' }, { action: 'edit', entry: 'Joe', fix: { translation: 'Джозеф' } },
+        { action: 'remove', entry: 'nobody' },
+    ];
+    const { list, reasons } = wordRemovals(answer, glossary);
     const state = new ProjectState(tempWorkDir(t), 'book');
-    state.setChunks([{ original: 'Stripsowie pili z kubka. Madello! Madella Nox, holo.', tokens: 20 }]);
+    state.setChunks([{ original: 'Stripsowie pili.', tokens: 20 }]);
     state.save();
     fs.writeFileSync(state.getGlossaryPath(), JSON.stringify(glossary));
-    const { review, rejected } = applyGlossaryReview(state, { findings: [half, alone, edit, ...person] }, {
-        source: 'prune', checkQuote: false, screen: (list) => screenRemovals(list, glossary),
-    });
-    assert.deepEqual(review.findings.map(f => f.entry), ['kubek', 'Madello', 'Madella Nox']);
-    assert.equal(rejected.partialForms, 1);
-    assert.equal(rejected.notRemove, 1);
-    assert.deepEqual(review.rejectedFindings.map(f => f.reason).sort(), ['notRemove', 'partialForms']);
+    const { review, rejected } = applyGlossaryReview(state, { findings: list }, { source: 'prune', checkQuote: false, screen: () => reasons });
+    assert.deepEqual(review.findings.map(f => [f.entry, f.removeForms]), [['Stripsowie', ['Stripsom']], ['Madella Nox', ['Madello']], ['Jo', undefined]]);
+    assert.deepEqual([rejected.checked, rejected.notRemove, rejected.unknownEntry], [1, 1, 1]);
+
+    // The editor is told the forms, those still there.
+    const later = glossary.filter(x => x.original !== 'Madello');
+    const rows = outstandingFindings(review, later).byRow.flat();
+    assert.deepEqual(rows.map(f => f.removeForms), [['Stripsom'], [], undefined]);
 });
 
 test('an entry a person has checked is not changed by the next review, though it may be pointed at', async () => {
@@ -369,4 +375,14 @@ test('the review goes by the project mode, inferred for a project that has none 
 
     state.data.metadata = { ...state.data.metadata, mode: 'chunks' };
     assert.equal(buildGlossaryReviewPrompt(state).system, byChunk);
+});
+
+test('at the head of a chat two names translated alike keep a line each', async () => {
+    const { wholeGlossary } = await import('../src_v4/core/cheat_sheet.js');
+    const lines = [...wholeGlossary([
+        name('Robb', 'Роб', { notes: 'пилот' }), name('Robby', 'Роб', { notes: 'кок' }),
+        name('Ego', 'Эго', { notes: 'корабль' }), name('„Ego”', '«Эго»'),
+        term('cyte', 'цит'), term('cytes', 'цит'),
+    ]).values()];
+    assert.deepEqual(lines, ['Robb -> Роб — пилот', 'Robby -> Роб — кок', 'Ego -> Эго — корабль', 'cyte -> цит']);
 });

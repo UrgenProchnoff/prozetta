@@ -26,7 +26,7 @@
 import { entryRegex } from './text_stats.js';
 import { locateQuote } from './quoted_spans.js';
 import { resolveLinks, fullerForm } from './glossary_links.js';
-import { wholeGlossary } from './cheat_sheet.js';
+import { sameStem } from './cheat_sheet.js';
 import { MIN_CHUNKS } from './glossary_prep.js';
 
 /** Actions a finding may propose. Nothing is ever applied automatically. */
@@ -157,9 +157,9 @@ const onlyAdds = (now, proposed) => plain(proposed).includes(plain(now));
  * a name in the glossary is found inside it: "Sonia Thant" met once still needs
  * an entry when "Sonia" is somebody else's.
  */
-function uselessInChat(entry, forms, glossary, prime, texts) {
-    const lines = (list, primes) => [...wholeGlossary(list, new Set(), primes).values()].join('\n');
-    if (lines([...glossary, entry], [...prime, null]) === lines(glossary, prime)) return 'knownForm';
+function uselessInChat(entry, forms, glossary, texts) {
+    if (glossary.some(t => (t.type === 'name') === (entry.type === 'name')
+        && plain(t.translation) === plain(entry.translation) && sameStem(t.original, entry.original))) return 'knownForm';
     const spellings = [entry.original, ...forms].map(original => entryRegex({ original, type: entry.type }));
     if (texts.filter(text => spellings.some(re => re.test(text))).length >= MIN_CHUNKS) return null;
     return glossary.some(t => t.type === 'name' && String(t.original || '').trim() && entryRegex(t).test(entry.original)) ? null : 'once';
@@ -322,6 +322,8 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
         }
 
         if (action === 'remove') {
+            // Set by the clean-up, which removes a word whole (glossary_prune.js).
+            if (Array.isArray(item.removeForms) && item.removeForms.length) finding.removeForms = item.removeForms.map(String);
             findings.push(finding);
             continue;
         }
@@ -382,7 +384,7 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
             if (byOriginal.has(fix.original.toLowerCase())) { drop('emptyFix', item); continue; }
             if (chatTexts) {
                 const forms = (Array.isArray(proposed.forms) ? proposed.forms : []).map(f => String(f || '').trim()).filter(Boolean);
-                const reason = uselessInChat(fix, forms, glossary, prime, chatTexts);
+                const reason = uselessInChat(fix, forms, glossary, chatTexts);
                 if (reason) { drop(reason, item); continue; }
             }
             finding.fix = fix;
@@ -535,6 +537,7 @@ export function outstandingFindings(review, glossary, bookText = '') {
             fix,
             mergeInto: f.mergeInto,
             linkTo,
+            ...(f.removeForms ? { removeForms: f.removeForms.filter(has) } : {}),
             key,
         });
     }

@@ -4,11 +4,10 @@
  *
  *   node src_v4/tools/glossary_prune.js build <project> [--target N]
  *       Write the request into projects/<project>/prune/prompt.txt: the
- *       instructions, the book's original and the whole glossary, each entry
- *       with the number of chunks it is found in and, for forms of one word,
- *       their group. One file for one chat of a model with a 1M window; the
+ *       instructions, the book's original and the whole glossary, a row per
+ *       word with its forms and the number of chunks any of them is found in. One file for one chat of a model with a 1M window; the
  *       answer is a list of removals, small enough to come back in one go.
- *       --target is the size the glossary should come under (default 800).
+ *       --target is how many words the glossary should come under (default 800).
  *
  *   node src_v4/tools/glossary_prune.js run <project> [--via cli|api] [--agent agy|claude] [--provider NAME] [--model NAME] [--effort LEVEL]
  *       Send the prompt instead of carrying it by hand: through a CLI agent, agy or claude, or
@@ -20,10 +19,10 @@
  *       pass as the glossary review: nothing leaves the glossary until a person
  *       accepts it in the editor ("accept all" takes them in one go).
  *
- * Removals are checked by core/glossary_prune.js — a removal that would leave
- * another form of the same word behind is dropped — and by the glossary
- * review's own checks: an entry that does not exist, or one a person has
- * marked checked, stays. No quote is asked for:
+ * core/glossary_prune.js turns the answer into removals of whole words: every
+ * form of a word goes with it, and a word stays when a person has marked any of
+ * its entries checked. The glossary review's own checks follow: an entry that
+ * does not exist is dropped. No quote is asked for:
  * every entry was extracted from the book, so a quote would prove nothing.
  */
 import fs from 'fs';
@@ -32,10 +31,10 @@ import { ProjectState } from '../core/state_manager.js';
 import { projectPaths } from '../core/paths.js';
 import { countTokens } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
-import { entryRegex } from '../core/text_stats.js';
-import { pruneGroups, screenRemovals } from '../core/glossary_prune.js';
+import { chunkFinder } from '../core/text_stats.js';
+import { glossaryWords, wordRemovals } from '../core/glossary_prune.js';
 import { outstandingFindings } from '../core/glossary_review.js';
-import { applyGlossaryReview } from '../stages/04_glossary_review.js';
+import { applyGlossaryReview, wholeInChat } from '../stages/04_glossary_review.js';
 import { sendPromptFiles, sendOptions, saveChatUsage } from '../core/chat_send.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
@@ -74,31 +73,24 @@ if (command === 'build') {
     const prompts = getPrompts(config.translation.promptLang).glossaryPrune;
     const targetLang = state.data.metadata?.targetLanguage || config.translation.targetLanguage;
 
-    const groups = pruneGroups(glossary);
-    const row = (t, i) => {
-        const re = entryRegex(t);
+    const words = glossaryWords(glossary);
+    const foundIn = chunkFinder(chunks.map(c => String(c.original || '')));
+    const rows = words.map(({ head, members, checked }) => {
+        const t = glossary[head];
+        const forms = members.filter(i => i !== head).map(i => glossary[i].original);
         return {
             original: t.original,
             translation: t.translation,
             type: t.type || undefined,
             // What the translator is shown of a note.
             notes: String(t.notes || '').slice(0, 120) || undefined,
-            chunks: chunks.filter(c => re.test(c.original)).length,
-            group: groups[i] ?? undefined,
-            checked: t.checked ? true : undefined,
+            forms: forms.length ? forms : undefined,
+            chunks: new Set(members.flatMap(i => [...foundIn(glossary[i])])).size,
+            checked: checked ? true : undefined,
         };
-    };
-    // Forms of one word side by side, where the first of them stands.
-    const order = [];
-    const placed = new Set();
-    glossary.forEach((_, i) => {
-        if (placed.has(i)) return;
-        const together = groups[i] == null ? [i] : glossary.map((_, j) => j).filter(j => groups[j] === groups[i]);
-        for (const j of together) { placed.add(j); order.push(j); }
     });
-    const rows = order.map(i => row(glossary[i], i));
 
-    const text = [prompts.system(targetLang, glossary.length, target),
+    const text = [prompts.system(targetLang, words.length, target, wholeInChat(state)),
         prompts.book(chunks.map(c => c.original).join('')), prompts.glossary(rows)].join('\n\n');
     fs.mkdirSync(dir, { recursive: true });
     const out = path.join(dir, 'prompt.txt');
@@ -106,12 +98,14 @@ if (command === 'build') {
     writeFileAtomic(buildFile, JSON.stringify({
         glossaryFingerprint: fingerprint(JSON.stringify(glossary)),
         size: glossary.length,
+        words: words.length,
         target,
         createdAt: new Date().toISOString(),
     }, null, 2));
 
     const once = rows.filter(r => r.chunks <= 1).length;
-    console.log(`Glossary: ${glossary.length} entries, ${once} found in one chunk, ${new Set(groups.filter(g => g != null)).size} group(s) of forms. Target: under ${target}.`);
+    console.log(`Glossary: ${words.length} words in ${glossary.length} entries, ${once} of the words found in one chunk. Target: under ${target} words.`);
+    if (words.length < target) console.log('It is under the target already: a clean-up is not needed, though it can still be sent.');
     console.log(`  ${out} — ~${Math.round(countTokens(text) / 1000)}k tokens`);
     console.log(`Give it to a NEW chat of a model with a 1M window, save the answer as ${path.join(dir, 'answer.txt')} — ` +
         `or send it (add --agent claude for claude instead of agy, --via api for the API): node src_v4/tools/glossary_prune.js run ${prefix}.`);
@@ -165,18 +159,19 @@ if (command === 'apply') {
     }
 
     // A glossary edited since the build does not spoil the answer: a removal
-    // names its entry by text and is checked against the glossary as it is now,
-    // the forms of a word with it, and one naming an entry gone since is dropped
-    // as unknown. So it is said, not refused.
+    // names its word by text and is worked out against the glossary as it is
+    // now, and one naming an entry gone since is dropped as unknown. So it is
+    // said, not refused.
     if (fingerprint(JSON.stringify(glossary)) !== build.glossaryFingerprint) {
         console.log(`The glossary changed since the request was built (${build.size} entries then, ${glossary.length} now): ` +
             'the removals are checked against it as it is now.');
     }
+    const { list, reasons } = wordRemovals(findings, glossary);
     let applied;
     try {
-        applied = applyGlossaryReview(state, { summary: summaries.join(' '), findings }, {
+        applied = applyGlossaryReview(state, { summary: summaries.join(' '), findings: list }, {
             model: model || null, source: 'prune',
-            checkQuote: false, screen: (list) => screenRemovals(list, glossary),
+            checkQuote: false, screen: () => reasons,
             answerText: files.map(f => fs.readFileSync(path.join(dir, f), 'utf-8')).join('\n\n'),
         });
     } catch (e) {
@@ -184,10 +179,9 @@ if (command === 'apply') {
     }
     const { review, rejected } = applied;
     const dropped = Object.entries(rejected).filter(([, n]) => n);
-    console.log(`${review.findings.length} of ${findings.length} removal(s) passed the check` +
+    console.log(`${review.findings.length} of ${list.length} removal(s) passed the check` +
         `${dropped.length ? ` (dropped: ${dropped.map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}.`);
-    console.log(`Accepted whole, they leave ${glossary.length - review.findings.length} of ${glossary.length} entries (target: under ${build.target}).`);
-    const partial = review.rejectedFindings.filter(f => f.reason === 'partialForms').map(f => f.entry);
-    if (partial.length) console.log(`Part of a group, kept: ${partial.slice(0, 30).join(', ')}${partial.length > 30 ? ` … and ${partial.length - 30} more` : ''}.`);
+    const gone = review.findings.reduce((n, f) => n + 1 + (f.removeForms?.length || 0), 0);
+    console.log(`Accepted whole, they leave ${glossaryWords(glossary).length - review.findings.length} words in ${glossary.length - gone} entries (target: under ${build.target} words).`);
     console.log('Recorded as the glossary review: open the glossary editor to accept or reject them.');
 }
