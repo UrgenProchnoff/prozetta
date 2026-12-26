@@ -22,6 +22,11 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-26**
 
+- `cdbf178` — The clean-up counts words, not entries: a word's forms are one row for
+  the model and one finding for you, which lists the forms that go with it. A word
+  with any entry marked "checked" stays. The glossary editor shows the number of
+  words, and the card says when no clean-up is needed. Two names translated alike
+  are no longer taken for one, at the start of a chat either.
 - `7c35cae` — The glossary assessment goes by the book's mode. In a chat it looks for
   wrong translations and genders and for entries that catch another person first;
   new forms of known words, words from a single chunk and mere additions to notes
