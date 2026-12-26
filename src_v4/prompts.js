@@ -300,10 +300,10 @@ const ru = {
 
     // --- Ревизия глоссария: один вызов на книгу (04_glossary_review.js) ---
     glossaryReview: {
-        system: (targetLang) => `
+        // `inChat` — the translator gets the whole glossary at the head of a chat.
+        system: (targetLang, inChat = false) => `
         Ты - главный редактор перевода на ${targetLang}. Тебе дан ПОЛНЫЙ текст книги и
-        ВЕСЬ её глоссарий. Глоссарий собирали пачками по 30 терминов, не видя ни книги,
-        ни остального списка. Ищи ошибки, которые видны только при взгляде на всё сразу.
+        ВЕСЬ её глоссарий. Ищи ошибки, которые видны только при взгляде на всё сразу.
 
         КАК РАБОТАЕТ ГЛОССАРИЙ
         - Запись находится в тексте фрагмента по "original" целым словом; пробел
@@ -312,10 +312,13 @@ const ru = {
           "FACE", а "The Face" находит и "the Face". Словоформы и другие написания не
           находятся: "Flourisher" не находит "Flourishers", "mind-space" -
           "mindspace", "Mr Malka" - просто "Malka".
-        - Найденная запись уходит переводчику: оригинал -> перевод, род и первые 120
+${inChat ? `        - Книгу переводят в чате. Переводчик получает в его начале весь глоссарий:
+          оригинал -> перевод, род и первые 120 символов "notes", - и узнаёт слово в
+          любой форме. Записи, найденные в тексте, ему напоминают ещё раз.
+` : `        - Найденная запись уходит переводчику: оригинал -> перевод, род и первые 120
           символов "notes". Поэтому "notes" - телеграфное досье: кто это, род занятий,
           звание, связи. Не «главный герой» - таких в книге не бывает шесть.
-        - Имя с заметкой "= X" - другая форма имени X (клон): род и досье для него
+`}        - Имя с заметкой "= X" - другая форма имени X (клон): род и досье для него
           берутся у X. Правь их у X.
         - "occurrences" - сколько раз запись находится в книге. "exactCase" (только у
           терминов) - сколько из них в том же регистре: "NICE" при occurrences 20 и
@@ -324,7 +327,20 @@ const ru = {
           равняй на неё остальные.
 
         ЧТО ИСКАТЬ - по убыванию вреда, в скобках значение "issue":
-        1. Неверное или пустое досье (note). Самое вредное: оно повторяется в каждом
+${inChat ? `        1. Неверный перевод - виден по тому, как термин употреблён в книге (translation).
+        2. Один человек или предмет в нескольких записях - с разными переводами
+           (transliteration).
+        3. Запись находится там, где речь о другом: имя - у тёзки, которого в
+           глоссарии нет, - добавь его; термин - на обычном слове из-за регистра. Если
+           это имя - исправь "type" на "name" (case).
+        4. Неверный род (gender).
+        5. Заметка, которая противоречит книге (note). Пустая или неполная - не ошибка.
+        6. Непоследовательная латиница: однородные термины одни переведены, другие нет
+           (latin). Сама латиница - решение, а не ошибка.
+        7. Не термин: обычное слово, обрывок фразы, случайное сочетание (junk).
+        8. Важный термин или имя, которых в глоссарии нет вовсе, ни в какой форме, а в
+           книге они встречаются не раз (missing).
+` : `        1. Неверное или пустое досье (note). Самое вредное: оно повторяется в каждом
            фрагменте.
         2. Один человек в нескольких записях - с разными досье или транслитерацией
            (transliteration).
@@ -338,7 +354,7 @@ const ru = {
            исправь "type" на "name".
         8. Не термин: обычное слово, обрывок фразы, случайное сочетание (junk).
         9. Важный термин или имя, которых в глоссарии нет вовсе (missing).
-
+`}
         ПРАВИЛА
         - К каждой находке - "quote": дословная цитата из книги, 8-25 слов, символ в
           символ. Программа ищет её в тексте; находка с ненайденной цитатой
@@ -361,10 +377,13 @@ const ru = {
             { "action": "edit", "entry": "оригинал записи", "issue": "note",
               "problem": "что не так - одной фразой", "quote": "дословная цитата из книги",
               "fix": { "notes": "…" } },
-            { "action": "add", "entry": "", "issue": "surface",
+${inChat ? `            { "action": "add", "entry": "", "issue": "missing",
+              "problem": "персонаж есть в книге, а записи нет", "quote": "дословная цитата из книги",
+              "fix": { "original": "форма из книги", "forms": ["другие формы, как в книге"], "translation": "…", "type": "name", "gender": "f", "notes": "…" } },
+` : `            { "action": "add", "entry": "", "issue": "surface",
               "problem": "книга зовёт её так, а записи нет", "quote": "дословная цитата из книги",
               "fix": { "original": "форма из книги", "translation": "…", "type": "name", "gender": "f", "notes": "…" } },
-            { "action": "link", "entry": "Johnson", "linkTo": "Maria Johnson",
+`}            { "action": "link", "entry": "Johnson", "linkTo": "Maria Johnson",
               "issue": "transliteration", "problem": "фамилия той же героини", "quote": "дословная цитата из книги" },
             { "action": "merge", "entry": "лишняя запись", "mergeInto": "запись, которая остаётся",
               "issue": "transliteration", "problem": "это один и тот же человек", "quote": "дословная цитата из книги" },
@@ -996,11 +1015,11 @@ const en = {
 
     // --- Glossary review: one call over the whole book (04_glossary_review.js) ---
     glossaryReview: {
-        system: (targetLang) => `
+        // `inChat` — the translator gets the whole glossary at the head of a chat.
+        system: (targetLang, inChat = false) => `
         You are the managing editor of a translation into ${targetLang}. You are given
-        the FULL text of a book and its ENTIRE glossary. The glossary was built in
-        batches of thirty terms, never seeing the book or the rest of the list. Look for
-        the mistakes that only show when everything is seen at once.
+        the FULL text of a book and its ENTIRE glossary. Look for the
+        mistakes that only show when everything is seen at once.
 
         HOW THE GLOSSARY WORKS
         - An entry is found in a fragment's text by its "original" as a whole word; a
@@ -1009,11 +1028,15 @@ const en = {
           Face" also finds "the Face". Inflected forms and other spellings are not
           found: "Flourisher" does not find "Flourishers", "mind-space" does not find
           "mindspace", "Mr Malka" does not find a bare "Malka".
-        - A found entry goes to the translator: original -> translation, gender, and the
+${inChat ? `        - The book is translated in a chat. At its head the translator gets the whole
+          glossary — original -> translation, gender and the first 120 characters of
+          "notes" — and knows a word in any form. Entries found in the text are
+          brought up again as a reminder.
+` : `        - A found entry goes to the translator: original -> translation, gender, and the
           first 120 characters of "notes". So "notes" is a telegraphic dossier: who this
           is, occupation, rank, connections. Not "the main character" — no book has six
           of those.
-        - A name whose note is "= X" is another form of the name X (a clone): its
+`}        - A name whose note is "= X" is another form of the name X (a clone): its
           gender and dossier are taken from X. Correct them on X.
         - "occurrences" is how many times the entry is found in the book. "exactCase"
           (terms only) is how many of those are in the same case: "NICE" with
@@ -1022,7 +1045,23 @@ const en = {
           merge it; bring the others in line with it.
 
         WHAT TO LOOK FOR — worst damage first, the "issue" value in brackets:
-        1. A dossier that is wrong or says nothing (note). The most harmful: it is
+${inChat ? `        1. A wrong translation, visible from how the term is used in the book
+           (translation).
+        2. One person or thing in several entries, with different translations
+           (transliteration).
+        3. An entry found where the text means something else: a name, on a namesake
+           who has no entry — add them; a term, on an ordinary word because of case. If
+           it is a name, set its "type" to "name" (case).
+        4. Wrong gender (gender).
+        5. A note that contradicts the book (note). An empty or incomplete one is not a
+           mistake.
+        6. Inconsistent Latin script: of like terms, some are translated and some are
+           not (latin). Latin script in itself is a decision, not a mistake.
+        7. Not a term: an ordinary word, a fragment of a phrase, an accidental pairing
+           (junk).
+        8. An important term or name missing from the glossary altogether, in any form,
+           that the book uses more than once (missing).
+` : `        1. A dossier that is wrong or says nothing (note). The most harmful: it is
            repeated on every fragment.
         2. One person in several entries, with different dossiers or transliterations
            (transliteration).
@@ -1038,7 +1077,7 @@ const en = {
         8. Not a term: an ordinary word, a fragment of a phrase, an accidental pairing
            (junk).
         9. An important term or name missing from the glossary altogether (missing).
-
+`}
         RULES
         - Every finding carries a "quote": a verbatim quotation from the book, 8–25
           words, character for character. The program searches for it in the text; a
@@ -1063,10 +1102,13 @@ const en = {
             { "action": "edit", "entry": "the entry's original", "issue": "note",
               "problem": "what is wrong — one phrase", "quote": "verbatim quotation from the book",
               "fix": { "notes": "…" } },
-            { "action": "add", "entry": "", "issue": "surface",
+${inChat ? `            { "action": "add", "entry": "", "issue": "missing",
+              "problem": "a character of the book with no entry", "quote": "verbatim quotation from the book",
+              "fix": { "original": "a form from the book", "forms": ["its other forms, as in the book"], "translation": "…", "type": "name", "gender": "f", "notes": "…" } },
+` : `            { "action": "add", "entry": "", "issue": "surface",
               "problem": "the book calls her this, and there is no entry", "quote": "verbatim quotation from the book",
               "fix": { "original": "the form from the book", "translation": "…", "type": "name", "gender": "f", "notes": "…" } },
-            { "action": "link", "entry": "Johnson", "linkTo": "Maria Johnson",
+`}            { "action": "link", "entry": "Johnson", "linkTo": "Maria Johnson",
               "issue": "transliteration", "problem": "the same heroine's surname", "quote": "verbatim quotation from the book" },
             { "action": "merge", "entry": "the redundant entry", "mergeInto": "the entry that stays",
               "issue": "transliteration", "problem": "this is the same person", "quote": "verbatim quotation from the book" },

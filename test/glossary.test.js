@@ -310,3 +310,63 @@ test('a translation taken from the earlier book is confirmed by its quote there'
     answers.names[0].quote = 'Корабль «Гатларк» летел к Бездне';
     assert.deepEqual(prepGlossary(answers, chunks, { reference }).report.unconfirmed, ['Gatlark']);
 });
+
+test('for a book translated in a chat the review drops known forms, words of one chunk and notes merely filled out', async () => {
+    const { verifyFindings } = await import('../src_v4/core/glossary_review.js');
+    const texts = ['Golem stoi. Widzi Golema.', 'Sonia Tulip śpi. Sonia Thant wstaje.', 'Radża przyszedł. Natem mówi.', 'Nat milczy.'];
+    const glossary = [name('Golem', 'Голем', { notes: 'страж' }), name('Sonia', 'Соня', { gender: 'f' })];
+    const add = (original, translation, quote, extra = {}) => ({ action: 'add', issue: 'missing', quote, fix: { original, translation, type: 'name', ...extra } });
+    const raw = [
+        add('Golema', 'Голем', 'Widzi Golema'),
+        add('Radża', 'Раджа', 'Radża przyszedł'),
+        // Met once, but "Sonia" is found in it and speaks of somebody else.
+        add('Sonia Thant', 'Соня Тант', 'Sonia Thant wstaje'),
+        // Once in each of its forms, twice in all.
+        add('Nat', 'Нат', 'Nat milczy', { forms: ['Natem'] }),
+        { action: 'edit', entry: 'Golem', issue: 'note', quote: 'Golem stoi', fix: { notes: 'Страж; стоит у ворот' } },
+        { action: 'edit', entry: 'Golem', issue: 'note', quote: 'Golem stoi', fix: { notes: 'слуга' } },
+        { action: 'edit', entry: 'Sonia', issue: 'note', quote: 'Sonia Tulip śpi', fix: { notes: 'пилот' } },
+    ];
+    const inChat = verifyFindings(raw, glossary, texts.join('\n'), { chatTexts: texts });
+    assert.deepEqual(inChat.findings.map(f => f.fix.original || f.fix.notes), ['Sonia Thant', 'Nat', 'слуга']);
+    assert.equal(inChat.findings[1].fix.forms, undefined);
+    assert.deepEqual([inChat.rejected.knownForm, inChat.rejected.once, inChat.rejected.thinNote], [1, 1, 2]);
+    // Chunk by chunk every one of them helps.
+    assert.equal(verifyFindings(raw, glossary, texts.join('\n')).findings.length, raw.length);
+});
+
+test('the review prompt goes by how the book is translated, and claims nothing of how the glossary was made', async () => {
+    const { getPrompts } = await import('../src_v4/prompts.js');
+    for (const lang of ['ru', 'en']) {
+        const { system } = getPrompts(lang).glossaryReview;
+        assert.match(system('X'), /\(surface\)/);
+        assert.doesNotMatch(system('X', true), /surface/);
+        assert.match(system('X', true), /"forms"/);
+        for (const text of [system('X'), system('X', true)]) assert.doesNotMatch(text, /пачками по 30|batches of thirty|undefined/);
+    }
+});
+
+test('the review goes by the project mode, inferred for a project that has none recorded', async (t) => {
+    const { ProjectState } = await import('../src_v4/core/state_manager.js');
+    const { buildGlossaryReviewPrompt, applyGlossaryReview } = await import('../src_v4/stages/04_glossary_review.js');
+    const { tempWorkDir, silenceConsole } = await import('./helpers.js');
+    silenceConsole();
+    const state = new ProjectState(tempWorkDir(t), 'book');
+    state.setChunks([{ original: 'Golem stoi. Widzi Golema.', tokens: 10 }]);
+    state.save();
+    fs.writeFileSync(state.getGlossaryPath(), JSON.stringify([name('Golem', 'Голем')]));
+    const raw = { findings: [
+        { action: 'add', issue: 'surface', quote: 'Widzi Golema', fix: { original: 'Golema', translation: 'Голем', type: 'name' } },
+        { action: 'edit', entry: 'Golem', issue: 'translation', quote: 'Golem stoi', fix: { translation: 'Глиняный' } },
+    ] };
+    const byChunk = buildGlossaryReviewPrompt(state).system;
+    assert.equal(applyGlossaryReview(state, raw, {}).findings.length, 2);
+
+    fs.mkdirSync(state.projectDir + '/prep');
+    assert.notEqual(buildGlossaryReviewPrompt(state).system, byChunk);
+    const { findings, rejected } = applyGlossaryReview(state, raw, {});
+    assert.deepEqual([findings.length, rejected.knownForm], [1, 1]);
+
+    state.data.metadata = { ...state.data.metadata, mode: 'chunks' };
+    assert.equal(buildGlossaryReviewPrompt(state).system, byChunk);
+});

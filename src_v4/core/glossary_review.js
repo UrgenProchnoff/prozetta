@@ -1,7 +1,7 @@
 /**
  * Reviewing the glossary against the book it belongs to.
  *
- * The glossary is built by consolidation in batches of thirty terms, and a batch sees
+ * Chunk by chunk, the glossary is built by consolidation in batches of thirty terms, and a batch sees
  * only its own terms plus 200 characters of context — never the book, never the
  * rest of the glossary. Measured on Halting State, that produces exactly the
  * defects you would predict: six separate entries each describing themselves as
@@ -26,6 +26,8 @@
 import { entryRegex } from './text_stats.js';
 import { locateQuote } from './quoted_spans.js';
 import { resolveLinks, fullerForm } from './glossary_links.js';
+import { wholeGlossary } from './cheat_sheet.js';
+import { MIN_CHUNKS } from './glossary_prep.js';
 
 /** Actions a finding may propose. Nothing is ever applied automatically. */
 const ACTIONS = new Set(['edit', 'add', 'merge', 'remove', 'link']);
@@ -141,6 +143,28 @@ function linked(prime, a, b) {
     return root(a) === root(b) && (prime[a] != null || prime[b] != null);
 }
 
+const plain = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** Does the new note only add to the one there is, taking nothing back? */
+const onlyAdds = (now, proposed) => plain(proposed).includes(plain(now));
+
+/**
+ * Why a new entry is of no use to a book translated in a chat, or null.
+ *
+ * The chat holds the whole glossary and knows a word in any form, so a form of
+ * a word already there tells it nothing ('knownForm'); and a word of one chunk
+ * is translated once, which is why the preparation left it out ('once'). Unless
+ * a name in the glossary is found inside it: "Sonia Thant" met once still needs
+ * an entry when "Sonia" is somebody else's.
+ */
+function uselessInChat(entry, forms, glossary, prime, texts) {
+    const lines = (list, primes) => [...wholeGlossary(list, new Set(), primes).values()].join('\n');
+    if (lines([...glossary, entry], [...prime, null]) === lines(glossary, prime)) return 'knownForm';
+    const spellings = [entry.original, ...forms].map(original => entryRegex({ original, type: entry.type }));
+    if (texts.filter(text => spellings.some(re => re.test(text))).length >= MIN_CHUNKS) return null;
+    return glossary.some(t => t.type === 'name' && String(t.original || '').trim() && entryRegex(t).test(entry.original)) ? null : 'once';
+}
+
 /**
  * Check every finding before it is shown to anyone.
  *
@@ -159,13 +183,15 @@ function linked(prime, a, b) {
  * @param {Array} raw            the model's findings, as parsed
  * @param {Array} glossary       the glossary they refer to
  * @param {string} bookText      the joined source text
- * @param {{checkQuote?: boolean, respectChecked?: boolean}} [options]
+ * @param {{checkQuote?: boolean, respectChecked?: boolean, chatTexts?: string[]}} [options]
  *   `checkQuote: false` for proposals whose quote is from the translation, not
  *   the source; `respectChecked: false` for a source that outranks a person's
- *   earlier decision — the published translation of the series' earlier book
+ *   earlier decision — the published translation of the series' earlier book;
+ *   `chatTexts` — the chunks' originals, for a book translated in a chat that
+ *   holds the whole glossary: what helps only chunk by chunk is dropped
  * @returns {{findings: Array, rejected: object, rejectedFindings: Array}}
  */
-export function verifyFindings(raw, glossary, bookText, { checkQuote = true, respectChecked = true } = {}) {
+export function verifyFindings(raw, glossary, bookText, { checkQuote = true, respectChecked = true, chatTexts = null } = {}) {
     const rejected = {
         malformed: 0,        // not an object, or an action we do not implement
         unknownEntry: 0,     // names a glossary entry that is not there
@@ -177,6 +203,10 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
         linkedForms: 0,      // merging or linking forms already linked
         badLink: 0,          // a link that cannot be made: not names, or it would chain
         checked: 0,          // would change an entry a person has settled
+        // Only for a book translated in a chat:
+        once: 0,             // adds a word found in one chunk
+        knownForm: 0,        // adds a form of a word already there
+        thinNote: 0,         // only fills out a note that is not wrong
     };
     const rejectedFindings = [];
     // Kept verbatim except for length: what the model actually wrote is the
@@ -331,6 +361,8 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
                 String(current[field] || '').trim() !== String(value).trim());
             if (!changes.length) { drop('emptyFix', item); continue; }
             finding.fix = Object.fromEntries(changes);
+            if (chatTexts && changes.length === 1 && finding.fix.notes
+                && onlyAdds((glossary[prime[target.index]] || current).notes, finding.fix.notes)) { drop('thinNote', item); continue; }
 
             // A clone's gender and note are its prime's — the clone's own note
             // is the link, and writing a dossier over it would cut the link.
@@ -348,6 +380,11 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
             }
         } else {
             if (byOriginal.has(fix.original.toLowerCase())) { drop('emptyFix', item); continue; }
+            if (chatTexts) {
+                const forms = (Array.isArray(proposed.forms) ? proposed.forms : []).map(f => String(f || '').trim()).filter(Boolean);
+                const reason = uselessInChat(fix, forms, glossary, prime, chatTexts);
+                if (reason) { drop(reason, item); continue; }
+            }
             finding.fix = fix;
         }
 

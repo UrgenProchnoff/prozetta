@@ -53,6 +53,19 @@ export function projectPaths(workDir, prefix) {
     };
 }
 
+export const MODES = ['chat', 'chunks'];
+
+/**
+ * The project's mode: 'chat' (docs/CHAT.*) or 'chunks' (the pipeline). A project
+ * made before modes existed has none recorded: it is a chat project if the chat
+ * tools have worked on it, otherwise the pipeline's.
+ */
+export function projectMode(workDir, prefix, metadata) {
+    if (MODES.includes(metadata?.mode)) return metadata.mode;
+    const p = projectPaths(workDir, prefix);
+    return fs.existsSync(path.join(p.dir, 'prep')) || fs.existsSync(p.batch) ? 'chat' : 'chunks';
+}
+
 /**
  * The name of the file a project's translation is exported to, in `txt/`.
  *

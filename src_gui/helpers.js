@@ -8,7 +8,8 @@ import { pathToFileURL } from 'url';
 import { jobManager, clockTime } from './jobs.js';
 import { PROVIDER_CONFIG_KEY, BOOK_ONLY_PROVIDERS, BOOK_OWN_PROVIDER, BOOK_OWN_FIELDS } from '../src_v4/core/llm_client.js';
 import { AGENTS, isAgent, settingsAgent } from '../src_v4/core/cli_agents.js';
-import { projectPaths, exportFileName } from '../src_v4/core/paths.js';
+import { projectPaths, exportFileName, projectMode as modeOf } from '../src_v4/core/paths.js';
+export { MODES } from '../src_v4/core/paths.js';
 import { handEdited } from '../src_v4/core/passport.js';
 import { dominantMarker, deviatingChunks, adherence } from '../src_v4/core/dialogue.js';
 import { inflectionGroups } from '../src_v4/core/glossary_forms.js';
@@ -429,18 +430,8 @@ function runningStage(prefix) {
     return arg ? String(arg).slice('--stage='.length) : chatJobOf(args);
 }
 
-export const MODES = ['chat', 'chunks'];
-
-/**
- * The project's mode: 'chat' (docs/CHAT.*) or 'chunks' (the pipeline). A project
- * made before modes existed has none recorded: it is a chat project if the chat
- * tools have worked on it, otherwise the pipeline's.
- */
-export function projectMode(prefix, metadata) {
-    if (MODES.includes(metadata?.mode)) return metadata.mode;
-    const p = paths(prefix);
-    return fs.existsSync(path.join(p.dir, 'prep')) || fs.existsSync(p.batch) ? 'chat' : 'chunks';
-}
+/** The project's mode, 'chat' or 'chunks': see core/paths.js. */
+export const projectMode = (prefix, metadata) => modeOf(ROOT, prefix, metadata);
 
 // The chat tools, by script, under the names the interface knows them by.
 const CHAT_TOOLS = {

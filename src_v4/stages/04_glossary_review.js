@@ -21,6 +21,7 @@ import { countTokens, chunkTokens } from '../core/tokenizer.js';
 import { glossaryEvidence, verifyFindings } from '../core/glossary_review.js';
 import { locateQuote, flatten } from '../core/quoted_spans.js';
 import { fingerprint, fingerprintMismatch, nextReviewRound, reviewScore } from '../core/book_call.js';
+import { projectMode } from '../core/paths.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
 
@@ -31,6 +32,14 @@ import { getPrompts } from '../prompts.js';
 // Read when used, not when loaded: the GUI server loads this once and keeps it
 // for days, while the setting can change under it (see reloadConfig).
 const tokenBudget = () => bookCallBudget();
+
+/**
+ * Is the book translated in a chat that holds the whole glossary? Such a
+ * translator knows a word in any form and remembers who is who, so the review
+ * looks for wrong decisions, not for missing forms and thin notes.
+ */
+const wholeInChat = (state) => Boolean(config.batch.wholeGlossary)
+    && projectMode(state.workDir, state.filePrefix, state.data.metadata) === 'chat';
 
 /**
  * Everything the reviewer is to be given, and what it adds up to.
@@ -61,7 +70,7 @@ export function buildGlossaryReviewPrompt(state) {
     const prompts = getPrompts(config.translation.promptLang);
     const evidence = glossaryEvidence(glossary, bookText);
 
-    const system = prompts.glossaryReview.system(targetLang);
+    const system = prompts.glossaryReview.system(targetLang, wholeInChat(state));
     const user = prompts.glossaryReview.user(bookText, evidence);
 
     // Both halves have to be sent whole — a review of half a glossary cannot see
@@ -130,6 +139,8 @@ export function applyGlossaryReview(state, raw, meta) {
     const passed = list.filter(item => !screened.has(item));
     const verified = verifyFindings(passed, glossary, bookText, {
         checkQuote: meta.checkQuote ?? meta.quoteText == null, respectChecked: meta.respectChecked ?? true,
+        // The reference check and the clean-up have rules of their own.
+        chatTexts: meta.quoteText == null && !meta.screen && wholeInChat(state) ? state.getChunks().map(c => String(c.original || '')) : null,
     });
     const { findings, rejected } = verified;
     const rejectedFindings = [...verified.rejectedFindings];
@@ -269,6 +280,8 @@ export async function runGlossaryReviewStage(state) {
             linkedForms: 'the two forms are already linked',
             badLink: 'a link that cannot be made (not names, or it would chain)',
             checked: 'the entry was checked by a person',
+            once: 'adds a word found in one chunk only', knownForm: 'adds a form of a word already there',
+            thinNote: 'only fills out a note that is not wrong',
         };
         for (const [key, n] of Object.entries(rejected)) {
             if (n) console.log(`[Review]   ${n} × ${names[key]}`);

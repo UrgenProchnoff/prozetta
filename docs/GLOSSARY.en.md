@@ -254,6 +254,15 @@ reason. It is the model's opinion, not a precise measure. Every finding has a
 quotation from the book; findings whose quotation the program cannot find are
 discarded.
 
+**What it looks for depends on the book's mode.** Chunk by chunk, each fragment is
+translated with its own hints, so notes and separate entries for a word's forms
+matter. In a chat the model knows the whole glossary, so wrong translations and
+genders come first, with entries that catch another person or an ordinary word.
+There the program discards a new form of a word already known, a word from a single
+chunk (unless it is a namesake of someone in the glossary) and a correction that
+only adds to a note. If you switch a book from the chat to chunks, ask for the
+assessment again.
+
 ### Deciding the findings
 
 None applies itself. A finding has three answers:

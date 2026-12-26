@@ -25,6 +25,9 @@
 import { entryRegex } from './text_stats.js';
 import { locateQuote, flatten } from './quoted_spans.js';
 
+/** A word found in fewer chunks than this is translated once and needs no entry. */
+export const MIN_CHUNKS = 2;
+
 const GENDERS = new Set(['m', 'f', 'n']);
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -78,7 +81,7 @@ export function answerEntries(raw) {
  *   "form (word)" already claimed by an earlier word; `unconfirmed` — words whose
  *   quote from the earlier book is not in it.
  */
-export function prepGlossary(answers, chunks, { reference = '', minChunks = 2 } = {}) {
+export function prepGlossary(answers, chunks, { reference = '', minChunks = MIN_CHUNKS } = {}) {
     const texts = chunks.map(c => String(c.original || ''));
     const report = { names: 0, terms: 0, single: [], notFound: [], missingForms: [], taken: [], unconfirmed: [], confirmed: 0 };
     const preparedRef = reference ? flatten(reference) : null;
