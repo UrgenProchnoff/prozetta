@@ -20,6 +20,13 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-26**
+
+- `211fb7c` — A new chat is given the whole glossary at its start, and each turn one
+  short reminder instead of hints beside every chunk. The model now knows a word in
+  a form the glossary does not list, and turns are smaller. A glossary edit reaches
+  an open chat with the next turn. `--glossary chunks` brings the old way back.
+
 **2026-12-24**
 
 - `69df1ec` — The help says which tab a book opens on until it picks its own: the one
