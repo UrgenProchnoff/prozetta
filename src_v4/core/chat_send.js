@@ -78,6 +78,7 @@ export function batchSettings(via, sendOpts = {}) {
         epochTokens: Number(config.batch.epochTokens),
         seedTokens: Number(config.batch.seedTokens),
         thinkingPerTurn: Number(config.batch.thinkingPerTurn),
+        wholeGlossary: Boolean(config.batch.wholeGlossary),
     };
     if (via !== 'api') return s;
     const epochTokens = ownTokenLimit(sendOpts) || Math.min(s.epochTokens, apiTokenLimit(sendOpts));

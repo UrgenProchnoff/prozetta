@@ -85,9 +85,11 @@ const GENDER_WORD = { m: 'муж', f: 'жен', n: 'ср' };
  * @param {Array<object>} glossary
  * @param {Set<string>} [contradicted]  from contradictedNames
  * @param {Array<number|null>} [prime]  from resolveLinks
+ * @param {{brief?: boolean}} [options]  `brief`: no notes, and forms translated
+ *   alike share the translation — for a chat that holds the whole glossary
  * @returns {string} one line per person or term, empty when nothing matches
  */
-export function cheatSheet(text, glossary, contradicted = new Set(), prime = []) {
+export function cheatSheet(text, glossary, contradicted = new Set(), prime = [], { brief = false } = {}) {
     const groups = new Map(); // prime index -> indices of its forms found here
     glossary.forEach((term, index) => {
         const original = String(term?.original || '').trim();
@@ -104,19 +106,74 @@ export function cheatSheet(text, glossary, contradicted = new Set(), prime = [])
         found.sort((a, b) => (a === root ? -1 : b === root ? 1 : a - b));
         const head = glossary[root];
         const originals = found.map(i => String(glossary[i].original).trim());
-        let line = `${originals.join(' / ')} -> ${found.map(i => glossary[i].translation).join(' / ')}`;
-
-        // Gender only for people: on a term it is the grammatical gender of the
-        // translation, which the model can see for itself and which is wrong
-        // often enough in the glossary to be worth leaving out.
-        const gender = head.type === 'name' ? GENDER_WORD[head.gender] : null;
-        if (gender && !contradicted.has(String(head.original).trim().toLowerCase())) line += ` (${gender})`;
-
-        // A link that resolved to nothing tells the translator nothing either.
-        const note = linkTarget(head.notes) === null ? String(head.notes || '').trim() : '';
-        if (note) line += ` — ${note.length > MAX_NOTE_CHARS ? note.slice(0, MAX_NOTE_CHARS) + '…' : note}`;
-
-        hits.push(line);
+        const translations = found.map(i => glossary[i].translation);
+        const line = `${originals.join(' / ')} -> ${(brief ? [...new Set(translations)] : translations).join(' / ')}`;
+        hits.push(line + genderOf(head, contradicted) + (brief ? '' : noteOf(head)));
     }
-    return hits.join('\n');
+    return (brief ? [...new Set(hits)] : hits).join('\n');
+}
+
+// Gender only for people: on a term it is the grammatical gender of the
+// translation, which the model can see for itself and which is wrong
+// often enough in the glossary to be worth leaving out.
+function genderOf(term, contradicted) {
+    const gender = term.type === 'name' ? GENDER_WORD[term.gender] : null;
+    return gender && !contradicted.has(String(term.original).trim().toLowerCase()) ? ` (${gender})` : '';
+}
+
+function noteOf(term) {
+    // A link that resolved to nothing tells the translator nothing either.
+    const note = linkTarget(term.notes) === null ? String(term.notes || '').trim() : '';
+    return note && ` — ${note.length > MAX_NOTE_CHARS ? note.slice(0, MAX_NOTE_CHARS) + '…' : note}`;
+}
+
+/** Two spellings that begin alike: most likely forms of one word. */
+function sameStem(a, b) {
+    const [x, y] = [a, b].map(s => String(s).trim().toLowerCase().split(/\s+/)[0]);
+    let n = 0;
+    while (n < x.length && x[n] === y[n]) n++;
+    return n >= 3 && n * 2 >= Math.min(x.length, y.length);
+}
+
+/**
+ * The whole glossary, a line per word, for the head of a chat.
+ *
+ * The cheat sheet finds an entry in exactly the form it is written in, so an
+ * inflected form nobody listed reaches the translator with no hint — on Polish
+ * books often before the first form that is listed. A model that has seen the
+ * whole list knows the word in any form, so here the forms go: one is kept only
+ * where it says something of its own — another translation ("Johnson" beside
+ * "Maria Johnson") or another word altogether.
+ *
+ * @returns {Map<string, string>} the line's main original → the line
+ */
+export function wholeGlossary(glossary, contradicted = new Set(), prime = []) {
+    const alike = s => String(s || '').toLowerCase().replace(/[«»"„”“]/g, '').replace(/\s+/g, ' ').trim();
+    const kept = []; // {head, shown}: the entry the line is about, and those named in it
+    const byRoot = new Map();
+    const byTranslation = new Map();
+    const same = (a, b) => alike(a.translation) === alike(b.translation) && sameStem(a.original, b.original);
+    glossary.forEach((term, i) => {
+        if (prime[i] != null || !String(term?.original || '').trim() || !String(term.translation || '').trim()) return;
+        // Forms of a term are entries of their own, told by the translation.
+        const key = `${term.type === 'name'}|${alike(term.translation)}`;
+        const line = (byTranslation.get(key) || []).find(l => same(l.head, term));
+        if (line) {
+            byRoot.set(i, line);
+            if (!noteOf(line.head) && noteOf(term)) line.note = line.note || noteOf(term);
+            return;
+        }
+        const fresh = { head: term, shown: [term], note: noteOf(term) };
+        kept.push(fresh);
+        byRoot.set(i, fresh);
+        if (!byTranslation.has(key)) byTranslation.set(key, []);
+        byTranslation.get(key).push(fresh);
+    });
+    glossary.forEach((term, i) => {
+        const line = prime[i] != null && byRoot.get(prime[i]);
+        if (line && String(term.translation || '').trim() && !line.shown.some(s => same(s, term))) line.shown.push(term);
+    });
+    return new Map(kept.map(({ head, shown, note }) => [String(head.original).trim(),
+        `${shown.map(t => String(t.original).trim()).join(' / ')} -> ${shown.map(t => t.translation).join(' / ')}`
+        + genderOf(head, contradicted) + note]));
 }

@@ -30,7 +30,7 @@
  *
  *   node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat|--same-chat]
  *                                     [--no-summary] [--via cli|api] [--agent agy|claude] [--provider NAME]
- *                                     [--model NAME] [--effort LEVEL] [--force] [--dry-run]
+ *                                     [--model NAME] [--effort LEVEL] [--glossary whole|chunks] [--force] [--dry-run]
  *       The same turns, sent instead of pasted: build, send, save the answer as
  *       batch/answer_NNN.txt, import — --turns of them, or until the book is
  *       done (with --fix, the fixes). When a chat is full, it is asked for its
@@ -69,6 +69,11 @@
  * --size N, chunks a turn: kept in the session, separately for turns of
  * translation and of fixes, and used from then on until another is given.
  * Until one is, config.batch.size.
+ *
+ * --glossary whole|chunks: how a chat this turn opens is given the glossary —
+ * all of it at the head with a short reminder a turn, or the hints each chunk
+ * needs beside it. Until given, config.batch.wholeGlossary. A chat already open
+ * goes on the way it was opened.
  *
  * --chat-tokens N, on import or status: the chat's size as the console shows
  * it. A thinking model's reasoning stays in the chat unseen here; the figure
@@ -123,7 +128,7 @@ if (!['next', 'fix', 'import', 'summary', 'drop', 'status', 'run'].includes(comm
         '       node src_v4/tools/batch.js summary <project>\n' +
         '       node src_v4/tools/batch.js run    <project> [--turns N] [--size N] [--fix] [--new-chat|--same-chat] [--no-summary]\n' +
         '                                         [--via cli|api] [--agent agy|claude] [--provider NAME] [--model NAME]\n' +
-        '                                         [--effort LEVEL] [--force] [--dry-run]\n' +
+        '                                         [--effort LEVEL] [--glossary whole|chunks] [--force] [--dry-run]\n' +
         '       node src_v4/tools/batch.js drop   <project>\n' +
         '       node src_v4/tools/batch.js status <project> [--chat-tokens N]');
 }
@@ -172,6 +177,11 @@ if (!byApi) sending.agent ||= holder(session.epoch);
 // A conversation is one agent's: another one opens a chat of its own.
 const changesAgent = () => !byApi && Boolean(session.conversations?.[session.epoch]) && holder(session.epoch) !== sending.agent;
 const settings = batchSettings(sending.via, sending);
+const glossaryWay = option('glossary');
+if (glossaryWay !== undefined) {
+    if (!['whole', 'chunks'].includes(glossaryWay)) die('--glossary takes whole or chunks.');
+    settings.wholeGlossary = glossaryWay === 'whole';
+}
 // The chat's size as the console shows it, read off by a person.
 const chatTokensArg = option('chat-tokens');
 const chatTokens = chatTokensArg ? Number(chatTokensArg) : undefined;

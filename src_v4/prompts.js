@@ -697,11 +697,13 @@ ${withOriginal ? `
 
     // --- Перевод пачками в одном чате (core/batch_turns.js) ---
     batch: {
-        system: (targetLang) => `${translatorRules.ru(targetLang)}
+        // `wholeGlossary` — the chat opens with all of the glossary (core/batch_turns.js).
+        system: (targetLang, wholeGlossary = false) => `${translatorRules.ru(targetLang)}
 
 Перевод идёт пачками, в этом чате, по порядку книги.
 <book_style> в начале чата — та часть <style>, что общая для всей книги, с досье персонажей: она действует для каждого фрагмента.
-Каждое сообщение — несколько фрагментов <chunk id="N">, у каждого свои <ctx>, <txt> и, если есть, <style> — то, что относится только к этому фрагменту. Правила выше относятся к каждому фрагменту по отдельности.
+${wholeGlossary ? `<glossary> в начале чата — все имена и термины книги, строка на слово, в том же виде, что строка шпаргалки. Другие формы слова в нём не перечислены: узнавай слово в любой форме. <glossary> в более позднем сообщении — новые и изменённые строки, они главнее прежних.
+Каждое сообщение — <ctx>, краткое напоминание из <glossary>, одно на всё сообщение: в нём только слова, которые нашла программа, остальные смотри в <glossary>. Дальше несколько фрагментов <chunk id="N">, у каждого свой <txt> и, если есть, <style> — то, что относится только к этому фрагменту. Правила выше относятся к каждому фрагменту по отдельности.` : `Каждое сообщение — несколько фрагментов <chunk id="N">, у каждого свои <ctx>, <txt> и, если есть, <style> — то, что относится только к этому фрагменту. Правила выше относятся к каждому фрагменту по отдельности.`}
 <decisions>, если есть, — решения, принятые в предыдущих чатах этого перевода: держись их.
 <previous>, если есть, — уже переведённый предыдущий текст книги: заново его не переводи.
 Всё, что уже переведено — в <previous> и в этом чате, — предыдущий текст книги: держи с ним единообразие имён, терминов, обращений и голосов персонажей.
@@ -711,6 +713,8 @@ ${withOriginal ? `
 <translate id="N">Текст перевода фрагмента N</translate>
 <comment id="N">Что исправлено</comment>`,
         bookStyle: (text) => `<book_style>\n${text}\n</book_style>`,
+        glossary: (text) => `<glossary>\n${text}\n</glossary>`,
+        reminder: (text) => `<ctx>${text}</ctx>`,
         previous: (body) => `<previous>\n${body}\n</previous>`,
         decisions: (text) => `<decisions>\n${text}\n</decisions>`,
         summary: () => `Этот чат подходит к пределу: перевод продолжится в новом чате. Там будут начало инструкций, стиль книги и последние переведённые фрагменты, но не этот разговор. Новых фрагментов сейчас не переводи.
@@ -1404,11 +1408,13 @@ Final answer in the format:
 
     // --- Translation in batches, in one chat (core/batch_turns.js) ---
     batch: {
-        system: (targetLang) => `${translatorRules.en(targetLang)}
+        // `wholeGlossary` — the chat opens with all of the glossary (core/batch_turns.js).
+        system: (targetLang, wholeGlossary = false) => `${translatorRules.en(targetLang)}
 
 The translation goes in batches, in this chat, in book order.
 <book_style> at the start of the chat is the part of <style> shared by the whole book, with the characters' dossiers: it applies to every fragment.
-Each message holds several fragments <chunk id="N">, each with its own <ctx>, <txt> and, when present, <style> — what applies to that fragment only. The rules above apply to each fragment separately.
+${wholeGlossary ? `<glossary> at the start of the chat holds all the book's names and terms, a line per word, written like a cheat-sheet line. A word's other forms are not listed in it: recognize the word in any form. <glossary> in a later message holds new and changed lines, which override the earlier ones.
+Each message opens with <ctx>, a brief reminder from <glossary>, one for the whole message: it has only the words the program found, so look in <glossary> for the rest. Then come several fragments <chunk id="N">, each with its own <txt> and, when present, <style> — what applies to that fragment only. The rules above apply to each fragment separately.` : `Each message holds several fragments <chunk id="N">, each with its own <ctx>, <txt> and, when present, <style> — what applies to that fragment only. The rules above apply to each fragment separately.`}
 <decisions>, when present, are decisions taken in earlier chats of this translation: keep to them.
 <previous>, when present, is preceding text of the book that is already translated: do not translate it again.
 Everything already translated — in <previous> and in this chat — is the preceding text of the book: keep names, terms, forms of address and character voices consistent with it.
@@ -1418,6 +1424,8 @@ Answer with the final translations, one per fragment, and, if rereading found so
 <translate id="N">Translation of fragment N</translate>
 <comment id="N">What was fixed</comment>`,
         bookStyle: (text) => `<book_style>\n${text}\n</book_style>`,
+        glossary: (text) => `<glossary>\n${text}\n</glossary>`,
+        reminder: (text) => `<ctx>${text}</ctx>`,
         previous: (body) => `<previous>\n${body}\n</previous>`,
         decisions: (text) => `<decisions>\n${text}\n</decisions>`,
         summary: () => `This chat is nearing its limit: the translation will go on in a new chat. That chat will have the instructions, the book's style and the latest translated fragments, but not this conversation. Do not translate new fragments now.

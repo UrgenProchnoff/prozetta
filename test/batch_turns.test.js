@@ -282,3 +282,66 @@ test('importAnswer refuses an answer whose chunks changed after the turn was bui
     chunks[1] = { ...chunks[1], original: chunks[1].original + ' edited' };
     assert.throws(() => importAnswer({ chunks, session: t1.session, answer: answerFor([1, 2, 3]) }), /changed after it was built/);
 });
+
+const words = [
+    { original: 'Golem', translation: 'Голем', type: 'name', gender: 'm', notes: 'страж ворот' },
+    { original: 'Golemem', translation: 'Голем', type: 'name', notes: '= Golem' },
+    { original: 'Stary', translation: 'Старик', type: 'name', notes: '= Golem' },
+    { original: 'genoczytnik', translation: 'геночитчик', type: 'term', notes: 'прибор' },
+    { original: 'genoczytniki', translation: 'геночитчик', type: 'term', notes: 'прибор' },
+];
+const polish = () => ['Golem stoi. Genoczytniki.', 'Widzi Golema i Golemem.', 'Golem śpi.', 'Golem wstaje.']
+    .map((text, i) => ({ original: `   ${text} Zdanie numer ${i + 1}.`, tokens: 20 }));
+const wholeSettings = { ...settings, size: 2, wholeGlossary: true };
+const distinct = ['   Голем стоит. Геночитчики. Предложение номер один.', '   Видит обоих сразу. Второе предложение.',
+    '   Голем спит. Третье.', '   Голем встаёт. Четвёртое.'];
+const answered = (built, chunks) => {
+    const r = importAnswer({ chunks, session: built.session, answer: answerFor(built.turn.chunks, id => distinct[id - 1]) });
+    for (const [i, f] of r.updates) chunks[i] = { ...chunks[i], ...f };
+    return r.session;
+};
+
+test('whole glossary: a line per word at the head, one reminder without notes a turn, changed lines later', () => {
+    const chunks = polish();
+    const t1 = turnOf(chunks, emptySession(), { glossary: words, settings: wholeSettings });
+    assert.match(t1.text, /<glossary>\nGolem \/ Stary -> Голем \/ Старик \(муж\) — страж ворот\ngenoczytnik -> геночитчик — прибор\n<\/glossary>/);
+    assert.match(t1.text, /<ctx>Golem \/ Golemem -> Голем \(муж\)\ngenoczytniki -> геночитчик<\/ctx>\n\n<chunk id="1">\n<txt>/);
+    assert.equal(t1.text.match(/<ctx>Golem/g).length, 1);
+
+    const session = answered(t1, chunks);
+    const same = turnOf(chunks, session, { glossary: words, settings: wholeSettings });
+    assert.equal(same.turn.newChat, false);
+    assert.doesNotMatch(same.text, /<glossary>/);
+    assert.match(same.text, /^<ctx>Golem -> Голем \(муж\)<\/ctx>/);
+
+    const edited = words.map(w => (w.original === 'Golem' ? { ...w, notes: 'страж моста' } : w));
+    const t2 = turnOf(chunks, session, { glossary: edited, settings: wholeSettings });
+    assert.match(t2.text, /^<glossary>\nGolem \/ Stary -> [^\n]*страж моста\n<\/glossary>\n\n<ctx>/);
+    // Taken back, the turn takes what it told the chat with it.
+    assert.match(turnOf(chunks, dropUnansweredTurn(t2.session), { glossary: edited, settings: wholeSettings }).text, /^<glossary>/);
+});
+
+test('whole glossary: a chat keeps the way it was opened, and one it does not fit in gets hints', () => {
+    const chunks = polish();
+    const perChunk = answered(turnOf(chunks, emptySession(), { glossary: words, settings: { ...wholeSettings, wholeGlossary: false } }), chunks);
+    assert.match(turnOf(chunks, perChunk, { glossary: words, settings: wholeSettings }).text, /^<chunk id="3">\n<ctx>Golem -> Голем \(муж\) — страж ворот/);
+    const other = polish();
+    const whole = answered(turnOf(other, emptySession(), { glossary: words, settings: wholeSettings }), other);
+    assert.match(turnOf(other, whole, { glossary: words, settings: { ...wholeSettings, wholeGlossary: false } }).text, /^<ctx>/);
+
+    const small = turnOf(polish(), emptySession(), { glossary: words, settings: { ...wholeSettings, epochTokens: 40 } });
+    assert.doesNotMatch(small.text, /<glossary>\n/);
+    assert.match(small.text, /<chunk id="1">\n<ctx>/);
+});
+
+test('whole glossary: fixes in such a chat get the reminder, fixes without the book keep full hints', () => {
+    const chunks = polish().map((c, i) => ({ ...c, translation: `   Перевод ${i + 1}`, translationTokens: 10 }));
+    chunks[0].advice = [{ key: 'k', advice: 'Поправь.' }];
+    const input = { ...fixInput(chunks, emptySession()), glossary: words, settings: wholeSettings };
+    const withBook = buildFixTurn(input).text;
+    assert.match(withBook, /<glossary>\nGolem/);
+    assert.match(withBook, /<chunk id="1">\n<txt>/);
+    const alone = buildFixTurn({ ...input, withBook: false });
+    assert.doesNotMatch(alone.text, /<glossary>\n/);
+    assert.match(alone.text, /<chunk id="1">\n<ctx>Golem -> Голем \(муж\) — страж ворот/);
+});

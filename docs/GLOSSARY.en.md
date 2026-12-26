@@ -37,6 +37,11 @@ start of the note. It follows that:
 - **Editing the glossary does not change text already translated.** It applies to
   the chunks translated after it.
 
+[Translating in a chat](CHAT.en.md) is different: the model gets the whole
+glossary at the head of the chat and knows a word in any form, with a short
+reminder in each turn. Entries for a word's forms matter less there, but are
+still of use if the book is translated chunk by chunk.
+
 ## The table
 
 - **Original** — as written in the book. This is what the entry is found by.

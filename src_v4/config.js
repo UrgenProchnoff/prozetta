@@ -252,6 +252,11 @@ const defaults = {
         // turn. Counted per answered turn when deciding on a new chat; `import
         // --chat-tokens N` replaces it with what the console actually shows.
         thinkingPerTurn: 50000,
+        // Give a new chat the whole glossary at its head, a line per word, and
+        // each turn a short reminder, instead of full hints beside every chunk:
+        // the model then knows a word in a form the glossary does not list. A
+        // chat already open goes on the way it was opened.
+        wholeGlossary: true,
         // Ask the model to write each answer to a file (a console with code
         // execution) instead of into the chat; the import picks the file up
         // from the downloads folder.

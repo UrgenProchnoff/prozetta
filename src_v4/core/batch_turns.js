@@ -24,8 +24,14 @@
  *   cursor       the last chunk sent as new work
  *   turns        every turn built, with what came of it
  *   redo         chunks whose answer was refused, to be asked for again
+ *
+ * The glossary reaches a chat in one of two ways, settled when the chat opens
+ * and kept to its end: the hints each chunk needs, beside the chunk; or, with
+ * settings.wholeGlossary, all of it at the head of the chat and one short
+ * reminder a turn (see wholeGlossary in cheat_sheet.js). `listed` on a turn is
+ * what it gave of the whole glossary, so a later one can give what changed.
  */
-import { cheatSheet, contradictedNames } from './cheat_sheet.js';
+import { cheatSheet, contradictedNames, wholeGlossary } from './cheat_sheet.js';
 import { resolveLinks } from './glossary_links.js';
 import { buildBookStyle, buildBatchChunkStyle } from './passport.js';
 import { countTokens } from './tokenizer.js';
@@ -102,6 +108,51 @@ function fitAnswer(ids, chunks, settings) {
     return end === -1 ? ids : ids.slice(0, end);
 }
 
+/** What the current chat was given of the whole glossary (original → print of its line), or null. */
+function listedInChat(session) {
+    const lists = session.turns.filter(t => t.epoch === session.epoch && t.listed).map(t => t.listed);
+    return lists.length ? Object.assign({}, ...lists) : null;
+}
+
+/** A glossary larger than this share of the chat is left to the hints. */
+const GLOSSARY_SHARE = 0.25;
+
+/**
+ * How the glossary goes with a turn, for a chat that goes on and for one it
+ * would open.
+ *
+ * @param {Array<number>} ids  the turn's chunks
+ * @returns {{perChunk: (original: string) => string, given: (opens: boolean, bookless?: boolean) =>
+ *   {whole: boolean, head: string, turn: string, listed?: object}}}
+ *   `whole` — the chat holds the whole glossary; `head` — it, for a new chat;
+ *   `turn` — what stands before the turn's chunks: changed lines and the reminder
+ */
+function glossaryFor({ glossary, chunks, ids, session, settings, words }) {
+    const { prime } = resolveLinks(glossary);
+    const contradicted = contradictedNames(glossary, prime);
+    const prints = lines => Object.fromEntries([...lines].map(([original, line]) => [original, fingerprint(line)]));
+    const reminder = () => words.reminder(cheatSheet(ids.map(id => chunks[id - 1].original).join('\n'), glossary, contradicted, prime, { brief: true }));
+    return {
+        perChunk: original => `\n<ctx>${cheatSheet(original, glossary, contradicted, prime)}</ctx>`,
+        given(opens, bookless = false) {
+            const listed = opens ? null : listedInChat(session);
+            if (opens ? bookless || !settings.wholeGlossary : !listed) return { whole: false, head: '', turn: '' };
+            const lines = wholeGlossary(glossary, contradicted, prime);
+            if (opens) {
+                const text = [...lines.values()].join('\n');
+                if (!text || countTokens(text) > settings.epochTokens * GLOSSARY_SHARE) return { whole: false, head: '', turn: '' };
+                return { whole: true, head: words.glossary(text), turn: reminder(), listed: prints(lines) };
+            }
+            const changed = new Map([...lines].filter(([original, line]) => listed[original] !== fingerprint(line)));
+            return {
+                whole: true, head: '',
+                turn: (changed.size ? words.glossary([...changed.values()].join('\n')) + '\n\n' : '') + reminder(),
+                ...(changed.size ? { listed: prints(changed) } : {}),
+            };
+        },
+    };
+}
+
 function renderReason(reason, words) {
     const r = words.reasons[reason.code];
     return typeof r === 'function' ? r(reason.other) : r;
@@ -122,7 +173,7 @@ function renderReason(reason, words) {
  * @param {string} p.promptLang
  * @param {string} p.targetLang
  * @param {object} p.session
- * @param {{size: number, epochTokens: number, seedTokens: number}} p.settings
+ * @param {{size: number, epochTokens: number, seedTokens: number, wholeGlossary?: boolean}} p.settings
  * @param {number} [p.from]      start new work at this chunk (1-based)
  * @param {boolean} [p.newChat]  open a new chat whatever the estimate
  * @param {boolean} [p.sameChat] go on in the current chat whatever the estimate
@@ -144,15 +195,15 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
     redo = redo.filter(r => ids.includes(r.id));
     fresh = fresh.filter(id => ids.includes(id));
 
-    const links = resolveLinks(glossary);
-    const contradicted = contradictedNames(glossary, links.prime);
-    const body = ids.map(id => {
+    const terms = glossaryFor({ glossary, chunks, ids, session, settings, words });
+    const bodyWith = ({ whole, turn }) => (turn ? turn + '\n\n' : '') + ids.map(id => {
         const chunk = chunks[id - 1];
         const style = buildBatchChunkStyle(passport, id - 1, promptLang, chunk.original);
-        const ctx = cheatSheet(chunk.original, glossary, contradicted, links.prime);
-        return `<chunk id="${id}">\n<ctx>${ctx}</ctx>` + (style ? `\n<style>${style}</style>` : '')
+        return `<chunk id="${id}">` + (whole ? '' : terms.perChunk(chunk.original)) + (style ? `\n<style>${style}</style>` : '')
             + `\n<txt>${chunk.original}</txt>\n</chunk>`;
     }).join('\n\n');
+    let given = terms.given(false);
+    let body = bodyWith(given);
     const fileName = answerFile ? answerFile(session.turns.length + 1) : null;
     const ask = (redo.length ? words.redo(redo.map(r => `${r.id} — ${renderReason(r.reason, words)}`)) + '\n\n' : '')
         + words.ask(compressRange(ids))
@@ -164,11 +215,15 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
         // A chat opened for fixes alone has no book for a translation to go on from.
         newChat: newChat || (!sameChat && isBookless(session)),
     });
+    if (opensChat) {
+        given = terms.given(true);
+        body = bodyWith(given);
+    }
     const head = opensChat
-        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: Math.min(...ids) - 1 }) : '';
+        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, glossary: given.head, upTo: Math.min(...ids) - 1 }) : '';
     return recordTurn({
         session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
-        turn: { redo: redo.map(r => r.id), ...(fileName ? { answerFile: fileName } : {}) },
+        turn: { redo: redo.map(r => r.id), ...(given.listed ? { listed: given.listed } : {}), ...(fileName ? { answerFile: fileName } : {}) },
         cursor: Math.max(cursor, ...fresh, 0),
     });
 }
@@ -181,9 +236,10 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
  * at `upTo`; what falls off the beginning is what the decisions stand in for.
  * On Halting State the new chat drifted from the old one's address and terms,
  * which lived in turns no longer there. Chunks in `skip` are the turn's own and
- * come in its body instead.
+ * come in its body instead. `glossary` is the whole of it, for a chat that
+ * is to hold it.
  */
-function chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo, skip = new Set() }) {
+function chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, glossary, upTo, skip = new Set() }) {
     const bookStyle = buildBookStyle(passport, promptLang);
     const seed = [];
     let budget = settings.seedTokens;
@@ -198,7 +254,7 @@ function chatHead({ chunks, passport, promptLang, words, targetLang, settings, d
     const previous = seed.map(id => `<chunk id="${id}">\n<txt>${chunks[id - 1].original}</txt>\n`
         + `<translate>${chunks[id - 1].translation}</translate>\n</chunk>`).join('\n\n');
     const summary = String(decisions || '').trim();
-    return [words.system(targetLang), bookStyle && words.bookStyle(bookStyle), summary && words.decisions(summary),
+    return [words.system(targetLang, Boolean(glossary)), bookStyle && words.bookStyle(bookStyle), glossary, summary && words.decisions(summary),
         previous && words.previous(previous)]
         .filter(Boolean).join('\n\n') + '\n\n';
 }
@@ -263,10 +319,9 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
     const ids = fitAnswer([...again.map(r => r.id), ...waiting.filter(id => !again.some(r => r.id === id))].slice(0, settings.size), chunks, settings);
     const redo = again.filter(r => ids.includes(r.id));
 
-    const links = resolveLinks(glossary);
-    const contradicted = contradictedNames(glossary, links.prime);
+    const terms = glossaryFor({ glossary, chunks, ids, session, settings, words });
     const fixes = {};
-    const body = ids.map(id => {
+    const bodyWith = ({ whole, turn }) => (turn ? turn + '\n\n' : '') + ids.map(id => {
         const chunk = chunks[id - 1];
         const items = queued(chunk);
         fixes[id] = {
@@ -277,11 +332,12 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
         // The quote says where: advice alone may not find its place in a long chunk.
         const advice = items.map(a => (a.quote ? `«${a.quote}» — ` : '') + String(a.advice).trim());
         const style = buildBatchChunkStyle(passport, id - 1, promptLang, chunk.original);
-        const ctx = cheatSheet(chunk.original, glossary, contradicted, links.prime);
-        return `<chunk id="${id}">\n<ctx>${ctx}</ctx>` + (style ? `\n<style>${style}</style>` : '')
+        return `<chunk id="${id}">` + (whole ? '' : terms.perChunk(chunk.original)) + (style ? `\n<style>${style}</style>` : '')
             + `\n<txt>${chunk.original}</txt>\n<translate>${chunk.translation}</translate>`
             + `\n<advice>\n${advice.length > 1 ? advice.map((a, i) => `${i + 1}. ${a}`).join('\n') : advice[0]}\n</advice>\n</chunk>`;
     }).join('\n\n');
+    let given = terms.given(false);
+    let body = bodyWith(given);
     const fileName = answerFile ? answerFile(session.turns.length + 1) : null;
     const ask = (redo.length ? words.fixRedo(redo.map(r => `${r.id} — ${renderReason(r.reason, words)}`)) + '\n\n' : '')
         + words.fix(compressRange(ids))
@@ -289,11 +345,15 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
 
     const sourceTokens = ids.reduce((s, id) => s + (chunks[id - 1].tokens || countTokens(chunks[id - 1].original)), 0);
     const opensChat = opensNewChat({ session, settings, newChat, sameChat, text: body + ask, sourceTokens });
+    if (opensChat) {
+        given = terms.given(true, !withBook);
+        body = bodyWith(given);
+    }
     const head = opensChat
-        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, upTo: withBook ? Math.max(...ids) : 0, skip: new Set(ids) }) : '';
+        ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, glossary: given.head, upTo: withBook ? Math.max(...ids) : 0, skip: new Set(ids) }) : '';
     return recordTurn({
         session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
-        turn: { kind: 'fix', redo: redo.map(r => r.id), fixes, ...(opensChat && !withBook ? { bookless: true } : {}), ...(fileName ? { answerFile: fileName } : {}) },
+        turn: { kind: 'fix', redo: redo.map(r => r.id), fixes, ...(given.listed ? { listed: given.listed } : {}), ...(opensChat && !withBook ? { bookless: true } : {}), ...(fileName ? { answerFile: fileName } : {}) },
     });
 }
 

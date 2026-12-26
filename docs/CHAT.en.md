@@ -227,6 +227,26 @@ On the **"By hand"** tab:
 5. **"Save and import"**. The next turn is built by itself, unless the chat is
    nearly full.
 
+### The glossary in a chat
+
+A chat is given the glossary differently from a chunk translated on its own:
+
+- **At the head of the chat, the whole glossary**, a line per word: original,
+  translation, gender, the start of the note. Case forms and other forms are left
+  out: the model knows the word in any form, including one the glossary does not
+  have. A form stays only when it is translated in its own way ("Johnson" beside
+  "Maria Johnson").
+- **In each turn, one short reminder** for all its chunks: the words found, their
+  translation and gender, without notes.
+- **A glossary edit made mid-chat** arrives with the next turn, which carries new
+  and changed entries. The chat is not told of a deleted one.
+
+How the glossary is given is settled when a chat opens and holds to its end. Full
+hints beside every chunk remain in chats opened earlier, in fixes by API without
+the book, and where the glossary would take more than a quarter of the chat. To
+have them back in new chats, use `--glossary chunks` or the `batch.wholeGlossary`
+setting.
+
 ### Changing chats and the summary of decisions
 
 When a chat nears its limit, the next turn opens a new one. The threshold is
@@ -445,6 +465,9 @@ cannot be gone on with this way. What the interface does not have:
 - `prep.js apply --only glossary|passport|pov` applies only the glossary, only
   the passport, or only the point-of-view map;
 - `batch.js next --from N` starts at chunk N;
+- `--glossary whole|chunks` on `run`, `next` and `fix` sets how a chat opened by
+  this turn is given the glossary: whole at the head, or as hints beside every
+  chunk;
 - `batch.js next --file` asks the model to write its answer to a file through
   code execution, and `import` picks it up from the downloads folder;
 - `rechunk.js` re-cuts a project in which nothing is translated yet;
@@ -479,6 +502,7 @@ In `src_v4/config.js`:
   new chat (300,000).
 - `batch.thinkingPerTurn`: how much reasoning a turn is assumed to take while
   the chat's size is not measured (50,000).
+- `batch.wholeGlossary`: give a new chat the whole glossary at its head (true).
 - `batch.answerToFile`: the same as `--file`, for every turn.
 - `chatTokens` of each provider (`logic_model`, `google_model`, `groq_model`, and
   `book_model` for the large model's own address): the chat limit by API; 0 is
