@@ -22,6 +22,10 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-26**
 
+- `7c35cae` — The glossary assessment goes by the book's mode. In a chat it looks for
+  wrong translations and genders and for entries that catch another person first;
+  new forms of known words, words from a single chunk and mere additions to notes
+  are discarded. It no longer assumes the glossary was built in batches.
 - `211fb7c` — A new chat is given the whole glossary at its start, and each turn one
   short reminder instead of hints beside every chunk. The model now knows a word in
   a form the glossary does not list, and turns are smaller. A glossary edit reaches
