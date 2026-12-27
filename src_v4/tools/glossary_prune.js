@@ -34,6 +34,7 @@ import { fingerprint } from '../core/book_call.js';
 import { chunkFinder } from '../core/text_stats.js';
 import { glossaryWords, wordRemovals } from '../core/glossary_prune.js';
 import { outstandingFindings } from '../core/glossary_review.js';
+import { loadPassport } from '../core/passport.js';
 import { applyGlossaryReview, wholeInChat } from '../stages/04_glossary_review.js';
 import { sendPromptFiles, sendOptions, saveChatUsage } from '../core/chat_send.js';
 import { extractJson } from '../utils/parsers.js';
@@ -137,8 +138,8 @@ if (command === 'apply') {
     const bookText = chunks.map(c => c.original).join('\n');
 
     if (fs.existsSync(paths.review) && !replace) {
-        const open = outstandingFindings(JSON.parse(fs.readFileSync(paths.review, 'utf-8')), glossary, bookText);
-        const left = open.byRow.reduce((n, list) => n + list.length, 0) + open.additions.length;
+        const open = outstandingFindings(JSON.parse(fs.readFileSync(paths.review, 'utf-8')), glossary, bookText, loadPassport(paths.passport));
+        const left = open.count;
         if (left) die(`The glossary review still has ${left} finding(s) not decided; this would replace it. Decide them first, or pass --replace.`);
     }
 

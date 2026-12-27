@@ -19,6 +19,8 @@ import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import { countTokens, chunkTokens } from '../core/tokenizer.js';
 import { glossaryEvidence, verifyFindings } from '../core/glossary_review.js';
+import { loadPassport } from '../core/passport.js';
+import { passportEvidence, passportPrint } from '../core/glossary_passport.js';
 import { locateQuote, flatten } from '../core/quoted_spans.js';
 import { fingerprint, fingerprintMismatch, nextReviewRound, reviewScore } from '../core/book_call.js';
 import { projectMode } from '../core/paths.js';
@@ -70,17 +72,22 @@ export function buildGlossaryReviewPrompt(state) {
     const prompts = getPrompts(config.translation.promptLang);
     const evidence = glossaryEvidence(glossary, bookText);
 
-    const system = prompts.glossaryReview.system(targetLang, wholeInChat(state));
-    const user = prompts.glossaryReview.user(bookText, evidence);
+    // The translator reads the passport beside the glossary, so the two have to agree.
+    const passport = loadPassport(state.getPassportPath());
+    const decisions = passportEvidence(passport);
+
+    const system = prompts.glossaryReview.system(targetLang, wholeInChat(state), Boolean(decisions));
+    const user = prompts.glossaryReview.user(bookText, evidence, decisions);
 
     // Both halves have to be sent whole — a review of half a glossary cannot see
     // that one person occupies two entries, which is the point of the exercise.
     const tokens = {
         book: chunkTokens(chunks),
         glossary: countTokens(JSON.stringify(evidence, null, 0)),
+        passport: decisions ? countTokens(JSON.stringify(decisions)) : 0,
         instructions: countTokens(system),
     };
-    tokens.total = tokens.book + tokens.glossary + tokens.instructions;
+    tokens.total = tokens.book + tokens.glossary + tokens.passport + tokens.instructions;
 
     return {
         system, user, tokens,
@@ -88,7 +95,8 @@ export function buildGlossaryReviewPrompt(state) {
         entries: glossary.length,
         // Over the glossary: the findings name its entries, and an answer made
         // from a different version of it would point at rows that have moved.
-        fingerprint: fingerprint(JSON.stringify(glossary)),
+        // And over the passport, whose notes are named by number.
+        fingerprint: fingerprint(JSON.stringify(glossary), passportPrint(passport)),
         warnings: [],
     };
 }
@@ -103,7 +111,10 @@ export function applyGlossaryReview(state, raw, meta) {
     const glossary = JSON.parse(fs.readFileSync(state.getGlossaryPath(), 'utf-8'));
     const bookText = state.getChunks().map(c => c.original).join('\n');
 
-    const stale = fingerprintMismatch(fingerprint(JSON.stringify(glossary)), meta.fingerprint);
+    // The reference check and the clean-up are never shown the passport.
+    const passport = meta.quoteText == null && !meta.screen ? loadPassport(state.getPassportPath()) : null;
+
+    const stale = fingerprintMismatch(fingerprint(JSON.stringify(glossary), passportPrint(passport)), meta.fingerprint);
     if (stale) throw new Error(stale);
 
     const reviewPath = state.getGlossaryReviewPath();
@@ -141,6 +152,7 @@ export function applyGlossaryReview(state, raw, meta) {
         checkQuote: meta.checkQuote ?? meta.quoteText == null, respectChecked: meta.respectChecked ?? true,
         // The reference check and the clean-up have rules of their own.
         chatTexts: meta.quoteText == null && !meta.screen && wholeInChat(state) ? state.getChunks().map(c => String(c.original || '')) : null,
+        passport,
     });
     const { findings, rejected } = verified;
     const rejectedFindings = [...verified.rejectedFindings];
@@ -209,7 +221,7 @@ export async function runGlossaryReviewStage(state) {
     const t = built.tokens;
     const fmt = n => n.toLocaleString('en-US');
     console.log(`[Review] Prompt: ~${fmt(t.book)} tokens of book + ~${fmt(t.glossary)} of glossary + ` +
-        `~${fmt(t.instructions)} of instructions = ~${fmt(t.total)}.`);
+        `${t.passport ? `~${fmt(t.passport)} of passport + ` : ''}~${fmt(t.instructions)} of instructions = ~${fmt(t.total)}.`);
 
     if (t.total > tokenBudget()) {
         console.error(`\n[Review] TOO LARGE: ~${fmt(t.total)} tokens against a budget of ${fmt(tokenBudget())}.`);
@@ -280,6 +292,8 @@ export async function runGlossaryReviewStage(state) {
             linkedForms: 'the two forms are already linked',
             badLink: 'a link that cannot be made (not names, or it would chain)',
             checked: 'the entry was checked by a person',
+            unknownPart: 'no such note or dossier in the passport',
+            samePart: 'a second correction of one note or dossier',
             once: 'adds a word found in one chunk only', knownForm: 'adds a form of a word already there',
             thinNote: 'only fills out a note that is not wrong',
         };

@@ -10,7 +10,7 @@ import { PROVIDER_CONFIG_KEY, BOOK_ONLY_PROVIDERS, BOOK_OWN_PROVIDER, BOOK_OWN_F
 import { AGENTS, isAgent, settingsAgent } from '../src_v4/core/cli_agents.js';
 import { projectPaths, exportFileName, projectMode as modeOf } from '../src_v4/core/paths.js';
 export { MODES } from '../src_v4/core/paths.js';
-import { handEdited } from '../src_v4/core/passport.js';
+import { handEdited, loadPassport } from '../src_v4/core/passport.js';
 import { dominantMarker, deviatingChunks, adherence } from '../src_v4/core/dialogue.js';
 import { inflectionGroups } from '../src_v4/core/glossary_forms.js';
 import { entryRegex } from '../src_v4/core/text_stats.js';
@@ -109,9 +109,8 @@ export function openGlossaryFindings(prefix, review, chunks) {
     if (!review) return 0;
     // The book is needed only to weigh a merge, and is left out otherwise.
     const merges = [...(review.findings || []), ...(review.transferred || [])].some(f => f.action === 'merge');
-    const { byRow, additions } = glossaryOutstanding(review, readGlossaryOrEmpty(prefix),
-        merges ? chunks.map(c => c.original || '').join('\n') : '');
-    return byRow.reduce((n, list) => n + list.length, 0) + additions.length;
+    return glossaryOutstanding(review, readGlossaryOrEmpty(prefix),
+        merges ? chunks.map(c => c.original || '').join('\n') : '', loadPassport(passportPath(prefix))).count;
 }
 
 /** How many of the passport's notes nobody has decided on yet. */

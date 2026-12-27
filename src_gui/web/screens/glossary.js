@@ -65,7 +65,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
     const isUnconfirmed = x => !x.checked && unconfirmed.has(String(x.original || '').trim().toLowerCase());
 
     const countOutstanding = () =>
-        findings.reduce((n, f) => n + (f || []).filter(isModel).length, 0) + (review?.additions?.length || 0);
+        findings.reduce((n, f) => n + (f || []).filter(isModel).length, 0) + (review?.additions?.length || 0) + (review?.passport?.length || 0);
     let rowFilter = 'all';   // 'all' | 'defects' | 'untranslated' | 'model' | 'forms' | 'people'
     // Display order only. The file keeps the order somebody edited it into, and
     // saving writes `terms`, which this never touches — rows carry their own
@@ -161,7 +161,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
         if (deciding || decideBlock()) return false;
         const slot = document.getElementById('g-decide-error');
         clearError(slot);
-        const before = structuredClone({ terms, counts, findings, people, additions: review?.additions, decided: review?.decided });
+        const before = structuredClone({ terms, counts, findings, people, additions: review?.additions, passport: review?.passport, decided: review?.decided });
         deciding = true;
         let failed = null;
         try {
@@ -177,7 +177,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
             people = before.people;
             cards.clear();
             openCard = null;
-            if (review) Object.assign(review, { additions: before.additions, decided: before.decided });
+            if (review) Object.assign(review, { additions: before.additions, passport: before.passport, decided: before.decided });
             showError(slot, t('gloss.decideError', { msg: failed.message }));
             await refresh();
         }
@@ -698,6 +698,19 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
                     ${decideButton('handled', `data-add="${i}"`, t('gloss.rvHandledTitle'))}
                     ${decideButton('dismiss', `data-add="${i}"`, t('gloss.rvDismissTitle'))}</div>
             </div>`).join('');
+        // Where the passport and the glossary disagree and the passport is wrong:
+        // its text whole, with what changes marked.
+        const parts = (review.passport || []).map((f, i) => `
+            <div class="rv-add${f.key === focusKey ? ' rv-focus' : ''}" data-key="${esc(f.key)}">
+                <div class="rv-head"><span class="rv-action rv-add-tag">${esc(t('gloss.rv.passport'))}</span>
+                    <b>${esc(t('gloss.rvPart.' + f.part, { name: f.entry }))}</b> — ${esc(f.problem)}</div>
+                <div class="rv-quote">${esc(f.quote)}</div>
+                ${f.runs.length ? `<div class="rv-fix rv-diff">${f.runs.map(r => `<span class="d-${r.op}">${esc(r.text)}</span>`).join('')}</div>` : ''}
+                ${f.gender ? `<div class="rv-fix"><span class="rv-field">gender</span> ${esc(f.gender)}</div>` : ''}
+                <div class="rv-acts">${decideButton('accept', `data-part="${i}"`, t('gloss.rvAcceptTitle.passport'))}
+                    ${decideButton('handled', `data-part="${i}"`, t('gloss.rvHandledTitle'))}
+                    ${decideButton('dismiss', `data-part="${i}"`, t('gloss.rvDismissTitle'))}</div>
+            </div>`).join('');
         // What has been closed, folded away: read, and taken back one by one.
         const decided = review.decided || [];
         const wasOpen = document.getElementById('rv-decided')?.open;
@@ -711,7 +724,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
             </div></div>`).join('')}
             ${decided.length > 1 ? `<div class="chat-row"><span class="spacer"></span><button type="button" data-decides="restoreAll">${esc(t('rev.restoreAll'))}</button></div>` : ''}</div>
         </details>` : '';
-        box.innerHTML = head + (adds ? `<div class="rv-adds">${adds}</div>` : '') + closed;
+        box.innerHTML = head + (adds || parts ? `<div class="rv-adds">${parts}${adds}</div>` : '') + closed;
         syncDecisions();
     }
 
@@ -726,10 +739,11 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
     // Every proposal that can be taken without a judgement only a person can
     // make. Left for a person: a merge, which has no single right result, and a
     // link where both entries carry a note of their own — taking it would drop
-    // the clone's note, and the one-by-one button asks before it does.
+    // the clone's note, and the one-by-one button asks before it does. And a
+    // correction to the passport: a whole text rewritten, to be read first.
     function acceptable() {
         const edits = [], removes = [], links = [];
-        let manual = 0;
+        let manual = review?.passport?.length || 0;
         findings.forEach((list, idx) => {
             for (const m of (list || []).filter(isModel)) {
                 if (m.action === 'edit' && m.fix) edits.push([idx, m]);
@@ -849,6 +863,16 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
         updateAsk();
     }
 
+    /** A finding about the passport. Accepted, it is the server that writes it. */
+    async function decidePart(verb, f) {
+        if (!f || !await decide({ close: { key: f.key, action: verb } })) return;
+        review.passport = review.passport.filter(x => x !== f);
+        if (verb === 'accept') toast(t('gloss.rvPassportDone'), 'ok');
+        else noteClosed(verb, { key: f.key, action: 'passport', entry: f.entry, detail: f.problem });
+        renderReview();
+        updateAsk();
+    }
+
     /** Put a finding just closed on the list it can be taken back from. */
     function noteClosed(verb, d) {
         if (review) review.decided = [...(review.decided || []), { ...d, closed: verb === 'dismiss' ? 'dismissed' : 'handled' }];
@@ -863,6 +887,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
             if (await decide({ close: { key: btn.dataset.restore, action: verb } })) await refresh();
             return;
         }
+        if (btn.dataset.part != null) { await decidePart(verb, review.passport[+btn.dataset.part]); return; }
         await decideAddition(verb, review.additions[+btn.dataset.add]);
     });
 

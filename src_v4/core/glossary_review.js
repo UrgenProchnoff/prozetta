@@ -28,9 +28,10 @@ import { locateQuote } from './quoted_spans.js';
 import { resolveLinks, fullerForm } from './glossary_links.js';
 import { sameStem } from './cheat_sheet.js';
 import { MIN_CHUNKS } from './glossary_prep.js';
+import { passportParts, namedPart, partChanges, partFinding, openChanges, partKey } from './glossary_passport.js';
 
 /** Actions a finding may propose. Nothing is ever applied automatically. */
-const ACTIONS = new Set(['edit', 'add', 'merge', 'remove', 'link']);
+const ACTIONS = new Set(['edit', 'add', 'merge', 'remove', 'link', 'passport']);
 
 function normalizeGender(value) {
     const s = String(value || '').trim().toLowerCase();
@@ -188,10 +189,12 @@ function uselessInChat(entry, forms, glossary, texts) {
  *   the source; `respectChecked: false` for a source that outranks a person's
  *   earlier decision — the published translation of the series' earlier book;
  *   `chatTexts` — the chunks' originals, for a book translated in a chat that
- *   holds the whole glossary: what helps only chunk by chunk is dropped
+ *   holds the whole glossary: what helps only chunk by chunk is dropped;
+ *   `passport` — the passport the model was shown beside the glossary, whose
+ *   notes and dossiers a finding may correct
  * @returns {{findings: Array, rejected: object, rejectedFindings: Array}}
  */
-export function verifyFindings(raw, glossary, bookText, { checkQuote = true, respectChecked = true, chatTexts = null } = {}) {
+export function verifyFindings(raw, glossary, bookText, { checkQuote = true, respectChecked = true, chatTexts = null, passport = null } = {}) {
     const rejected = {
         malformed: 0,        // not an object, or an action we do not implement
         unknownEntry: 0,     // names a glossary entry that is not there
@@ -203,6 +206,8 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
         linkedForms: 0,      // merging or linking forms already linked
         badLink: 0,          // a link that cannot be made: not names, or it would chain
         checked: 0,          // would change an entry a person has settled
+        unknownPart: 0,      // names a note or a dossier that is not in the passport
+        samePart: 0,         // a second correction of one note: each is the whole text
         // Only for a book translated in a chat:
         once: 0,             // adds a word found in one chunk
         knownForm: 0,        // adds a form of a word already there
@@ -223,6 +228,8 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
             fix: item?.fix && typeof item.fix === 'object' ? item.fix : undefined,
             mergeInto: item?.mergeInto ? String(item.mergeInto).slice(0, 120) : undefined,
             linkTo: item?.linkTo ? String(item.linkTo).slice(0, 120) : undefined,
+            note: item?.note ?? undefined,
+            character: item?.character ? String(item.character).slice(0, 120) : undefined,
         });
     };
 
@@ -235,6 +242,8 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
     });
 
     const { prime } = resolveLinks(glossary);
+    const parts = passportParts(passport);
+    const corrected = new Set();
 
     const findings = [];
     for (const item of raw) {
@@ -245,13 +254,29 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
 
         const entryKey = String(item.entry || '').trim().toLowerCase();
         const target = entryKey ? byOriginal.get(entryKey) : null;
-        if (action !== 'add' && !target) { drop('unknownEntry', item); continue; }
+        if (action !== 'add' && action !== 'passport' && !target) { drop('unknownEntry', item); continue; }
 
         // The quote is the whole point of the contract, so it is checked before
         // anything else is considered.
         // Skipped for a proposal carried over from the translation review: its
         // quote is from the translation, and was checked against it there.
         if (checkQuote && locateQuote(bookText, item.quote).occurrences === 0) { drop('badQuote', item); continue; }
+
+        if (action === 'passport') {
+            const part = namedPart(parts, item);
+            if (!part) { drop('unknownPart', item); continue; }
+            // Taking the first would leave the second a correction of a text
+            // that is gone.
+            if (corrected.has(part)) { drop('samePart', item); continue; }
+            const fix = partChanges(part, { text: item.fix?.text, gender: normalizeGender(item.fix?.gender) });
+            if (!Object.keys(fix).length) { drop('emptyFix', item); continue; }
+            corrected.add(part);
+            findings.push({
+                action, index: null, issue: 'passport', ...partFinding(part, fix),
+                problem: String(item.problem || '').trim().slice(0, 300), quote: String(item.quote || '').trim(),
+            });
+            continue;
+        }
 
         // An entry a person has settled — accepted a finding on it, rejected
         // one, or ticked it — is not reopened by the next review: a reworded
@@ -423,6 +448,7 @@ function recastMerge(f, byOriginal, glossary) {
  * duplicates and are happy to share a fate.
  */
 export function findingKey(f) {
+    if (f.action === 'passport') return `passport|${partKey(f)}`.toLowerCase();
     return [f.action, String(f.entry || f.fix?.original || ''), f.issue].join('|').toLowerCase();
 }
 
@@ -443,11 +469,14 @@ export function findingKey(f) {
  *
  * @param {string} [bookText] the source, for retiring merges that would delete
  *   an entry the surviving one does not match — see losesCoverage.
- * @returns {{byRow: Array<Array<object>>, additions: Array, hidden: number}}
+ * @param {object} [passport] as it is now, for the findings about its parts.
+ * @returns {{byRow: Array<Array<object>>, additions: Array, passport: Array, decided: Array, count: number}}
+ *   `count` — how many are open, wherever they are listed
  */
-export function outstandingFindings(review, glossary, bookText = '') {
+export function outstandingFindings(review, glossary, bookText = '', passport = null) {
     const byRow = glossary.map(() => []);
     const additions = [];
+    const parts = [];
     const lower = list => new Set((list || []).map(k => String(k).toLowerCase()));
     const dismissed = lower(review?.dismissed);
     const handled = lower(review?.handled);
@@ -472,6 +501,15 @@ export function outstandingFindings(review, glossary, bookText = '') {
         const key = findingKey(recorded);
         const closed = dismissed.has(key) ? 'dismissed' : handled.has(key) ? 'handled' : null;
         const f = recastMerge(recorded, byOriginal, glossary);
+
+        // Gone once the note or the dossier reads otherwise, whoever changed it.
+        if (f.action === 'passport') {
+            const fix = openChanges(passport, f);
+            if (!fix) continue;
+            if (closed) decided.set(key, { key, closed, action: f.action, entry: f.entry, detail: f.problem });
+            else parts.push({ ...f, fix, key });
+            continue;
+        }
 
         // A proposed entry that is now in the glossary was accepted.
         if (f.action === 'add') {
@@ -541,5 +579,8 @@ export function outstandingFindings(review, glossary, bookText = '') {
             key,
         });
     }
-    return { byRow, additions, decided: [...decided.values()] };
+    return {
+        byRow, additions, passport: parts, decided: [...decided.values()],
+        count: byRow.reduce((n, list) => n + list.length, 0) + additions.length + parts.length,
+    };
 }

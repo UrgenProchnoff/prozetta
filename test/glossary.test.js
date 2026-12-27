@@ -348,7 +348,9 @@ test('the review prompt goes by how the book is translated, and claims nothing o
         assert.match(system('X'), /\(surface\)/);
         assert.doesNotMatch(system('X', true), /surface/);
         assert.match(system('X', true), /"forms"/);
-        for (const text of [system('X'), system('X', true)]) assert.doesNotMatch(text, /пачками по 30|batches of thirty|undefined/);
+        assert.doesNotMatch(system('X', true), /passport/i);
+        assert.match(system('X', false, true), /"action": "passport", "note"/);
+        for (const text of [system('X', false, true), system('X', true)]) assert.doesNotMatch(text, /пачками по 30|batches of thirty|undefined/);
     }
 });
 
@@ -385,4 +387,62 @@ test('at the head of a chat two names translated alike keep a line each', async 
         term('cyte', 'цит'), term('cytes', 'цит'),
     ]).values()];
     assert.deepEqual(lines, ['Robb -> Роб — пилот', 'Robby -> Роб — кок', 'Ego -> Эго — корабль', 'cyte -> цит']);
+});
+
+test('the review compares the glossary with the passport and corrects either', async (t) => {
+    const { ProjectState } = await import('../src_v4/core/state_manager.js');
+    const { buildGlossaryReviewPrompt, applyGlossaryReview } = await import('../src_v4/stages/04_glossary_review.js');
+    const { outstandingFindings, findingKey } = await import('../src_v4/core/glossary_review.js');
+    const { applyPassportFinding } = await import('../src_v4/core/glossary_passport.js');
+    const { loadPassport, savePassport } = await import('../src_v4/core/passport.js');
+    const { tempWorkDir, silenceConsole } = await import('./helpers.js');
+    silenceConsole();
+    const state = new ProjectState(tempWorkDir(t), 'book');
+    state.setChunks([{ original: 'Dreamer woke Growth. She smiled at the Golem.', tokens: 10 }]);
+    state.save();
+    const glossary = [name('Dreamer', 'Мечтатель'), name('Growth', 'Гроут', { checked: true })];
+    fs.writeFileSync(state.getGlossaryPath(), JSON.stringify(glossary));
+    const bare = buildGlossaryReviewPrompt(state);
+    assert.doesNotMatch(bare.system + bare.user, /passport/i);
+
+    const file = state.getPassportPath();
+    savePassport(file, { ...loadPassport(file),
+        notes: [
+            { topic: 'Отказ', advice: 'Отклонённая заметка', status: 'rejected', source: 'model' },
+            { topic: 'Имена', advice: 'Имена: Гроув и Сновидец.', status: 'accepted', source: 'model', from: 'Dreamer woke' },
+        ],
+        characters: [{ name: 'Growth', gender: 'm', dossier: 'Гроув, модуль роста' }],
+    });
+    const built = buildGlossaryReviewPrompt(state);
+    assert.match(built.system, /"action": "passport"/);
+    assert.match(built.user, /"note":1,"topic":"Имена"/);
+    assert.doesNotMatch(built.user, /Отклонённая/);
+    // A prompt built before the passport changed names its notes by old numbers.
+    assert.throws(() => applyGlossaryReview(state, { findings: [] }, { fingerprint: bare.fingerprint }), /different version/);
+
+    const quote = 'Dreamer woke Growth';
+    const fixed = 'Имена: Гроут и Мечтатель.';
+    const { findings, rejected } = applyGlossaryReview(state, { findings: [
+        { action: 'passport', note: 1, problem: 'не те имена', quote, fix: { text: fixed } },
+        { action: 'passport', note: 1, problem: 'ещё раз', quote, fix: { text: 'Другое' } },
+        { action: 'passport', note: 2, problem: 'нет такой', quote, fix: { text: 'Другое' } },
+        { action: 'passport', character: 'growth', problem: 'род', quote, fix: { text: 'Гроув, модуль роста', gender: 'f' } },
+        { action: 'passport', character: 'Growth', problem: 'выдумка', quote: 'nowhere in the book', fix: { text: 'x' } },
+        { action: 'edit', entry: 'Growth', issue: 'passport', problem: 'как в паспорте', quote, fix: { translation: 'Гроув' } },
+    ] }, { fingerprint: built.fingerprint });
+    assert.deepEqual(findings.map(f => [f.part, f.entry, f.fix]), [['note', 'Имена', { text: fixed }], ['character', 'Growth', { gender: 'f' }]]);
+    assert.deepEqual([rejected.samePart, rejected.unknownPart, rejected.badQuote, rejected.checked], [1, 1, 1, 1]);
+
+    const review = JSON.parse(fs.readFileSync(state.getGlossaryReviewPath(), 'utf-8'));
+    const passport = loadPassport(file);
+    assert.equal(outstandingFindings(review, glossary, '', passport).count, 2);
+    const closed = outstandingFindings({ ...review, dismissed: [findingKey(findings[1])] }, glossary, '', passport);
+    assert.deepEqual([closed.passport.length, closed.decided.length], [1, 1]);
+
+    // In place: the decision on the note and its boundary are a person's.
+    assert.equal(applyPassportFinding(passport, findings[0]), true);
+    assert.deepEqual(passport.notes[1], { topic: 'Имена', advice: fixed, status: 'accepted', source: 'model', from: 'Dreamer woke' });
+    assert.equal(outstandingFindings(review, glossary, '', passport).count, 1);
+    // Changed since: the correction was to a text that is gone.
+    assert.equal(applyPassportFinding(passport, findings[0]), false);
 });

@@ -41,6 +41,7 @@ import { countTokens, stripInvisibleRuns } from '../core/tokenizer.js';
 import { fingerprint } from '../core/book_call.js';
 import { applyGlossaryReview } from '../stages/04_glossary_review.js';
 import { outstandingFindings } from '../core/glossary_review.js';
+import { loadPassport } from '../core/passport.js';
 import { bindingEdit } from '../core/glossary_reference.js';
 import { sendPromptFiles, sendOptions, saveChatUsage } from '../core/chat_send.js';
 import { extractJson } from '../utils/parsers.js';
@@ -168,8 +169,8 @@ if (command === 'apply') {
         const source = new ProjectState(ROOT, prefix);
         source.load();
         const open = outstandingFindings(JSON.parse(fs.readFileSync(paths.review, 'utf-8')), glossary,
-            source.getChunks().map(c => c.original).join('\n'));
-        const left = open.byRow.reduce((n, list) => n + list.length, 0) + open.additions.length;
+            source.getChunks().map(c => c.original).join('\n'), loadPassport(paths.passport));
+        const left = open.count;
         if (left) die(`The glossary review still has ${left} finding(s) not decided; this would replace it. Decide them first, or pass --replace.`);
     }
 

@@ -1176,6 +1176,7 @@ table.glossary .del .chk { width: auto; margin: 0 6px 0 0; vertical-align: middl
     white-space: pre-wrap;
 }
 .rv-fix { font-size: var(--fs-sm); margin-bottom: 6px; }
+.rv-diff { white-space: pre-wrap; line-height: 1.5; }
 .rv-field {
     display: inline-block;
     min-width: 78px;

@@ -283,8 +283,23 @@ new assessment can be asked for once all the earlier findings are decided.
 
 **"Accept all"** takes at once everything that needs no choice and saves the
 glossary straight away. The program first shows how many entries will be edited,
-linked, removed and added. Merges, and links where both entries have a note, are
-left to decide one by one.
+linked, removed and added. Merges, corrections to the passport, and links where
+both entries have a note are left to decide one by one.
+
+### Disagreements with the passport
+
+The translator gets both the glossary and the passport, so the model compares them:
+the notes (except rejected ones) and the characters' dossiers. Where a word, a name
+or a gender differs, it decides from the book which is right. If the glossary is
+wrong, that is an ordinary edit of the entry. If the passport is, the finding is
+marked **"passport"** and stands above the table: the whole text of the note or
+dossier, with the changes marked. **Accept** replaces that text in the passport at
+once; the decision on the note itself and its boundaries stay. A "checked" entry
+always outranks the passport. If the note has been changed since, the finding
+disappears.
+
+A chat already open does not learn of a corrected passport straight away: it gets
+the general notes and the dossiers only at its start.
 
 ### Link and duplicate
 

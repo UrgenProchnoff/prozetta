@@ -37,9 +37,9 @@ ${bookText}
     glossaryNote: (entries) => JSON.stringify(entries, null, 1),
     // Ревизия глоссария книжной моделью: весь текст плюс весь глоссарий с
     // посчитанными по тексту фактами (см. core/glossary_review.js).
-    glossaryReview: (bookText, entries) =>
+    glossaryReview: (bookText, entries, passport = null) =>
 `<glossary>${JSON.stringify(entries, null, 0)}</glossary>
-
+${passport ? `\n<passport>${JSON.stringify(passport, null, 0)}</passport>\n` : ''}
 <book>
 ${bookText}
 </book>`,
@@ -300,8 +300,9 @@ const ru = {
 
     // --- Ревизия глоссария: один вызов на книгу (04_glossary_review.js) ---
     glossaryReview: {
-        // `inChat` — the translator gets the whole glossary at the head of a chat.
-        system: (targetLang, inChat = false) => `
+        // `inChat` — the translator gets the whole glossary at the head of a chat;
+        // `withPassport` — the book's notes and dossiers are sent beside it.
+        system: (targetLang, inChat = false, withPassport = false) => `
         Ты - главный редактор перевода на ${targetLang}. Тебе дан ПОЛНЫЙ текст книги и
         ВЕСЬ её глоссарий. Ищи ошибки, которые видны только при взгляде на всё сразу.
 
@@ -354,7 +355,17 @@ ${inChat ? `        1. Неверный перевод - виден по том�
            исправь "type" на "name".
         8. Не термин: обычное слово, обрывок фразы, случайное сочетание (junk).
         9. Важный термин или имя, которых в глоссарии нет вовсе (missing).
-`}
+`}${withPassport ? `
+        ПАСПОРТ
+        - Вместе с глоссарием переводчик получает <passport>: заметки к книге и досье
+          персонажей. Найди, где они называют слово, имя или род не так, как глоссарий,
+          и реши по книге, кто прав. Запись "checked" всегда права.
+        - Неправ глоссарий - обычная находка о записи, "issue": "passport".
+        - Неправ паспорт - "action": "passport": в "note" - номер заметки или в
+          "character" - имя из досье; в "fix" - весь её текст с исправлением ("text"), у
+          персонажа можно и "gender". На одну заметку или досье - одна находка.
+        - О паспорте - только такие расхождения.
+` : ''}
         ПРАВИЛА
         - К каждой находке - "quote": дословная цитата из книги, 8-25 слов, символ в
           символ. Программа ищет её в тексте; находка с ненайденной цитатой
@@ -388,7 +399,9 @@ ${inChat ? `            { "action": "add", "entry": "", "issue": "missing",
             { "action": "merge", "entry": "лишняя запись", "mergeInto": "запись, которая остаётся",
               "issue": "transliteration", "problem": "это один и тот же человек", "quote": "дословная цитата из книги" },
             { "action": "remove", "entry": "оригинал записи", "issue": "junk",
-              "problem": "обычное слово, а не термин", "quote": "дословная цитата из книги" }
+              "problem": "обычное слово, а не термин", "quote": "дословная цитата из книги" }${withPassport ? `,
+            { "action": "passport", "note": 3, "problem": "имя не такое, как в глоссарии",
+              "quote": "дословная цитата из книги", "fix": { "text": "весь текст заметки с исправлением" } }` : ''}
           ]
         }
         \`\`\``,
@@ -1016,7 +1029,7 @@ const en = {
     // --- Glossary review: one call over the whole book (04_glossary_review.js) ---
     glossaryReview: {
         // `inChat` — the translator gets the whole glossary at the head of a chat.
-        system: (targetLang, inChat = false) => `
+        system: (targetLang, inChat = false, withPassport = false) => `
         You are the managing editor of a translation into ${targetLang}. You are given
         the FULL text of a book and its ENTIRE glossary. Look for the
         mistakes that only show when everything is seen at once.
@@ -1077,7 +1090,19 @@ ${inChat ? `        1. A wrong translation, visible from how the term is used in
         8. Not a term: an ordinary word, a fragment of a phrase, an accidental pairing
            (junk).
         9. An important term or name missing from the glossary altogether (missing).
-`}
+`}${withPassport ? `
+        THE PASSPORT
+        - Beside the glossary the translator gets <passport>: notes on the book and the
+          characters' dossiers. Find where they give a word, a name or a gender
+          otherwise than the glossary does, and decide from the book which is right. A
+          "checked" entry is always right.
+        - The glossary is wrong: an ordinary finding about the entry, "issue": "passport".
+        - The passport is wrong: "action": "passport", with the note's number in "note"
+          or the dossier's name in "character"; "fix" holds its whole text, corrected
+          ("text"), and for a character may hold "gender". One finding per note or
+          dossier.
+        - Of the passport, report such disagreements only.
+` : ''}
         RULES
         - Every finding carries a "quote": a verbatim quotation from the book, 8–25
           words, character for character. The program searches for it in the text; a
@@ -1113,7 +1138,9 @@ ${inChat ? `            { "action": "add", "entry": "", "issue": "missing",
             { "action": "merge", "entry": "the redundant entry", "mergeInto": "the entry that stays",
               "issue": "transliteration", "problem": "this is the same person", "quote": "verbatim quotation from the book" },
             { "action": "remove", "entry": "the entry's original", "issue": "junk",
-              "problem": "an ordinary word, not a term", "quote": "verbatim quotation from the book" }
+              "problem": "an ordinary word, not a term", "quote": "verbatim quotation from the book" }${withPassport ? `,
+            { "action": "passport", "note": 3, "problem": "the name is not the glossary's",
+              "quote": "verbatim quotation from the book", "fix": { "text": "the note's whole text, corrected" } }` : ''}
           ]
         }
         \`\`\``,

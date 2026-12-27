@@ -7,14 +7,17 @@ import { planImport } from '../../src_v4/core/glossary_import.js';
 import { glossaryFindings } from '../../src_v4/tools/glossary_hygiene.js';
 import { personGroups, MAX_NOTE_CHARS } from '../../src_v4/core/glossary_links.js';
 import { getPrompts } from '../../src_v4/prompts.js';
-import { outstandingFindings as glossaryOutstanding } from '../../src_v4/core/glossary_review.js';
+import { findingKey, outstandingFindings as glossaryOutstanding } from '../../src_v4/core/glossary_review.js';
+import { applyPassportFinding, passportPrint } from '../../src_v4/core/glossary_passport.js';
+import { loadPassport } from '../../src_v4/core/passport.js';
+import { wordDiff } from '../../src_v4/core/text_diff.js';
 import { glossaryWords } from '../../src_v4/core/glossary_prune.js';
 import { listProjects, projectPaths } from '../../src_v4/core/paths.js';
 import { chunkFinder } from '../../src_v4/core/text_stats.js';
 import { extractFromTags } from '../../src_v4/utils/parsers.js';
 import config from '../../src_v4/config.js';
 import { ROOT, app } from '../app.js';
-import { isValidPrefix, statePath, glossaryPath, reviewPath, readJson, writeJsonAtomic, validPrefix, formGroups, resolveSourceFile, bookModelInfo, loadEffectiveConfig } from '../helpers.js';
+import { isValidPrefix, statePath, glossaryPath, reviewPath, passportPath, readJson, writeJsonAtomic, validPrefix, formGroups, resolveSourceFile, bookModelInfo, loadEffectiveConfig } from '../helpers.js';
 
 // --- API: glossary ---
 
@@ -140,13 +143,13 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
     // Model findings ride in the same per-row array the editor already renders,
     // so one marker and one filter cover both sources.
     let reviewMeta = null;
+    const passport = loadPassport(passportPath(prefix));
     if (review) {
         // Resolved against the glossary as it stands, not as it stood: a finding
         // that has been acted on drops out by itself, so editing one entry never
         // costs the review of the others.
-        const { byRow, additions, decided } = glossaryOutstanding(review, terms, source);
+        const { byRow, additions, passport: parts, decided, count: outstanding } = glossaryOutstanding(review, terms, source, passport);
         if (findings.length === terms.length) byRow.forEach((list, i) => findings[i].push(...list));
-        const outstanding = byRow.reduce((n, list) => n + list.length, 0) + additions.length;
 
         // Built field by field on purpose. The review file also holds the
         // findings that failed verification, and spreading the object would put
@@ -170,6 +173,12 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
             // glossary lacks. They have nowhere to be marked, so they travel
             // separately and the editor lists them on their own.
             additions,
+            // Corrections to the passport, where it and the glossary disagree:
+            // shown whole, with what changes marked.
+            passport: parts.map(f => ({
+                key: f.key, part: f.part, entry: f.entry, problem: f.problem, quote: f.quote,
+                gender: f.fix.gender || null, runs: f.fix.text ? wordDiff(f.was, f.fix.text) : [],
+            })),
         };
     }
 
@@ -191,7 +200,7 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
     // against 28 531 counted. It has to err high rather than low, or the editor
     // offers a call the stage will refuse.
     const glossaryTokens = Math.round(terms.reduce((n, t) =>
-        n + String(t.original || '').length + String(t.translation || '').length + String(t.notes || '').length + 40, 0) / 2.7);
+        n + String(t.original || '').length + String(t.translation || '').length + String(t.notes || '').length + 40, passportPrint(passport).length) / 2.7);
 
     res.json({
         terms, counts, findings,
@@ -219,8 +228,10 @@ app.get('/api/projects/:prefix/glossary', async (req, res) => {
 });
 
 // Decide a finding: dismiss it (wrong), mark it done (dealt with by hand), or
-// take either back; `restoreAll` takes back every one. Accepting is not here:
-// it changes the glossary, and the editor writes that.
+// take either back; `restoreAll` takes back every one. Accepting a finding on
+// an entry is not here: it changes the glossary, and the editor writes that. One
+// on the passport is ("accept"): the editor does not hold the passport, so the
+// correction goes from the review into the file as the file is now.
 //
 // A finding outlives a save, which is the point — but it means one a person
 // has judged wrong would return on every load forever. The decision is recorded
@@ -236,14 +247,27 @@ app.post('/api/projects/:prefix/glossary-review/decide', (req, res) => {
     if (!fs.existsSync(rp)) return res.status(404).json({ error: 'No glossary review for this project' });
 
     const { key, action } = req.body || {};
-    if (!['dismiss', 'handled', 'restore', 'restoreAll'].includes(action)) {
-        return res.status(400).json({ error: 'action must be dismiss, handled, restore or restoreAll' });
+    if (!['accept', 'dismiss', 'handled', 'restore', 'restoreAll'].includes(action)) {
+        return res.status(400).json({ error: 'action must be accept, dismiss, handled, restore or restoreAll' });
     }
     const k = typeof key === 'string' ? key.trim().toLowerCase() : '';
     if (action !== 'restoreAll' && !k) return res.status(400).json({ error: 'key is required' });
     let review;
     try { review = readJson(rp); }
     catch (e) { return res.status(500).json({ error: `Could not read the review: ${e.message}` }); }
+
+    if (action === 'accept') {
+        const finding = (review.findings || []).find(f => f.action === 'passport' && findingKey(f) === k);
+        if (!finding) return res.status(404).json({ error: 'No such finding about the passport' });
+        let passport;
+        try { passport = readJson(passportPath(prefix)); }
+        catch (e) { return res.status(409).json({ error: `Could not read the passport: ${e.message}` }); }
+        if (!applyPassportFinding(passport, finding)) {
+            return res.status(409).json({ error: 'The passport has changed since this finding was made' });
+        }
+        writeJsonAtomic(passportPath(prefix), { ...passport, updatedAt: new Date().toISOString() });
+        return res.json({ ok: true });
+    }
 
     // A key is in one of the lists or in neither.
     const without = (list) => (action === 'restoreAll' ? [] : (list || []).map(x => String(x).toLowerCase()).filter(x => x !== k));
