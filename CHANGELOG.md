@@ -22,6 +22,8 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-27**
 
+- `814dc6d` — The passport and translation assessment requests no longer say "Reason step
+  by step": the large model reasons by itself, as deep as its setting says.
 - `866be17` — A name and a term that differ only by case ("Crystal" the character,
   "crystal" the material) are now two entries. The assessment can propose the
   missing name, the pair is not marked as a duplicate, and an import brings both.
