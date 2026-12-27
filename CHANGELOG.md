@@ -22,6 +22,9 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-27**
 
+- `8ad871e` — A passport edit reaches an open chat with the next turn: new and corrected
+  notes, dossiers and rules, and of a dismissed or deleted note, that it no longer
+  holds. Chats opened earlier stay as they were.
 - `1d2ab9d` — Notes accepted in another book of the series can be brought into this one's
   passport: the "Notes from another book…" button. They come as proposals and you
   decide each one. Rebuilding the passport no longer loses undecided notes you
