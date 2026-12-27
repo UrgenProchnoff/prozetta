@@ -25,7 +25,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { ProjectState } from '../core/state_manager.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
-import { countOccurrences, genderFromPronouns } from '../core/text_stats.js';
+import { countOccurrences, entryKey, genderFromPronouns } from '../core/text_stats.js';
 import { resolveLinks, personGroups, shareWord } from '../core/glossary_links.js';
 
 function normalizeGender(g) {
@@ -67,11 +67,12 @@ export function analyzeGlossary(glossary, sourceText, { counts, gender: withGend
     const links = resolveLinks(glossary);
     const isClone = e => links.prime[e.index] != null;
 
-    // --- entries differing only by case: "ELAINE" vs "Elaine" ---
+    // --- entries differing only by case: "ELAINE" vs "Elaine", but not the name
+    // "Crystal" beside the term "crystal" (see entryKey) ---
     const byLower = new Map();
     for (const e of entries) {
         if (!e.original) continue;
-        const key = e.original.toLowerCase();
+        const key = entryKey(e.term);
         if (!byLower.has(key)) byLower.set(key, []);
         byLower.get(key).push(e);
     }

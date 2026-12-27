@@ -17,10 +17,10 @@
  * Pure: no files, no state. The server feeds it, the editor applies the result.
  */
 
-import { entryRegex } from './text_stats.js';
+import { entryRegex, entryKey } from './text_stats.js';
 import { resolveLinks } from './glossary_links.js';
 
-const keyOf = (entry) => String(entry?.original || '').toLowerCase().trim();
+const keyOf = (entry) => (String(entry?.original || '').trim() ? entryKey(entry) : '');
 const same = (a, b) => String(a || '').trim() === String(b || '').trim();
 
 /**
@@ -44,8 +44,15 @@ export function planImport(current, incoming, bookText) {
     const theirs = (Array.isArray(incoming) ? incoming : []).filter(e => keyOf(e));
     const text = String(bookText || '');
 
+    // Spelt just so, an entry is the same one even where the books call it a
+    // name and a term.
     const index = new Map();
-    mine.forEach((e, i) => { if (keyOf(e) && !index.has(keyOf(e))) index.set(keyOf(e), i); });
+    const spelt = new Map();
+    mine.forEach((e, i) => {
+        if (!keyOf(e)) return;
+        if (!index.has(keyOf(e))) index.set(keyOf(e), i);
+        if (!spelt.has(e.original.trim())) spelt.set(e.original.trim(), i);
+    });
 
     const occurs = theirs.map(e => {
         try { return entryRegex(e).test(text); } catch { return false; }
@@ -68,7 +75,7 @@ export function planImport(current, incoming, bookText) {
         seen.add(key);
         if (!wanted[i]) { plan.absent++; return; }
 
-        const at = index.get(key);
+        const at = spelt.get(String(e.original).trim()) ?? index.get(key);
         if (at === undefined) { plan.add.push({ ...e }); return; }
 
         const mineEntry = mine[at];

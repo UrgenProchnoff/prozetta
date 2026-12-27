@@ -222,7 +222,9 @@ Only what can be checked against the book and the glossary itself:
 
 - **Absent from the book** — zero matches. The entry is invented or written in
   the wrong form. Correct the original or delete the entry.
-- **Case duplicate** — "ELAINE" and "Elaine". Keep one.
+- **Case duplicate** — "ELAINE" and "Elaine". Keep one. The name "Crystal"
+  and the term "crystal" are not a duplicate: they are two entries, and both are
+  needed.
 - **One name translated two ways** — "Ida Willie West → Ида Уилли Уэст" but "Ida
   Willie → Айда Уилли". Make them agree. For name forms the check is stricter:
   if a form and its main entry share a word in the original, they must share a word in the

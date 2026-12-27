@@ -57,6 +57,37 @@ function escapeTerm(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
 }
 
+/**
+ * What makes two entries one: the spelling in any case, and being a name.
+ *
+ * "ELAINE" and "Elaine" are one name written twice. The name "Crystal" and the
+ * term "crystal" are not: a name is found with its case, and each says something
+ * of its own — in one book an android took for a name the word for what it is made of.
+ */
+export const entryKey = (entry) =>
+    `${entry?.type === 'name' ? 'name' : 'term'}|${String(entry?.original || '').trim().toLowerCase()}`;
+
+/**
+ * Finds the entry a text names: the one spelt just so, or else the first spelt
+ * so in another case.
+ *
+ * @returns {(original: string) => {term: object, index: number}|null}
+ */
+export function entryFinder(glossary) {
+    const exact = new Map();
+    const lower = new Map();
+    glossary.forEach((term, index) => {
+        const original = String(term?.original || '').trim();
+        if (!original) return;
+        if (!exact.has(original)) exact.set(original, { term, index });
+        if (!lower.has(original.toLowerCase())) lower.set(original.toLowerCase(), { term, index });
+    });
+    return (original) => {
+        const text = String(original || '').trim();
+        return exact.get(text) || lower.get(text.toLowerCase()) || null;
+    };
+}
+
 /** The first character in either case, the rest literal: "the" → "[tT]he". */
 function eitherCaseFirst(text) {
     const first = text[0] || '';

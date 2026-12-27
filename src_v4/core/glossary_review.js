@@ -23,7 +23,7 @@
  * and reading does not.
  */
 
-import { entryRegex } from './text_stats.js';
+import { entryRegex, entryKey, entryFinder } from './text_stats.js';
 import { locateQuote } from './quoted_spans.js';
 import { resolveLinks, fullerForm } from './glossary_links.js';
 import { sameStem } from './cheat_sheet.js';
@@ -235,11 +235,7 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
 
     if (!Array.isArray(raw)) return { findings: [], rejected, rejectedFindings };
 
-    const byOriginal = new Map();
-    glossary.forEach((term, index) => {
-        const key = String(term.original || '').trim().toLowerCase();
-        if (key && !byOriginal.has(key)) byOriginal.set(key, { term, index });
-    });
+    const find = entryFinder(glossary);
 
     const { prime } = resolveLinks(glossary);
     const parts = passportParts(passport);
@@ -252,8 +248,7 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
         const action = String(item.action || 'edit').trim().toLowerCase();
         if (!ACTIONS.has(action)) { drop('malformed', item); continue; }
 
-        const entryKey = String(item.entry || '').trim().toLowerCase();
-        const target = entryKey ? byOriginal.get(entryKey) : null;
+        const target = find(item.entry);
         if (action !== 'add' && action !== 'passport' && !target) { drop('unknownEntry', item); continue; }
 
         // The quote is the whole point of the contract, so it is checked before
@@ -296,8 +291,7 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
         };
 
         if (action === 'link' || action === 'merge') {
-            const intoKey = String((action === 'link' ? item.linkTo : item.mergeInto) || '').trim().toLowerCase();
-            const into = byOriginal.get(intoKey);
+            const into = find(action === 'link' ? item.linkTo : item.mergeInto);
             if (!into || into.index === target.index) { drop('unknownTarget', item); continue; }
             // Already settled: the person linked the two forms, which keeps both
             // spellings findable and gives them one dossier — what a merge was
@@ -406,7 +400,7 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
                 if (!Object.keys(finding.fix).length) continue;
             }
         } else {
-            if (byOriginal.has(fix.original.toLowerCase())) { drop('emptyFix', item); continue; }
+            if (inGlossary(find, glossary, fix)) { drop('emptyFix', item); continue; }
             if (chatTexts) {
                 const forms = (Array.isArray(proposed.forms) ? proposed.forms : []).map(f => String(f || '').trim()).filter(Boolean);
                 const reason = uselessInChat(fix, forms, glossary, chatTexts);
@@ -418,7 +412,25 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
         findings.push(finding);
     }
 
+    for (const f of findings) {
+        const about = f.action === 'add' ? f.fix : glossary[f.index];
+        if (about?.type === 'name' && glossary.some(t => t.type !== 'name' && sameSpelling(t, about))) f.besideTerm = true;
+    }
+
     return { findings, rejected, rejectedFindings };
+}
+
+const sameSpelling = (a, b) => String(a.original || '').trim().toLowerCase() === String(b.original || '').trim().toLowerCase();
+
+/**
+ * Is a proposed entry in the glossary already? Spelt just so, or in another
+ * case and of the same type; one that does not say its type, in any case.
+ */
+function inGlossary(find, glossary, entry) {
+    const found = find(entry?.original);
+    if (!found) return false;
+    if (!entry.type || String(found.term.original).trim() === String(entry.original).trim()) return true;
+    return glossary.some(t => entryKey(t) === entryKey(entry));
 }
 
 /**
@@ -428,10 +440,10 @@ export function verifyFindings(raw, glossary, bookText, { checkQuote = true, res
  * advice is as wrong as it was the day it was recorded. Recasting it on the way
  * to the screen fixes it without paying for a fresh review.
  */
-function recastMerge(f, byOriginal, glossary) {
+function recastMerge(f, find, glossary) {
     if (f.action !== 'merge') return f;
-    const a = byOriginal.get(String(f.entry || '').trim().toLowerCase());
-    const b = byOriginal.get(String(f.mergeInto || '').trim().toLowerCase());
+    const a = find(f.entry);
+    const b = find(f.mergeInto);
     if (!a || !b || !isNameForm(glossary, a.index, b.index)) return f;
     // The entry the merge would have deleted becomes the clone of the one it
     // kept: the same judgement, minus the lost spelling.
@@ -449,7 +461,8 @@ function recastMerge(f, byOriginal, glossary) {
  */
 export function findingKey(f) {
     if (f.action === 'passport') return `passport|${partKey(f)}`.toLowerCase();
-    return [f.action, String(f.entry || f.fix?.original || ''), f.issue].join('|').toLowerCase();
+    // Keys are kept without case; a name beside a term spelt alike says it is one.
+    return [f.action, String(f.entry || f.fix?.original || ''), f.issue, ...(f.besideTerm ? ['name'] : [])].join('|').toLowerCase();
 }
 
 /**
@@ -484,12 +497,8 @@ export function outstandingFindings(review, glossary, bookText = '', passport = 
     // something in the glossary, so that taking one back brings it back.
     const decided = new Map();
 
-    const byOriginal = new Map();
-    glossary.forEach((term, index) => {
-        const key = String(term.original || '').trim().toLowerCase();
-        if (key && !byOriginal.has(key)) byOriginal.set(key, { term, index });
-    });
-    const has = value => byOriginal.has(String(value || '').trim().toLowerCase());
+    const find = entryFinder(glossary);
+    const has = value => find(value) !== null;
     const { prime } = resolveLinks(glossary);
 
     // Proposals carried over from the translation review sit in their own list:
@@ -500,7 +509,7 @@ export function outstandingFindings(review, glossary, bookText = '', passport = 
         // link still holds.
         const key = findingKey(recorded);
         const closed = dismissed.has(key) ? 'dismissed' : handled.has(key) ? 'handled' : null;
-        const f = recastMerge(recorded, byOriginal, glossary);
+        const f = recastMerge(recorded, find, glossary);
 
         // Gone once the note or the dossier reads otherwise, whoever changed it.
         if (f.action === 'passport') {
@@ -514,7 +523,7 @@ export function outstandingFindings(review, glossary, bookText = '', passport = 
         // A proposed entry that is now in the glossary was accepted.
         if (f.action === 'add') {
             const original = String(f.fix?.original || '').trim();
-            if (!original || has(original)) continue;
+            if (!original || inGlossary(find, glossary, f.fix)) continue;
             if (closed) decided.set(key, { key, closed, action: f.action, entry: original, detail: f.problem });
             else additions.push({ ...f, key });
             continue;
@@ -522,7 +531,7 @@ export function outstandingFindings(review, glossary, bookText = '', passport = 
 
         // Gone from the glossary means dealt with — deleted outright, or renamed
         // by someone who had the finding in front of them.
-        const target = byOriginal.get(String(f.entry || '').trim().toLowerCase());
+        const target = find(f.entry);
         if (!target) continue;
 
         // A merge that would delete an entry the survivor cannot reach is refused
@@ -531,18 +540,18 @@ export function outstandingFindings(review, glossary, bookText = '', passport = 
         // Applying the test here as well retires it without paying for a fresh
         // review, which is the only other way a person would ever be rid of it.
         if (f.action === 'merge' && bookText && has(f.mergeInto)
-            && losesCoverage(target.term, byOriginal.get(String(f.mergeInto).trim().toLowerCase()).term, bookText)) continue;
+            && losesCoverage(target.term, find(f.mergeInto).term, bookText)) continue;
 
         // A merge needs both halves; once one is gone there is nothing to merge.
         if (f.action === 'merge' && !has(f.mergeInto)) continue;
 
         // Linked after the review ran: the person answered it that way.
         if (f.action === 'merge'
-            && linked(prime, target.index, byOriginal.get(String(f.mergeInto).trim().toLowerCase()).index)) continue;
+            && linked(prime, target.index, find(f.mergeInto).index)) continue;
 
         let linkTo;
         if (f.action === 'link') {
-            const into = byOriginal.get(String(f.linkTo || '').trim().toLowerCase());
+            const into = find(f.linkTo);
             if (!into) continue;
             const link = linkBetween(glossary, prime, target.index, into.index);
             // Done, or no longer possible; either way nothing to show.

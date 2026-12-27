@@ -446,3 +446,38 @@ test('the review compares the glossary with the passport and corrects either', a
     // Changed since: the correction was to a text that is gone.
     assert.equal(applyPassportFinding(passport, findings[0]), false);
 });
+
+test('a name and a term that differ by case are two entries', async () => {
+    const { verifyFindings, outstandingFindings, findingKey } = await import('../src_v4/core/glossary_review.js');
+    const { glossaryFindings } = await import('../src_v4/tools/glossary_hygiene.js');
+    const { planImport } = await import('../src_v4/core/glossary_import.js');
+    const book = 'Crystal touched the crystal. ELAINE saw Elaine.';
+    const quote = 'Crystal touched the crystal';
+    const crystal = { original: 'crystal', translation: 'кристалл', type: 'term' };
+    const add = (fix) => ({ action: 'add', issue: 'missing', quote, fix });
+    const proposed = add(name('Crystal', 'Кристал'));
+
+    const { findings, rejected } = verifyFindings([
+        proposed, add({ original: 'Crystal', translation: 'Кристал' }), add({ ...crystal, original: 'Crystal' }), add(name('ELAINE', 'Элейн')),
+    ], [crystal, name('Elaine', 'Элейн')], book);
+    assert.deepEqual([findings.length, rejected.emptyFix], [1, 3]);
+    assert.equal(outstandingFindings({ findings }, [crystal]).additions.length, 1);
+
+    // Accepted: gone from the list, and each finding goes to its own row.
+    const both = [crystal, name('Crystal', 'Кристал')];
+    assert.equal(outstandingFindings({ findings }, both).additions.length, 0);
+    const edit = (entry) => ({ action: 'edit', entry, issue: 'note', quote, fix: { notes: 'новая' } });
+    const notes = verifyFindings([edit('Crystal'), edit('crystal')], both, book).findings;
+    assert.deepEqual(notes.map(f => f.index), [1, 0]);
+    // Dismissing one leaves the other open; the term's key is as it always was.
+    assert.equal(findingKey(notes[1]), 'edit|crystal|note');
+    const left = outstandingFindings({ findings: notes, dismissed: [findingKey(notes[0])] }, both).byRow;
+    assert.deepEqual(left.map(row => row.length), [1, 0]);
+
+    const marked = (glossary) => glossaryFindings(glossary, book).flat().filter(f => f.kind === 'caseDuplicate').length;
+    assert.equal(marked(both), 0);
+    assert.equal(marked([name('ELAINE', 'Элейн'), name('Elaine', 'Элейн')]), 2);
+    assert.deepEqual(planImport([crystal], both, book).add.map(e => e.type), ['name']);
+    // The same spelling is the same entry, whatever type the other book gave it.
+    assert.equal(planImport([crystal], [name('crystal', 'кристалл')], book).add.length, 0);
+});
