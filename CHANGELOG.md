@@ -20,6 +20,14 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-27**
+
+- `093339e` — The glossary assessment compares the glossary with the passport: its notes
+  and the characters' dossiers. Where a word, a name or a gender differs, the model
+  decides from the book which is right. A correction to the passport comes as a
+  finding with the changes marked, and "Accept" replaces the text in the passport at
+  once. A "checked" entry outranks the passport.
+
 **2026-12-26**
 
 - `cdbf178` — The clean-up counts words, not entries: a word's forms are one row for
