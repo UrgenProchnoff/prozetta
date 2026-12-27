@@ -22,6 +22,10 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-27**
 
+- `1d2ab9d` — Notes accepted in another book of the series can be brought into this one's
+  passport: the "Notes from another book…" button. They come as proposals and you
+  decide each one. Rebuilding the passport no longer loses undecided notes you
+  brought in.
 - `814dc6d` — The passport and translation assessment requests no longer say "Reason step
   by step": the large model reasons by itself, as deep as its setting says.
 - `866be17` — A name and a term that differ only by case ("Crystal" the character,
