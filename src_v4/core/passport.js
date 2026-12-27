@@ -101,8 +101,8 @@ const dossierTokens = () => config.pipeline.dossierMaxTokens || 600;
  *   indistinguishable from either without this flag. `null` means nobody has
  *   looked, which is what a name typed by hand gets.
  * @property {Array<{topic: string, advice: string,
- *                   status: 'proposed'|'accepted'|'rejected', source: 'model'|'hand'|'review',
- *                   from?: string, until?: string}>} notes
+ *                   status: 'proposed'|'accepted'|'rejected', source: 'model'|'hand'|'review'|'series',
+ *                   from?: string, until?: string, book?: string}>} notes
  *   Whatever else a translator of this book should know that no field above
  *   asks for. The model proposes, a person accepts or rejects each one, and only
  *   accepted notes reach a prompt. Free text on purpose: the useful findings are
@@ -144,8 +144,9 @@ export function emptyPassport() {
 }
 
 const NOTE_STATUSES = new Set(['proposed', 'accepted', 'rejected']);
-// 'review' — accepted from a finding of the translation review.
-const NOTE_SOURCES = new Set(['model', 'hand', 'review']);
+// 'review' — accepted from a finding of the translation review; 'series' —
+// accepted in another book of the series, which `book` names.
+const NOTE_SOURCES = new Set(['model', 'hand', 'review', 'series']);
 
 /** Keep only notes that say something, with a known status. */
 function cleanNotes(raw) {
@@ -161,7 +162,37 @@ function cleanNotes(raw) {
             // core/note_bounds.js. Absent: the whole book.
             ...(String(n.from || '').trim() ? { from: String(n.from).trim() } : {}),
             ...(String(n.until || '').trim() ? { until: String(n.until).trim() } : {}),
+            ...(n.source === 'series' && String(n.book || '').trim() ? { book: String(n.book).trim() } : {}),
         }));
+}
+
+/**
+ * The notes another book of the series can lend this one.
+ *
+ * What a book learns about its language and its people — how a calque is put
+ * right, how a rank agrees with a woman's name — comes mostly from the review of
+ * its finished translation, and the next book started without it: measured on a
+ * series, 13 of the 47 findings on the fourth book were about rules of this
+ * kind, some of them already accepted in the second.
+ *
+ * Only accepted notes, and as proposals: whether a rule holds in this book too
+ * is a person's to say. A note with boundaries is left out: they are places in
+ * the other book, and without them it would claim more than it did.
+ *
+ * @returns {{add: Array, known: number, bounded: number}} `known` — here already
+ *   word for word, whatever was decided about them; `bounded` — left out
+ */
+export function seriesNotes(passport, other, book) {
+    const wording = n => String(n.advice || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const here = new Set((passport?.notes || []).map(wording));
+    const accepted = acceptedNotes(other);
+    const whole = accepted.filter(n => !String(n.from || '').trim() && !String(n.until || '').trim());
+    const fresh = whole.filter(n => !here.has(wording(n)));
+    return {
+        add: fresh.map(n => ({ topic: String(n.topic || '').trim(), advice: String(n.advice).trim(), status: 'proposed', source: 'series', book })),
+        known: whole.length - fresh.length,
+        bounded: accepted.length - whole.length,
+    };
 }
 
 /** The notes a person has accepted — the only ones that reach a prompt. */
@@ -173,14 +204,17 @@ export function acceptedNotes(passport) {
  * The notes after a rebuild: what a person has decided stays, the model's
  * fresh proposals replace its old undecided ones.
  *
- * Accepted notes and hand-written ones are a person's work and survive. Rejected
+ * Accepted notes and hand-written ones are a person's work and survive, and so
+ * do proposals a person brought here, from the translation review or another
+ * book: the rebuild has nothing to put in their place. Rejected
  * ones are dropped rather than kept as a memory of refusals: the model is told
  * which notes are already accepted, not which were turned down, so it may well
  * propose a rejected one again — one more click, against a list that would
  * otherwise only grow.
  */
 export function mergeNotes(previous, proposals) {
-    const kept = cleanNotes(previous).filter(n => n.status === 'accepted' || n.source === 'hand');
+    const kept = cleanNotes(previous).filter(n => n.status === 'accepted' || n.source === 'hand'
+        || (n.source !== 'model' && n.status === 'proposed'));
     const seen = new Set(kept.map(n => n.advice.toLowerCase()));
     const fresh = cleanNotes(proposals)
         .map(n => ({ ...n, status: 'proposed', source: 'model' }))

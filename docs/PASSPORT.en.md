@@ -49,6 +49,13 @@ Notes also come from the translation assessment, by the "Move to the passport"
 button on the monitor: the passport opens on the new note. It is marked "from the
 translation assessment" and, like the model's own, waits for your decision.
 
+**Notes from another book of the series.** The "Notes from another book…" button
+takes the notes accepted in another project with the same target language. They come
+as proposals, marked with that project's name: decide which hold here too. Notes
+already here word for word are not repeated, and notes with boundaries stay behind:
+their boundaries are places in that book. Bring them in right after the passport,
+before the glossary assessment: it will check them against this book's glossary.
+
 **A note's boundaries.** Sometimes a rule changes in the course of a book: a
 character takes a new name and with it a new gender, two people go from formal to
 informal address. A note can then be given "from a place…" and "up to a place…":

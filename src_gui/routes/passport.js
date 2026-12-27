@@ -1,11 +1,12 @@
 /** The book passport: reading it and saving hand corrections. */
 import fs from 'fs';
 import { jobManager } from '../jobs.js';
-import { acceptedNotes, povMapNeeded } from '../../src_v4/core/passport.js';
+import { acceptedNotes, loadPassport, povMapNeeded, seriesNotes } from '../../src_v4/core/passport.js';
+import { listProjects } from '../../src_v4/core/paths.js';
 import { countTokens } from '../../src_v4/core/tokenizer.js';
 import { bookText, placeQuote, findBoundaries } from '../../src_v4/core/note_bounds.js';
-import { app } from '../app.js';
-import { statePath, passportPath, readJson, writeJsonAtomic, validPrefix, speechAdherence } from '../helpers.js';
+import { ROOT, app } from '../app.js';
+import { statePath, passportPath, readJson, writeJsonAtomic, isValidPrefix, validPrefix, projectTargetLanguage, speechAdherence } from '../helpers.js';
 
 // --- API: passport ---
 // The book passport holds decisions that hold for the whole book — narration
@@ -84,6 +85,48 @@ app.put('/api/projects/:prefix/passport', (req, res) => {
     }
     writeJsonAtomic(passportPath(prefix), { ...passport, updatedAt: new Date().toISOString() });
     res.json({ ok: true });
+});
+
+// --- Notes from another book of the series ---
+
+// The books that have an accepted note this one lacks.
+app.get('/api/projects/:prefix/passport/note-sources', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    const passport = loadPassport(passportPath(prefix));
+    const language = projectTargetLanguage(prefix);
+    const author = passport.author?.name;
+    const sources = [];
+    for (const other of listProjects(ROOT)) {
+        if (other === prefix || !fs.existsSync(passportPath(other))) continue;
+        const theirs = loadPassport(passportPath(other));
+        const { add, known, bounded } = seriesNotes(passport, theirs, other);
+        // The language is in the state, a file of many megabytes: read last.
+        if (add.length && projectTargetLanguage(other) === language) {
+            sources.push({ prefix: other, add: add.length, known, bounded, sameAuthor: Boolean(author) && theirs.author?.name === author });
+        }
+    }
+    // A series has one author: those books first.
+    sources.sort((a, b) => b.sameAuthor - a.sameAuthor);
+    res.json({ language, sources });
+});
+
+// Bring them in, as proposals. Written at once, like a decision on a note.
+app.post('/api/projects/:prefix/passport/bring-notes', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    if (jobManager.isRunning(prefix)) {
+        return res.status(409).json({ error: 'Этап выполняется — редактирование заблокировано' });
+    }
+    const from = String(req.body?.from || '');
+    if (!isValidPrefix(from) || from === prefix || !fs.existsSync(passportPath(from))) {
+        return res.status(400).json({ error: 'Unknown source project' });
+    }
+    let passport;
+    try { passport = readJson(passportPath(prefix)); } catch { return res.status(404).json({ error: 'No passport for this project' }); }
+    const { add } = seriesNotes(passport, loadPassport(passportPath(from)), from);
+    writeJsonAtomic(passportPath(prefix), { ...passport, notes: [...(passport.notes || []), ...add], updatedAt: new Date().toISOString() });
+    res.json({ ok: true, added: add.length });
 });
 
 // Decide one note: accepted, rejected, or back among the proposed. Written at

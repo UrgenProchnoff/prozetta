@@ -17,7 +17,7 @@ import { chunkFinder } from '../../src_v4/core/text_stats.js';
 import { extractFromTags } from '../../src_v4/utils/parsers.js';
 import config from '../../src_v4/config.js';
 import { ROOT, app } from '../app.js';
-import { isValidPrefix, statePath, glossaryPath, reviewPath, passportPath, readJson, writeJsonAtomic, validPrefix, formGroups, resolveSourceFile, bookModelInfo, loadEffectiveConfig } from '../helpers.js';
+import { isValidPrefix, statePath, glossaryPath, reviewPath, passportPath, readJson, writeJsonAtomic, validPrefix, projectTargetLanguage, formGroups, resolveSourceFile, bookModelInfo, loadEffectiveConfig } from '../helpers.js';
 
 // --- API: glossary ---
 
@@ -25,11 +25,6 @@ import { isValidPrefix, statePath, glossaryPath, reviewPath, passportPath, readJ
 //
 // Read-only: the editor applies the plan in memory and the person saves it with
 // the usual button, so the unsaved-changes guard covers an import like any edit.
-
-function projectTargetLanguage(prefix) {
-    try { return readJson(statePath(prefix)).metadata?.targetLanguage || config.translation.targetLanguage; }
-    catch { return config.translation.targetLanguage; }
-}
 
 /** This book's original text: its chunks, or the source file before it is split. */
 function projectSourceText(prefix) {

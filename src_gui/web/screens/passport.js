@@ -156,8 +156,10 @@ export async function renderPassport(prefix, params = new URLSearchParams()) {
         </table>
         <div class="toolbar" style="margin-top:6px">
             <button id="p-note-add" class="btn">${esc(t('pass.noteAdd'))}</button>
+            <button id="p-note-bring" class="btn" title="${esc(t('pass.bringTitle'))}">${esc(t('pass.bring'))}</button>
             <span class="cfg-hint" id="p-notes-cost"></span>
         </div>
+        <div id="p-bring-panel" class="card" hidden></div>
         <div id="p-notes-block" class="rv-block" hidden>${esc(t('pass.decideDirty'))}</div>
         <div id="p-notes-error" hidden></div>
 
@@ -263,7 +265,7 @@ export async function renderPassport(prefix, params = new URLSearchParams()) {
             return `<tr data-ni="${i}" class="note-${status}${String(i) === focusNote ? ' rv-focus' : ''}"${status === 'rejected' ? ' style="opacity:.5"' : ''}>
                 <td><input data-nf="topic" value="${esc(n.topic || '')}"></td>
                 <td><div class="grow" data-val="${esc(n.advice || '')}"><textarea data-nf="advice" rows="1">${esc(n.advice || '')}</textarea></div>${boundsRow(n, i)}</td>
-                <td><div class="cfg-hint">${esc(t('pass.noteStatus.' + status))}${n.source === 'hand' ? ' · ' + esc(t('pass.noteHand')) : n.source === 'review' ? ' · ' + esc(t('pass.noteReview')) : ''}</div>${actions}</td>
+                <td><div class="cfg-hint">${esc(t('pass.noteStatus.' + status))}${n.source === 'hand' ? ' · ' + esc(t('pass.noteHand')) : n.source === 'review' ? ' · ' + esc(t('pass.noteReview')) : n.source === 'series' ? ' · ' + esc(t('pass.noteSeries', { book: n.book || '—' })) : ''}</div>${actions}</td>
             </tr>${picking?.i === i ? pickRow() : ''}`;
         }).join('') : `<tr><td colspan="3" class="cfg-hint">${esc(t('pass.notesNone'))}</td></tr>`;
         if (picking) {
@@ -356,6 +358,47 @@ export async function renderPassport(prefix, params = new URLSearchParams()) {
         renderNotes();
         notesBody.querySelector(`tr[data-ni="${p.notes.length - 1}"] input`)?.focus();
         markDirty();
+    });
+
+    // Notes accepted in another book of the series. The server writes them into
+    // the saved passport, so unsaved edits on the page go first.
+    const bringPanel = document.getElementById('p-bring-panel');
+    document.getElementById('p-note-bring').addEventListener('click', async () => {
+        if (dirty) { toast(t('pass.bringSaveFirst'), 'error'); return; }
+        let list;
+        try { list = await api(`/api/projects/${encodeURIComponent(prefix)}/passport/note-sources`); }
+        catch (err) { toast(err.message, 'error'); return; }
+        bringPanel.hidden = false;
+        bringPanel.innerHTML = `<div class="title">${esc(t('pass.bringHeading'))}</div>
+            <div class="cfg-hint">${esc(t('pass.bringHint', { lang: list.language }))}</div>
+            <div class="row" style="margin:8px 0">${list.sources.length ? `
+                <select id="p-bring-from">${list.sources.map(x => `<option value="${esc(x.prefix)}">${esc(x.prefix)} (${esc(t('pass.bringCount', { n: x.add }))})</option>`).join('')}</select>
+                <button id="p-bring-go" class="primary">${esc(t('pass.bringGo'))}</button>`
+                : `<span class="cfg-hint">${esc(t('pass.bringNone'))}</span>`}
+                <button id="p-bring-close">${esc(t('rev.err.close'))}</button>
+            </div>
+            <div class="cfg-hint" id="p-bring-bounded"></div>`;
+        document.getElementById('p-bring-close').addEventListener('click', () => { bringPanel.hidden = true; });
+        const from = document.getElementById('p-bring-from');
+        if (!from) return;
+        const sayBounded = () => {
+            const n = list.sources.find(x => x.prefix === from.value)?.bounded;
+            document.getElementById('p-bring-bounded').textContent = n ? t('pass.bringBounded', { n }) : '';
+        };
+        from.addEventListener('change', sayBounded);
+        sayBounded();
+        document.getElementById('p-bring-go').addEventListener('click', async (e) => {
+            if (dirty) { toast(t('pass.bringSaveFirst'), 'error'); return; }
+            e.target.disabled = true;
+            let done;
+            try { done = await api(`/api/projects/${encodeURIComponent(prefix)}/passport/bring-notes`, { method: 'POST', body: { from: from.value } }); }
+            catch (err) { e.target.disabled = false; toast(err.message, 'error'); return; }
+            toast(t('pass.bringDone', { n: done.added }), 'ok');
+            // Read back whole: the first of the new notes is where the page opens.
+            app.removeEventListener('input', onPassportInput);
+            await renderPassport(prefix, new URLSearchParams({ note: String(p.notes.length) }));
+            refreshTabCounts();
+        });
     });
 
     // Narration fields are addressed by dotted path so the form stays flat.

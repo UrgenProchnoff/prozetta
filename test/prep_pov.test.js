@@ -102,3 +102,22 @@ test('apply puts the map into the passport and cuts the chunks on its boundaries
     const build = JSON.parse(fs.readFileSync(path.join(dir, 'build.json'), 'utf-8'));
     assert.equal(build.bookFingerprint, fingerprint(after.map(c => c.original).join('\n')));
 });
+
+test('notes accepted in another book come as proposals and outlive a rebuild', async () => {
+    const { seriesNotes, mergeNotes, acceptedNotes } = await import('../src_v4/core/passport.js');
+    const note = (advice, extra = {}) => ({ topic: 'о чём', advice, status: 'accepted', source: 'review', ...extra });
+    const here = { notes: [note('Уже  здесь', { status: 'rejected' })] };
+    const other = { notes: [
+        note('Женские звания согласовать'), note('уже здесь'), note('Не решена', { status: 'proposed' }),
+        note('Отклонена', { status: 'rejected' }), note('С места', { from: 'цитата' }),
+    ] };
+    const { add, known, bounded } = seriesNotes(here, other, 'tom-1');
+    assert.deepEqual(add, [{ topic: 'о чём', advice: 'Женские звания согласовать', status: 'proposed', source: 'series', book: 'tom-1' }]);
+    assert.deepEqual([known, bounded], [1, 1]);
+    assert.equal(acceptedNotes({ notes: add }).length, 0);
+
+    // The model's undecided notes are replaced; those a person brought are not.
+    const kept = mergeNotes([...add, note('Старая', { status: 'proposed', source: 'model' }), note('Нет', { status: 'rejected' })],
+        [{ topic: '', advice: 'Новая' }]);
+    assert.deepEqual(kept.map(n => [n.advice, n.source, n.book]), [['Женские звания согласовать', 'series', 'tom-1'], ['Новая', 'model', undefined]]);
+});

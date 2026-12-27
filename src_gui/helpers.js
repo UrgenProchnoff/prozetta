@@ -18,6 +18,7 @@ import { normalize as normalizeUsage } from '../src_v4/core/usage_tracker.js';
 import { writeFileAtomic } from '../src_v4/utils/atomic_write.js';
 import { outstandingFindings as reviewOutstanding, adviceQueue, spanIn } from '../src_v4/core/translation_review.js';
 import { findingKey as glossaryFindingKey, outstandingFindings as glossaryOutstanding } from '../src_v4/core/glossary_review.js';
+import config from '../src_v4/config.js';
 import { ROOT, TXT_DIR, CONFIG_PATH } from './app.js';
 
 // --- Helpers ---
@@ -116,6 +117,12 @@ export function openGlossaryFindings(prefix, review, chunks) {
 /** How many of the passport's notes nobody has decided on yet. */
 export const proposedNotes = (passport) => (passport?.notes || [])
     .filter(n => (n.status || 'proposed') === 'proposed' && String(n.advice || '').trim()).length;
+
+/** The language a project is translated into: only books in one language can lend each other anything. */
+export function projectTargetLanguage(prefix) {
+    try { return readJson(statePath(prefix)).metadata?.targetLanguage || config.translation.targetLanguage; }
+    catch { return config.translation.targetLanguage; }
+}
 
 export function writeJsonAtomic(file, data) {
     writeFileAtomic(file, JSON.stringify(data, null, 2));
