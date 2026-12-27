@@ -191,7 +191,6 @@ const ru = {
            уверен в названии издания - бери его и отметь "published"; иначе переведи
            заглавие и отметь "translated".
 
-        Рассуждай шаг за шагом.
         JSON должен быть обёрнут в тройные кавычки (markdown block).
 
         Пример ответа:
@@ -599,7 +598,6 @@ ${withOriginal ? `
 
         Не перечисляй то, что в порядке. Начинай с самого вредного.
 
-        Рассуждай шаг за шагом.
         JSON должен быть обёрнут в тройные кавычки (markdown block).
 
         Пример ответа:
@@ -920,7 +918,6 @@ const en = {
            and mark it "published"; otherwise translate the title and mark it
            "translated".
 
-        Reason step by step.
         The JSON must be wrapped in triple backticks (markdown block).
 
         Example response:
@@ -1346,7 +1343,6 @@ ${withOriginal ? `
 
         Do not list what is fine. Start with the worst.
 
-        Reason step by step.
         The JSON must be wrapped in triple backticks (markdown block).
 
         Example response:
