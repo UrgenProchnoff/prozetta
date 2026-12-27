@@ -345,3 +345,51 @@ test('whole glossary: fixes in such a chat get the reminder, fixes without the b
     assert.doesNotMatch(alone.text, /<glossary>\n/);
     assert.match(alone.text, /<chunk id="1">\n<ctx>Golem -> Голем \(муж\) — страж ворот/);
 });
+
+const noted = (notes, characters = []) => ({ ...emptyPassport(), register: 'сухо', characters,
+    notes: notes.map(n => ({ topic: '', status: 'accepted', source: 'hand', ...(typeof n === 'string' ? { advice: n } : n) })) });
+const mira = (dossier) => ({ name: 'Mira', gender: 'f', dossier });
+
+test('passport: an open chat is told what changed, once, and what no longer holds', () => {
+    const chunks = book(12);
+    const first = noted(['Без калек.', 'Звания согласовать.'], [mira('Врач.'), { name: 'Tom', gender: 'm', dossier: 'Пилот.' }]);
+    const t1 = turnOf(chunks, emptySession(), { passport: first });
+    assert.match(t1.text, /<book_style>[\s\S]*Без калек[\s\S]*Врач/);
+    const step = (built) => answered(built, chunks);
+    const session = step(t1);
+    assert.doesNotMatch(turnOf(chunks, session, { passport: first }).text, /book_style/);
+
+    const second = noted(['Без калек.', 'Ты, не вы.'], [mira('Хирург.')]);
+    const t2 = turnOf(chunks, session, { passport: second });
+    assert.equal(t2.turn.newChat, false);
+    const said = /^<book_style>\n([\s\S]*?)\n<\/book_style>\n\n<chunk id="4">/.exec(t2.text)[1];
+    assert.match(said, /^Изменилось[^\n]*\nЗаметки к этой книге:\n- Ты, не вы\.\nПерсонажи книги \(досье\):\n- Mira \(женщина\): Хирург\.\nБольше не действует[^\n]*\n- Звания согласовать\.$/);
+    // Taken back, the turn takes what it told the chat with it.
+    assert.match(turnOf(chunks, dropUnansweredTurn(t2.session), { passport: second }).text, /^<book_style>/);
+    const after = step(t2);
+    assert.doesNotMatch(turnOf(chunks, after, { passport: second }).text, /book_style/);
+    // Accepted again, a withdrawn note is news once more.
+    assert.match(turnOf(chunks, after, { passport: noted(['Без калек.', 'Ты, не вы.', 'Звания согласовать.'], [mira('Хирург.')]) }).text, /- Звания согласовать\.\n<\/book_style>/);
+});
+
+test('passport: a note given a boundary leaves the book for its chunks; a new chat and one with no record are told nothing apart', () => {
+    const chunks = book(6);
+    const session = answered(turnOf(chunks, emptySession(), { passport: noted(['Она — Кристал.']) }), chunks);
+    const bounded = noted([{ advice: 'Она — Кристал.', place: { first: 4, last: 5, from: { found: true, chunk: 4, cut: false }, until: null } }]);
+    const text = turnOf(chunks, session, { passport: bounded }).text;
+    assert.match(text, /^<book_style>\nБольше не действует - кроме фрагментов[^\n]*\n- Она — Кристал\.\n<\/book_style>/);
+    // Chunk 5, which the note reaches, has it; chunk 4 before it does not.
+    assert.match(text, /<chunk id="5">\n<ctx><\/ctx>\n<style>[^<]*Она — Кристал/);
+    assert.equal(text.match(/Она — Кристал/g).length, 3);
+
+    const changed = noted(['Другое.']);
+    const fresh = turnOf(chunks, session, { passport: changed, newChat: true });
+    assert.equal(fresh.text.match(/<book_style>\n/g).length, 1);
+    assert.doesNotMatch(fresh.text, /Изменилось/);
+    const old = { ...session, turns: session.turns.map(({ style, ...t }) => t) };
+    assert.doesNotMatch(turnOf(chunks, old, { passport: changed }).text, /book_style/);
+
+    // A fix turn in the same chat brings the change as well.
+    chunks[0].advice = [{ key: 'k', advice: 'Поправь.' }];
+    assert.match(buildFixTurn({ ...fixInput(chunks, session), passport: changed }).text, /^<book_style>\nИзменилось/);
+});

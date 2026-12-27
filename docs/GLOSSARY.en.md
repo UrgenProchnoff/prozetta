@@ -300,8 +300,7 @@ once; the decision on the note itself and its boundaries stay. A "checked" entry
 always outranks the passport. If the note has been changed since, the finding
 disappears.
 
-A chat already open does not learn of a corrected passport straight away: it gets
-the general notes and the dossiers only at its start.
+A chat already open learns of a corrected passport with its next turn.
 
 ### Link and duplicate
 

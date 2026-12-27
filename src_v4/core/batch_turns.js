@@ -30,10 +30,12 @@
  * settings.wholeGlossary, all of it at the head of the chat and one short
  * reminder a turn (see wholeGlossary in cheat_sheet.js). `listed` on a turn is
  * what it gave of the whole glossary, so a later one can give what changed.
+ * `style` is the same for the book's half of the passport, whichever way the
+ * glossary goes.
  */
 import { cheatSheet, contradictedNames, wholeGlossary } from './cheat_sheet.js';
 import { resolveLinks } from './glossary_links.js';
-import { buildBookStyle, buildBatchChunkStyle } from './passport.js';
+import { buildBookStyle, buildBatchChunkStyle, bookStyleChanges, bookStyleTold } from './passport.js';
 import { countTokens } from './tokenizer.js';
 import { fingerprint } from './book_call.js';
 import { adviceForChunk } from './translation_review.js';
@@ -153,6 +155,20 @@ function glossaryFor({ glossary, chunks, ids, session, settings, words }) {
     };
 }
 
+/**
+ * The book's half of the passport, for a chat that goes on and for one it would
+ * open: `turn` — what changed since the chat was told; `style` — what to record
+ * on the turn. A chat opened before turns recorded it is left as it was.
+ */
+function styleFor({ passport, promptLang, session, words }) {
+    return (opens) => {
+        if (opens) return { turn: '', style: bookStyleTold(passport, promptLang) };
+        const told = session.turns.filter(t => t.epoch === session.epoch && t.style).map(t => t.style);
+        const changes = told.length ? bookStyleChanges(Object.assign({}, ...told), passport, promptLang) : null;
+        return changes ? { turn: words.bookStyle(changes.text), style: changes.told } : { turn: '' };
+    };
+}
+
 function renderReason(reason, words) {
     const r = words.reasons[reason.code];
     return typeof r === 'function' ? r(reason.other) : r;
@@ -196,14 +212,16 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
     fresh = fresh.filter(id => ids.includes(id));
 
     const terms = glossaryFor({ glossary, chunks, ids, session, settings, words });
-    const bodyWith = ({ whole, turn }) => (turn ? turn + '\n\n' : '') + ids.map(id => {
+    const styleGiven = styleFor({ passport, promptLang, session, words });
+    const bodyWith = ({ whole, turn }, { turn: styleTurn }) => [styleTurn, turn].filter(Boolean).map(x => x + '\n\n').join('') + ids.map(id => {
         const chunk = chunks[id - 1];
         const style = buildBatchChunkStyle(passport, id - 1, promptLang, chunk.original);
         return `<chunk id="${id}">` + (whole ? '' : terms.perChunk(chunk.original)) + (style ? `\n<style>${style}</style>` : '')
             + `\n<txt>${chunk.original}</txt>\n</chunk>`;
     }).join('\n\n');
     let given = terms.given(false);
-    let body = bodyWith(given);
+    let style = styleGiven(false);
+    let body = bodyWith(given, style);
     const fileName = answerFile ? answerFile(session.turns.length + 1) : null;
     const ask = (redo.length ? words.redo(redo.map(r => `${r.id} — ${renderReason(r.reason, words)}`)) + '\n\n' : '')
         + words.ask(compressRange(ids))
@@ -217,13 +235,14 @@ export function buildTurn({ chunks, glossary, passport, prompts, promptLang, tar
     });
     if (opensChat) {
         given = terms.given(true);
-        body = bodyWith(given);
+        style = styleGiven(true);
+        body = bodyWith(given, style);
     }
     const head = opensChat
         ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, glossary: given.head, upTo: Math.min(...ids) - 1 }) : '';
     return recordTurn({
         session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
-        turn: { redo: redo.map(r => r.id), ...(given.listed ? { listed: given.listed } : {}), ...(fileName ? { answerFile: fileName } : {}) },
+        turn: { redo: redo.map(r => r.id), ...(given.listed ? { listed: given.listed } : {}), ...(style.style ? { style: style.style } : {}), ...(fileName ? { answerFile: fileName } : {}) },
         cursor: Math.max(cursor, ...fresh, 0),
     });
 }
@@ -320,8 +339,9 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
     const redo = again.filter(r => ids.includes(r.id));
 
     const terms = glossaryFor({ glossary, chunks, ids, session, settings, words });
+    const styleGiven = styleFor({ passport, promptLang, session, words });
     const fixes = {};
-    const bodyWith = ({ whole, turn }) => (turn ? turn + '\n\n' : '') + ids.map(id => {
+    const bodyWith = ({ whole, turn }, { turn: styleTurn }) => [styleTurn, turn].filter(Boolean).map(x => x + '\n\n').join('') + ids.map(id => {
         const chunk = chunks[id - 1];
         const items = queued(chunk);
         fixes[id] = {
@@ -337,7 +357,8 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
             + `\n<advice>\n${advice.length > 1 ? advice.map((a, i) => `${i + 1}. ${a}`).join('\n') : advice[0]}\n</advice>\n</chunk>`;
     }).join('\n\n');
     let given = terms.given(false);
-    let body = bodyWith(given);
+    let style = styleGiven(false);
+    let body = bodyWith(given, style);
     const fileName = answerFile ? answerFile(session.turns.length + 1) : null;
     const ask = (redo.length ? words.fixRedo(redo.map(r => `${r.id} — ${renderReason(r.reason, words)}`)) + '\n\n' : '')
         + words.fix(compressRange(ids))
@@ -347,13 +368,14 @@ export function buildFixTurn({ chunks, glossary, passport, prompts, promptLang, 
     const opensChat = opensNewChat({ session, settings, newChat, sameChat, text: body + ask, sourceTokens });
     if (opensChat) {
         given = terms.given(true, !withBook);
-        body = bodyWith(given);
+        style = styleGiven(true);
+        body = bodyWith(given, style);
     }
     const head = opensChat
         ? chatHead({ chunks, passport, promptLang, words, targetLang, settings, decisions, glossary: given.head, upTo: withBook ? Math.max(...ids) : 0, skip: new Set(ids) }) : '';
     return recordTurn({
         session, chunks, ids, opensChat, text: head + body + '\n\n' + ask,
-        turn: { kind: 'fix', redo: redo.map(r => r.id), fixes, ...(given.listed ? { listed: given.listed } : {}), ...(opensChat && !withBook ? { bookless: true } : {}), ...(fileName ? { answerFile: fileName } : {}) },
+        turn: { kind: 'fix', redo: redo.map(r => r.id), fixes, ...(given.listed ? { listed: given.listed } : {}), ...(style.style ? { style: style.style } : {}), ...(opensChat && !withBook ? { bookless: true } : {}), ...(fileName ? { answerFile: fileName } : {}) },
     });
 }
 

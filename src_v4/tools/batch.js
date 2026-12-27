@@ -312,6 +312,7 @@ function buildNextTurn(kind, { summaryNote = true, ...opts } = {}) {
     writeSession(session);
 
     console.log(`Turn ${turn.n}${turn.kind === 'fix' ? ' (fixes)' : ''}: chunks ${compressRange(turn.chunks)}${turn.redo.length ? ` (again: ${compressRange(turn.redo)})` : ''}, ~${turn.tokens} tokens.`);
+    if (turn.style && !turn.newChat) console.log(`It tells the chat what changed in the passport: ${Object.keys(turn.style).length} item(s).`);
     if (turn.kind === 'fix') {
         const left = queuedChunks().filter(id => !turn.chunks.includes(id));
         if (left.length) console.log(`Advice waits on ${left.length} more chunk(s) for the next fix turn: ${compressRange(left)}.`);

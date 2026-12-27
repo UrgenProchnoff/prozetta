@@ -247,6 +247,10 @@ A chat is given the glossary differently from a chunk translated on its own:
   translation and gender, without notes.
 - **A glossary edit made mid-chat** arrives with the next turn, which carries new
   and changed entries. The chat is not told of a deleted one.
+- **A passport edit made mid-chat** arrives with the next turn too: a new or
+  corrected note, dossier or rule. Of a note you have dismissed or deleted the chat
+  is told that it no longer holds. What is already translated does not change. A
+  chat opened before this was possible does not learn of the changes.
 
 How the glossary is given is settled when a chat opens and holds to its end. Full
 hints beside every chunk remain in chats opened earlier, in fixes by API without
