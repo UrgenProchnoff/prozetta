@@ -22,6 +22,8 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-28**
 
+- `876733a` — An error message on a monitor card stays until you close it or try again. It
+  used to vanish in about a second.
 - `87131a6` — The monitor offers to assess the start of a book once a third is
   translated: the notes and glossary edits you accept help the rest. The model is told
   it has only the start, and at the end the monitor offers to assess the whole book.
