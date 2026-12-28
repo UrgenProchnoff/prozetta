@@ -628,6 +628,9 @@ export async function renderMonitor(prefix) {
         // What was typed into the card stays when it is drawn again, and so
         // does a box for carrying a call by hand, with its prompt and answer.
         const keep = {};
+        // So does an error, until it is closed or the action tried again: the
+        // element itself, which an action still running may yet write to.
+        const errorSlot = ph === drawnPhase ? cardEl.querySelector('.phase-error') : null;
         if (ph === drawnPhase) {
             cardEl.querySelectorAll('[data-keep]').forEach(i => { if (i.id) keep[i.id] = i.type === 'checkbox' || i.type === 'radio' ? i.checked : i.value; });
         }
@@ -649,6 +652,7 @@ export async function renderMonitor(prefix) {
             stop: running && (now === ph || !now) ? {} : null,
             menu: spec.menu || [],
         });
+        if (errorSlot) cardEl.querySelector('.phase-error')?.replaceWith(errorSlot);
         for (const [id, v] of Object.entries(keep)) {
             const i = cardEl.querySelector('#' + CSS.escape(id));
             if (!i) continue;
