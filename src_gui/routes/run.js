@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { jobManager } from '../jobs.js';
 import { buildStructurePrompt, applyStructureAnswer } from '../../src_v4/core/book_structure.js';
+import { partOfBook } from '../../src_v4/core/translation_review.js';
 import { getPrompts } from '../../src_v4/prompts.js';
 import { ProjectState } from '../../src_v4/core/state_manager.js';
 import { countTokens } from '../../src_v4/core/tokenizer.js';
@@ -18,7 +19,7 @@ import { isValidPrefix, statePath, runLogTail, validPrefix, projectSummary, reso
 // --- API: jobs (run pipeline stages) ---
 
 app.post('/api/run', (req, res) => {
-    const { file, prefix: bodyPrefix, stage, model, lang, suffix, only, route } = req.body || {};
+    const { file, prefix: bodyPrefix, stage, model, lang, suffix, only, route, withOriginal } = req.body || {};
 
     if (!['1', 'passport', 'povmap', 'glossary', '2', 'review', 'export'].includes(String(stage))) {
         return res.status(400).json({ error: 'stage must be 1, passport, povmap, glossary, 2, review or export' });
@@ -28,6 +29,9 @@ app.post('/api/run', (req, res) => {
     if (only !== undefined && !(String(stage) === '2' && ['new', 'advice'].includes(only))) {
         return res.status(400).json({ error: 'only is new or advice, and only for stage 2' });
     }
+
+    // The translation review alone can take the original along.
+    const original = withOriginal === true && String(stage) === 'review';
 
     let prefix, sourceFile;
     if (file) {
@@ -73,7 +77,7 @@ app.post('/api/run', (req, res) => {
             // seconds. Doing it here and keeping the result turns every later
             // check into a sum.
             if (fillTranslationTokens(state)) state.save();
-            const built = withBookRoute(bookRoute, () => call.build(state, {}));
+            const built = withBookRoute(bookRoute, () => call.build(state, { withOriginal: original }));
             if (built.tokens.total > built.budget) {
                 return res.json({
                     ok: false, tooLarge: true, kind: BOOK_STAGE[stage],
@@ -91,6 +95,7 @@ app.post('/api/run', (req, res) => {
     if (cleanLang) args.push(`--lang=${cleanLang}`);
     if (typeof suffix === 'string' && suffix.trim() !== '') args.push(`--suffix=${suffix.trim()}`);
     if (only) args.push(`--only=${only}`);
+    if (original) args.push('--with-original');
     if (bookRoute) {
         args.push(`--book-via=${bookRoute.via}`);
         if (bookRoute.agent) args.push(`--book-agent=${bookRoute.agent}`);
@@ -158,6 +163,52 @@ const BOOK_CALLS = {
         apply: (state, raw, meta) => { applyPovMapAnswer(state, raw, meta); return { notes: [] }; },
     },
 };
+
+/**
+ * Whether this book's translation review takes the original along: as a person
+ * last chose for a review of its start or of the whole, which are two questions
+ * — the start is a small request, and what it finds the rest is translated by;
+ * the whole costs twice as much. Unasked: yes for the start, no for the whole.
+ */
+function reviewOriginal(state) {
+    const chunks = state.getChunks();
+    const part = partOfBook(chunks.filter(c => c.translation).length, chunks.length);
+    const chosen = state.data.metadata?.reviewOriginal?.[part ? 'part' : 'whole'];
+    return { part, withOriginal: typeof chosen === 'boolean' ? chosen : part };
+}
+
+// The choice, and what the request comes to either way.
+app.get('/api/projects/:prefix/review-original', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    try {
+        const state = new ProjectState(ROOT, prefix);
+        state.load();
+        if (fillTranslationTokens(state) && !jobManager.isRunning(prefix)) state.save();
+        const size = (withOriginal) => buildTranslationReviewPrompt(state, { withOriginal }).tokens.total;
+        res.json({ ...reviewOriginal(state), plain: size(false), original: size(true) });
+    } catch (e) {
+        res.status(400).json({ error: e.message });
+    }
+});
+
+app.post('/api/projects/:prefix/review-original', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    if (typeof req.body?.withOriginal !== 'boolean') return res.status(400).json({ error: 'withOriginal must be true or false' });
+    if (jobManager.isRunning(prefix)) return res.status(409).json({ error: 'Этап выполняется — выбор запишется после него' });
+    try {
+        const state = new ProjectState(ROOT, prefix);
+        state.load();
+        const { part } = reviewOriginal(state);
+        state.data.metadata = { ...(state.data.metadata || {}),
+            reviewOriginal: { ...(state.data.metadata?.reviewOriginal || {}), [part ? 'part' : 'whole']: req.body.withOriginal } };
+        state.save();
+        res.json({ ok: true });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
 
 function bookCall(req, res) {
     const kind = String(req.params.kind || '');

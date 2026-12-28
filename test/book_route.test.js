@@ -83,3 +83,25 @@ test('by API with the large model on agy, the API is Google', (t) => {
     withBookRoute({ via: 'api' }, () => assert.equal(llmManager.getBookSettings().provider, 'local'));
     assert.equal(llmManager.getChatSettings({}).provider, 'local');
 });
+
+test('the translation review takes the original along when asked, and its size is known without counting it anew', async (t) => {
+    const { ProjectState } = await import('../src_v4/core/state_manager.js');
+    const { buildTranslationReviewPrompt } = await import('../src_v4/stages/05_translation_review.js');
+    const { countTokens } = await import('../src_v4/core/tokenizer.js');
+    const { tempWorkDir, silenceConsole } = await import('./helpers.js');
+    silenceConsole();
+    const state = new ProjectState(tempWorkDir(t), 'book');
+    state.setChunks(Array.from({ length: 12 }, (_, i) => {
+        const original = `The ship number ${i} went out into the dark, and nobody aboard spoke of it again. `.repeat(12);
+        const translation = i < 6 ? `Корабль номер ${i} ушёл в темноту, и никто на борту больше об этом не говорил. `.repeat(12) : null;
+        return { original, tokens: countTokens(original), translation, ...(translation ? { translationTokens: countTokens(translation) } : {}) };
+    }));
+    const plain = buildTranslationReviewPrompt(state);
+    const both = buildTranslationReviewPrompt(state, { withOriginal: true });
+    assert.doesNotMatch(plain.user, /The ship/);
+    // Only what is translated goes: the rest has no pair.
+    assert.match(both.user, /The ship number 5/);
+    assert.doesNotMatch(both.user, /The ship number 6/);
+    const real = countTokens(both.user);
+    assert.ok(Math.abs(both.tokens.text - real) < real * 0.03, `${both.tokens.text} against ${real}`);
+});

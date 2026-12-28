@@ -374,6 +374,7 @@ export function projectSummary(prefix) {
                 round: r.round ?? null,
                 score: r.score ?? null,
                 // Made on the start of the book, which leaves the whole to review.
+                bilingual: !!r.bilingual,
                 early: r.translated != null && partOfBook(r.translated, chunks.length),
                 summary: r.summary || null,
                 returned: r.returned ?? null,

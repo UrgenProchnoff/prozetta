@@ -37,6 +37,10 @@ import { getPrompts } from '../prompts.js';
 const tokenBudget = () => bookCallBudget();
 
 
+/** What the tags around one chunk and its translation come to. */
+let pairTags = 0;
+const PAIR_TAGS = () => (pairTags ||= countTokens('<pair n="100">\n<src></src>\n<dst></dst>\n</pair>\n\n'));
+
 /** The glossary as a plain array, or empty when there is none to read. */
 function readGlossary(state) {
     const path = state.getGlossaryPath();
@@ -76,7 +80,7 @@ function reviewerNotes(notes, chunks, withOriginal) {
  * @param {{withOriginal?: boolean}} options
  *   `withOriginal` pairs each chunk's source text with its translation, so the
  *   reviewer can judge meaning and not only the Russian. It roughly doubles the
- *   prompt and is therefore only for the manual route — see core/book_call.js.
+ *   prompt, so for a whole book it is a person's choice, with the size shown.
  * @returns {{system: string, user: string, tokens: object, fingerprint: string,
  *            warnings: string[]}}
  * @throws {Error} when there is nothing to review
@@ -154,7 +158,9 @@ export function buildTranslationReviewPrompt(state, { withOriginal = false } = {
         // body takes nine seconds and the answer is wanted on a click. The join
         // adds a newline between chunks that the sum does not count — 168 tokens
         // on a 190,000-token book, and the budget is not decided in that margin.
-        text: withOriginal ? countTokens(body) : chunkTokens(chunks, 'translation'),
+        // With the original, its own counts and the tags around each pair.
+        text: chunkTokens(chunks, 'translation')
+            + (withOriginal ? chunkTokens(translated) + translated.length * PAIR_TAGS() : 0),
         glossary: pairs.length ? countTokens(JSON.stringify(pairs)) : 0,
         passport: intent ? countTokens(JSON.stringify(intent)) : 0,
         instructions: countTokens(system),
@@ -283,7 +289,7 @@ function proseAround(text) {
     return stripped.length >= 40 ? stripped.slice(0, 4000) : '';
 }
 
-export async function runTranslationReviewStage(state) {
+export async function runTranslationReviewStage(state, { withOriginal = false } = {}) {
     console.log('--- SYSTEM: Reviewing the finished translation ---');
     usageTracker.setStage('translation_review');
 
@@ -296,7 +302,7 @@ export async function runTranslationReviewStage(state) {
 
     let built;
     try {
-        built = buildTranslationReviewPrompt(state);
+        built = buildTranslationReviewPrompt(state, { withOriginal });
     } catch (e) {
         console.error(`[Review] ${e.message}`);
         process.exitCode = 1;
@@ -306,13 +312,14 @@ export async function runTranslationReviewStage(state) {
 
     const t = built.tokens;
     const fmt = n => n.toLocaleString('en-US');
-    console.log(`[Review] Prompt: ~${fmt(t.text)} tokens of translation + ~${fmt(t.glossary)} of glossary` +
+    console.log(`[Review] Prompt: ~${fmt(t.text)} tokens of translation${withOriginal ? ' with the original' : ''} + ~${fmt(t.glossary)} of glossary` +
         `${t.passport ? ` + ~${fmt(t.passport)} of passport` : ''} + ~${fmt(t.instructions)} of instructions = ~${fmt(t.total)}.`);
 
     if (t.total > tokenBudget()) {
         console.error(`\n[Review] TOO LARGE: ~${fmt(t.total)} tokens against a budget of ${fmt(tokenBudget())}.`);
         console.error(`[Review] The translation has to be sent whole: half a book cannot show that a term is`);
         console.error(`[Review] rendered two ways or that a voice drifts, which is the entire point of this pass.`);
+        if (withOriginal) console.error(`[Review] Without --with-original it is about half the size.`);
         console.error(`[Review] What refuses a call this size is a per-minute quota on INPUT alone, which is`);
         console.error(`[Review] lower than the documented total.`);
         console.error(`[Review] Either raise pipeline.bookCallTokenBudget for a paid tier, or take the prompt to a`);
@@ -354,7 +361,7 @@ export async function runTranslationReviewStage(state) {
     let applied;
     try {
         applied = applyTranslationReview(state, raw, {
-            model: conf.modelName, source: 'api', fingerprint: built.fingerprint,
+            model: conf.modelName, source: 'api', fingerprint: built.fingerprint, withOriginal,
         });
     } catch (e) {
         console.error(`[Review] ${e.message}`);

@@ -122,8 +122,34 @@ export async function renderMonitor(prefix) {
     // Whole-book calls carried by hand, by kind, and which of them are open.
     const bookCalls = {};
     const bookCall = (kind) => (bookCalls[kind] ||= createBookCall(prefix, kind,
-        { variants: kind === 'translation', onChange: () => drawCard(), onDone: () => refreshGrid() }));
+        { withOriginal: () => kind === 'translation' && takesOriginal(), onChange: () => drawCard(), onDone: () => refreshGrid() }));
     const manualOpen = new Set();
+
+    // Whether the assessment takes the original along, and what it comes to
+    // either way: read once for each state of the translation.
+    let original = { stamp: null, data: null };
+    const takesOriginal = () => !!original.data?.withOriginal;
+    async function loadOriginal(stamp) {
+        original = { stamp, data: original.data };
+        let data;
+        // Not counted, not offered: the assessment goes as it did before.
+        try { data = await api(`/api/projects/${P}/review-original`); } catch { data = { withOriginal: false }; }
+        if (original.stamp !== stamp) return;
+        original.data = data;
+        drawCard();
+    }
+    function originalHtml() {
+        const stamp = `${doneOf(summary)}/${summary?.total}/${summary?.glossaryCount}`;
+        if (original.stamp !== stamp) loadOriginal(stamp);
+        const o = original.data;
+        if (!o?.plain) return '';
+        // A request already built is one or the other: it is taken back first.
+        const built = byHand() && bookCall('translation').built();
+        return `<div class="chat-row"><label class="cfg-freeonly"${built ? ` title="${esc(t('rev.originalBuilt'))}"` : ''}>
+                <input type="checkbox" id="ph-original" ${o.withOriginal ? 'checked' : ''} ${built ? 'disabled' : ''}> ${esc(t('rev.withOriginal'))}</label>
+            <span class="cfg-hint">${esc(t('rev.originalSize', { original: fmtNum(o.original), plain: fmtNum(o.plain) }))}</span></div>
+            <div class="cfg-hint">${esc(t(o.part ? 'rev.originalPart' : 'rev.originalWhole'))}</div>`;
+    }
 
     const chatRoute = createChatRoute(prefix, {
         el: cardEl,
@@ -573,7 +599,10 @@ export async function renderMonitor(prefix) {
         const tabs = bookModelOn(s) && done ? deliveryHtml() : '';
         const manual = byHand() && manualOpen.has('translation') ? call.html() : '';
         // The findings under the button, not above it: there may be sixty.
-        return { body: tabs + phaseSection(t('ph.secRequests'), manual), tail: phaseSection(t('ph.secFindings'), findingsHtml()), primary };
+        const options = bookModelOn(s) && done ? originalHtml() : '';
+        // Until its size is known the box is not there, and neither is the choice.
+        if (primary && !primary.disabled && !original.data) Object.assign(primary, { disabled: true, reason: t('rev.originalCounting') });
+        return { body: tabs + phaseSection(t('ph.secOptions'), options) + phaseSection(t('ph.secRequests'), manual), tail: phaseSection(t('ph.secFindings'), findingsHtml()), primary };
     }
 
     function fixCard() {
@@ -704,6 +733,11 @@ export async function renderMonitor(prefix) {
     let suffixTouched = false;
     let modeTouched = false;
     cardEl.addEventListener('change', (e) => {
+        if (e.target.id === 'ph-original') {
+            original.data.withOriginal = e.target.checked;
+            // While a job keeps the project's file, the page alone remembers.
+            api(`/api/projects/${P}/review-original`, { method: 'POST', body: { withOriginal: e.target.checked } }).catch(() => {});
+        }
         if (e.target.name === 'ph-mode') { modeTouched = true; chatRoute.setMode(e.target.value); drawAll(); }
     });
     cardEl.addEventListener('input', (e) => {
@@ -762,11 +796,12 @@ export async function renderMonitor(prefix) {
         const name = stage === '2' && extra.only === 'advice' ? t('chat.stepFix') : t(STAGE_NAME[stage]);
         // A large model's step goes the way the book's tabs say.
         const route = BOOK_CALL_KIND[stage] ? chatRoute.delivery.route() : null;
-        const res = await api('/api/run', { method: 'POST', body: { prefix, stage, ...extra, ...(route ? { route } : {}) } });
+        const res = await api('/api/run', { method: 'POST', body: { prefix, stage, ...extra, ...(route ? { route } : {}),
+            ...(stage === 'review' && takesOriginal() ? { withOriginal: true } : {}) } });
         // Too big for the way chosen: not a dead end — by hand, or by another
         // provider, it may well go.
         if (res && res.tooLarge) {
-            throw new Error(t('mon.tooLargeForApi', { stage: name, tokens: fmtNum(res.tokens), budget: fmtNum(res.budget) }));
+            throw new Error((stage === 'review' && takesOriginal() ? t('rev.originalTooLarge') + ' ' : '') + t('mon.tooLargeForApi', { stage: name, tokens: fmtNum(res.tokens), budget: fmtNum(res.budget) }));
         }
         appendSeparator(t('mon.logRunSeparator', { stage: name }));
         toast(t('mon.stageStarted', { stage: name }), 'ok');
@@ -881,6 +916,7 @@ export async function renderMonitor(prefix) {
         const verdict = [
             r.round ? t('rev.round', { n: r.round }) : null,
             r.score != null ? t('rev.score', { score: r.score }) : null,
+            t(r.bilingual ? 'rev.wasBilingual' : 'rev.wasPlain'),
             t('rev.counts', { open: waiting.length, done: r.done, hidden: r.hidden }),
             queued ? t('rev.queued', { n: queued }) : null,
         ].filter(Boolean).join(' · ');

@@ -45,6 +45,7 @@ async function main() {
     const langArg = args.find(a => a.startsWith('--lang='));
     const suffixArg = args.find(a => a.startsWith('--suffix='));
     const onlyArg = args.find(a => a.startsWith('--only='));
+    const withOriginal = args.includes('--with-original');
     const bookViaArg = args.find(a => a.startsWith('--book-via='));
     const bookProviderArg = args.find(a => a.startsWith('--book-provider='));
     const bookModelArg = args.find(a => a.startsWith('--book-model='));
@@ -61,6 +62,7 @@ async function main() {
         console.error('    --only=new translates only what is not translated yet; --only=advice only fixes chunks along queued advice. Without it, both.');
         console.error('  --book-via=cli|api [--book-agent=agy|claude] [--book-provider=NAME] [--book-model=NAME] [--book-effort=LEVEL] send the whole-book calls (passport, reviews) through a CLI agent or to an API provider, not as book_model says.');
         console.error('  --stage=review reads the finished translation in one call and writes translation_review.json (changes nothing).');
+        console.error('    --with-original sends the original beside the translation: about twice the size, and it finds errors of meaning.');
         console.error('  --file is always required to identify the project.');
         console.error('  --lang / --suffix override the target language and output suffix from config.js (set once at extraction).');
         process.exit(1);
@@ -199,7 +201,7 @@ async function main() {
                 reportUsage();
                 break;
             case 'review':
-                await runTranslationReviewStage(state);
+                await runTranslationReviewStage(state, { withOriginal });
                 state.save();   // flush token-usage stats: the review is its own file
                 reportUsage();
                 break;

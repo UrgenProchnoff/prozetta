@@ -178,8 +178,12 @@ The choice belongs to the book and holds on all its screens. By API a request is
 often stopped by a per-minute quota on input tokens rather than by the model's
 window: the card then says so in numbers.
 
-Only by hand can the **original** go along with the translation: twice the
-tokens, and errors of meaning are found.
+The **original** can go along with the translation: the "With the original" box on the
+"Assess translation" card, on any tab. It takes twice the tokens, both sizes are
+written beside it, and errors of meaning are found too. For the start of a book the
+box is ticked already, for a whole book it is not; your choice is kept separately for
+the start and for the whole. If the request does not fit, the program sends nothing
+and says the size and the limit.
 
 ## Token usage and the log
 

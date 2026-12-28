@@ -20,10 +20,11 @@ import { t } from '../i18n.js';
  *
  * @param {string} prefix
  * @param {string} kind     passport | povmap | glossary | translation | structure
- * @param {object} opts     variants (the translation review: with the original),
+ * @param {object} opts     withOriginal() — the translation review: whether to take the
+ *                          original along, as its card's box says,
  *                          onChange() — draw the card again, onDone() — an answer was taken
  */
-export function createBookCall(prefix, kind, { variants = false, onChange, onDone } = {}) {
+export function createBookCall(prefix, kind, { withOriginal = () => false, onChange, onDone } = {}) {
     let built = null;          // GET .../prompt, with the original or not
     const url = (bilingual, extra = '') =>
         `/api/projects/${encodeURIComponent(prefix)}/book-call/${kind}/prompt?original=${bilingual ? 1 : 0}${extra}`;
@@ -31,7 +32,6 @@ export function createBookCall(prefix, kind, { variants = false, onChange, onDon
 
     function html() {
         const head = `<div class="chat-row">
-                ${variants ? `<label class="cfg-freeonly"><input type="checkbox" id="${id('bilingual')}" data-keep ${built?.bilingual ? 'checked' : ''}> ${esc(t('rev.withOriginal'))}</label>` : ''}
                 <span class="spacer"></span>
                 ${built ? `<button type="button" data-bc-drop title="${esc(t('bc.dropTitle'))}">${esc(t('bc.drop'))}</button>` : ''}
                 <button type="button" data-bc-build="${kind}">${esc(t(built ? 'chat.rebuild' : 'rev.build'))}</button>
@@ -49,8 +49,8 @@ export function createBookCall(prefix, kind, { variants = false, onChange, onDon
     }
 
     /** Build the request. Throws what stops it, for the card to show. */
-    async function build(root) {
-        const bilingual = !!root?.querySelector('#' + id('bilingual'))?.checked;
+    async function build() {
+        const bilingual = withOriginal();
         const res = await api(url(bilingual));
         built = { ...res, bilingual };
         (res.warnings || []).forEach(w => toast(w, 'error'));
@@ -82,7 +82,7 @@ export function createBookCall(prefix, kind, { variants = false, onChange, onDon
             e.target.disabled = true;
             e.target.textContent = t('rev.building');
             clearError(slot);
-            try { await build(box); } catch (err) { showError(slot, t('common.error', { msg: err.message })); }
+            try { await build(); } catch (err) { showError(slot, t('common.error', { msg: err.message })); }
             e.target.disabled = false;
         });
         // Nothing was written anywhere: only an answer already pasted would be lost.
@@ -113,7 +113,7 @@ export function createBookCall(prefix, kind, { variants = false, onChange, onDon
         });
     }
 
-    return { html, wire, build: () => build(null), built: () => !!built };
+    return { html, wire, build, built: () => !!built };
 }
 
 /**
@@ -127,7 +127,6 @@ export function createBookCall(prefix, kind, { variants = false, onChange, onDon
  * @param {object} opts
  *   el          where it is drawn
  *   title       its name; purpose — one sentence on what it does
- *   variants    as createBookCall
  *   runLabel    the send button's name; runId — its id, for a page that updates it
  *   run(route)  send it ({ via, provider, model }); throws what stops it
  *   ready()     { ok, why } — whether it may be sent now, and why not
@@ -139,7 +138,7 @@ export async function createBookCallPanel(prefix, kind, opts) {
     let chat = null;
     try { chat = await api(`/api/projects/${encodeURIComponent(prefix)}/chat`); } catch { /* the tabs go without */ }
     const delivery = createDelivery(prefix, { el, chat: () => chat, redraw: () => draw() });
-    const call = createBookCall(prefix, kind, { variants: opts.variants, onChange: () => draw(), onDone: opts.onDone });
+    const call = createBookCall(prefix, kind, { onChange: () => draw(), onDone: opts.onDone });
 
     function draw() {
         const keep = {};
