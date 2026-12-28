@@ -439,13 +439,18 @@ export function lostLastLine(original, translation) {
     return tail.length > Math.max(3 * last.length, last.length + 150);
 }
 
-/** Lowercase Latin words between Russian ones, and words mixing both scripts. */
+/**
+ * Words left in the original's language: lowercase Latin after a Cyrillic word,
+ * and words mixing both scripts. A capital may be a name, and several Latin
+ * words together a quotation; those are left alone. Letters with diacritics
+ * count: "pamięci" and "głos" stood in a draft unnoticed while only a–z did.
+ */
 export function scriptAnomalies(translation) {
     const latin = [];
-    for (const m of String(translation).matchAll(/[а-яё]+[,;:]?\s+([a-z][a-z'’-]*[a-z])\s+[а-яё]+/gi)) {
+    for (const m of String(translation).matchAll(/(?<=\p{Script=Cyrillic}[,;:]?\s+)(\p{Script=Latin}[\p{Script=Latin}'’-]*\p{Script=Latin})(?!\p{L})(?![\s,:/.-]+\p{Script=Latin})/gu)) {
         if (m[1] === m[1].toLowerCase()) latin.push(m[1]);
     }
-    const mixed = [...String(translation).matchAll(/[\p{L}]*(?:[а-яё][a-z]|[a-z][а-яё])[\p{L}]*/giu)].map(m => m[0]);
+    const mixed = [...String(translation).matchAll(/\p{L}*(?:\p{Script=Cyrillic}[a-z]|[a-z]\p{Script=Cyrillic})\p{L}*/giu)].map(m => m[0]);
     return { latin: [...new Set(latin)], mixed: [...new Set(mixed)] };
 }
 

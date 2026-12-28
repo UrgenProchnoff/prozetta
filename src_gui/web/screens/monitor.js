@@ -517,13 +517,21 @@ export async function renderMonitor(prefix) {
             const waiting = b?.turns?.at(-1) && !b.turns.at(-1).importedAt;
             const p = total && done >= total && !waiting && !b?.redo
                 ? { label: t('ph.translate'), disabled: true, reason: t('ph.allTranslated') } : chatRoute.primary('c.batch');
-            return { body: chatRoute.body('c.batch'), primary: p && { ...p, run: () => chatRoute.start('c.batch') },
+            return { body: chatRoute.body('c.batch') + foreignHtml(), primary: p && { ...p, run: () => chatRoute.start('c.batch') },
                 menu: [...chatRoute.menu('c.batch'), { action: 'reset', label: t('ph.resetTranslation'), danger: true, disabled: !done }] };
         }
         const gap = translatorProblem();
         const all = total > 0 && done >= total;
+    /** Words of the original left in the translation: said, not judged — some are meant. */
+    function foreignHtml() {
+        const list = summary?.foreignWords || [];
+        if (!list.length) return '';
+        const shown = list.slice(0, 30).map(f => `<a href="#/chunk/${P}/${f.chunk}">#${f.chunk + 1}</a> — ${esc(f.words.join(', '))}`).join('; ');
+        return `<div class="cfg-hint ph-gap" id="ph-foreign">${esc(t('ph.foreign'))} ${shown}${list.length > 30 ? ' …' : ''}</div>`;
+    }
+
         return {
-            body: factsHtml([t('ph.progress', { done, total }), s?.statuses?.blocked ? t('ph.blocked', { n: s.statuses.blocked }) : '']) + translatorLine(),
+            body: factsHtml([t('ph.progress', { done, total }), s?.statuses?.blocked ? t('ph.blocked', { n: s.statuses.blocked }) : '']) + translatorLine() + foreignHtml(),
             primary: gap ? { label: t('ph.translate'), disabled: true, ...gap }
                 : all ? { label: t('ph.translate'), disabled: true, reason: t('ph.allTranslated') }
                 : { label: t('ph.translate'), run: () => runStage('2', { only: 'new' }) },

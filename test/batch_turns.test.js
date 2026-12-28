@@ -57,6 +57,10 @@ test('scriptAnomalies: a lowercase English word in Russian and a mixed-script wo
     const { latin, mixed } = scriptAnomalies('Ты вызвала mentioned ребят и вонзило в ситуациюBои заточку в Avalon Four сегодня');
     assert.deepEqual(latin, ['mentioned']);
     assert.deepEqual(mixed, ['ситуациюBои']);
+    const of = text => scriptAnomalies(text).latin;
+    assert.deepEqual(of('в глубинах pamięci он искал, и чужой głos. Тихо'), ['pamięci', 'głos']);
+    // A quotation, an address and a word on its own are not leftovers.
+    assert.deepEqual(of('сказал он: hic et nunc, и ушёл на http://example.com потом'), []);
 });
 
 test('crossDuplicates names the chunk that carries another one\'s text', () => {

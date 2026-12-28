@@ -102,6 +102,11 @@ translates only chunks not translated yet; an interrupted run carries on where i
 stopped. In a chat this is turns: several chunks at a time, with everything
 translated before them held in the chat.
 
+If a translation into a Cyrillic language has a Latin-script word left in the middle
+of a phrase, the card names the word and its chunk. Sometimes it is meant: Latin, for
+instance. A word the glossary itself keeps in Latin script is not listed, and one you
+have corrected goes by itself.
+
 ### Assess translation
 
 One request for the whole book: the large model reads the finished translation

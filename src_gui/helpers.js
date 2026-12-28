@@ -17,6 +17,7 @@ import { entryRegex } from '../src_v4/core/text_stats.js';
 import { normalize as normalizeUsage } from '../src_v4/core/usage_tracker.js';
 import { writeFileAtomic } from '../src_v4/utils/atomic_write.js';
 import { outstandingFindings as reviewOutstanding, adviceQueue, spanIn } from '../src_v4/core/translation_review.js';
+import { scriptAnomalies } from '../src_v4/core/batch_turns.js';
 import { findingKey as glossaryFindingKey, outstandingFindings as glossaryOutstanding } from '../src_v4/core/glossary_review.js';
 import config from '../src_v4/config.js';
 import { ROOT, TXT_DIR, CONFIG_PATH } from './app.js';
@@ -236,6 +237,23 @@ function lastScore(chunk) {
     return null;
 }
 
+/**
+ * Chunks whose translation has a word left in the original's language, by the
+ * same check a turn's answer goes through — on the text as it now is, so a word
+ * put right leaves the list. One the glossary renders in Latin is meant.
+ */
+function foreignWords(prefix, chunks) {
+    const found = [];
+    chunks.forEach((c, chunk) => {
+        if (!c.translation) return;
+        const { latin, mixed } = scriptAnomalies(c.translation);
+        if (latin.length || mixed.length) found.push({ chunk, words: [...latin, ...mixed] });
+    });
+    if (!found.length) return [];
+    const meant = readGlossaryOrEmpty(prefix).map(e => String(e?.translation || '')).filter(x => /\p{Script=Latin}/u.test(x)).join('\n').toLowerCase();
+    return found.map(f => ({ ...f, words: f.words.filter(w => !meant.includes(w.toLowerCase())) })).filter(f => f.words.length);
+}
+
 export function projectSummary(prefix) {
     const state = readJson(statePath(prefix));
     const chunks = state.chunks || [];
@@ -406,6 +424,7 @@ export function projectSummary(prefix) {
         glossaryOpen,
         translationReview,
         // Beside the review rather than inside it: advice outlives the review it
+        foreignWords: foreignWords(prefix, chunks),
         // came from, and a queue nobody can see is a queue nobody can empty.
         adviceQueue: adviceQueue(chunks),
         passport,
