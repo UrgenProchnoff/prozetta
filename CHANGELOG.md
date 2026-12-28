@@ -20,6 +20,12 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-28**
+
+- `42025a1` — The translation card names words left untranslated and their chunks. The
+  check now sees letters with diacritics and a word before a punctuation mark. A word
+  you have corrected leaves the list by itself.
+
 **2026-12-27**
 
 - `8ad871e` — A passport edit reaches an open chat with the next turn: new and corrected
