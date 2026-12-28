@@ -63,6 +63,17 @@ test('scriptAnomalies: a lowercase English word in Russian and a mixed-script wo
     assert.deepEqual(of('сказал он: hic et nunc, и ушёл на http://example.com потом'), []);
 });
 
+test('the review of a start of a book says it is one; that of a whole book is as it was', async () => {
+    const { partOfBook } = await import('../src_v4/core/translation_review.js');
+    assert.deepEqual([partOfBook(71, 214), partOfBook(230, 231), partOfBook(214, 214)], [true, false, false]);
+    for (const lang of ['ru', 'en']) {
+        const { system } = getPrompts(lang).translationReview;
+        assert.match(system('X', true), /ПОЛНЫЙ|COMPLETE/);
+        assert.match(system('X', true, { done: 71, total: 214 }), /71 (кусков из|chunks of) 214/);
+        assert.doesNotMatch(system('X', true, { done: 71, total: 214 }), /ПОЛНЫЙ|COMPLETE/);
+    }
+});
+
 test('crossDuplicates names the chunk that carries another one\'s text', () => {
     const nine = 'Сью смотрит на экран и думает о том, что этот день никогда не кончится, потому что всё идёт не так.';
     const ten = 'Элейн входит в зал и берёт меч, готовясь к схватке с Майком, который уже ждёт у стены.';

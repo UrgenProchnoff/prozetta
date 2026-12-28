@@ -230,15 +230,23 @@ export async function renderMonitor(prefix) {
         // Findings still to decide come before the fixes they lead to: a fixes
         // run in the middle of deciding would fix half of what is to be fixed.
         // Accepting the first of twenty used to send the card off to Fixes.
-        if (done >= total && undecidedFindings(s)) return { phase: 'assess', text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
+        // So they do halfway through the book, and there the rules they turn into
+        // are what the rest is translated by.
+        if (undecidedFindings(s)) return { phase: 'assess', text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
+        const assessed = s.translationReview && !s.translationReview.broken;
+        if (assessed && done < total) {
+            if (s.passport?.proposed) return { phase: 'prep', sub: 'notes', text: t('rec.notesOpen', { n: s.passport.proposed }) };
+            if (s.glossaryOpen) return { phase: 'prep', sub: 'findings', text: t('rec.glossaryOpenLate', { n: s.glossaryOpen }) };
+        }
         // Advice accepted is work the person has already agreed to; it is said
         // before "the book is translated, assemble it".
         if (queuedOf(s)) return { phase: 'fix', text: isChat() ? t('chat.rec.fix', { n: queuedChunksOf(s) }) : t('rec.adviceQueued', { n: queuedOf(s) }) };
         if (done < total) {
             // What was proposed and not decided reaches nobody: a glossary
             // finding is not in the glossary, a proposed note is in no prompt.
-            // Only before translation starts: halfway through, the tabs' counts
-            // say it, and the card stays on the work under way.
+            // Only before translation starts, or after an assessment (above):
+            // halfway through, the tabs' counts say it, and the card stays on
+            // the work under way.
             if (done === 0 && s.glossaryCount && s.glossaryOpen) return { phase: 'prep', sub: 'findings', text: t('rec.glossaryOpen', { n: s.glossaryOpen }) };
             // The passport decides what a single chunk cannot: who narrates,
             // "ты" or "вы", gendered forms. Only before translation starts:
@@ -251,13 +259,20 @@ export async function renderMonitor(prefix) {
             if (done === 0 && s.glossaryCount) {
                 return { phase: 'translate', text: t('rec.canTranslate', { glossary: s.glossaryCount }), link: { href: `#/glossary/${P}`, label: t('ph.openGlossary') } };
             }
+            // By a third of the book most of what recurs has come up, and most of
+            // the book can still go by what the assessment teaches. Tried on the
+            // first 30 chunks of 214: titles, a gender and the setting of names were
+            // found there; calques that first occur at chunks 35 and 62 could not be.
+            if (bookModelOn(s) && !s.translationReview && total >= 40 && done >= total / 3 && done <= total * 2 / 3) {
+                return { phase: 'translate', text: t('rec.assessEarly', { done, total }), also: 'assess' };
+            }
             if (isChat()) return { phase: 'translate', text: t('chat.rec.batch', { done, total }) };
             return { phase: 'translate', text: s.glossaryCount ? t('rec.continue', { done, total }) : t('rec.glossaryEmpty') };
         }
-        if (undecidedFindings(s)) return { phase: 'assess', text: t('rec.findingsOpen', { n: undecidedFindings(s) }) };
         // The assessment is optional, but a book ready to be assembled is the
         // moment to say that there is one.
         if (bookModelOn(s) && !s.translationReview) return { phase: 'export', text: t('rec.allDoneAssess'), also: 'assess' };
+        if (bookModelOn(s) && s.translationReview.early) return { phase: 'export', text: t('rec.allDoneAssessWhole'), also: 'assess' };
         return { phase: 'export', text: t('rec.allDone') };
     }
 
@@ -272,7 +287,7 @@ export async function renderMonitor(prefix) {
             case 'translate': return { done: total > 0 && done >= total, sub: total ? `${done}/${total}` : '—' };
             case 'assess': {
                 const r = s?.translationReview;
-                return { done: !!(r && !r.broken),
+                return { done: !!(r && !r.broken && !(r.early && done >= total)),
                     sub: r ? (r.broken ? t('mon.assessBroken') : roundPrefix(r.round) + t('mon.assessSub', { n: r.open.length, score: r.score ?? '—' })) : '—' };
             }
             case 'fix': return { done: !!s?.translationReview && !queued && !undecidedFindings(s),
@@ -507,6 +522,14 @@ export async function renderMonitor(prefix) {
             primary, menu: isChat() ? chatRoute.menu('c.prep') : [] };
     }
 
+    /** Words of the original left in the translation: said, not judged — some are meant. */
+    function foreignHtml() {
+        const list = summary?.foreignWords || [];
+        if (!list.length) return '';
+        const shown = list.slice(0, 30).map(f => `<a href="#/chunk/${P}/${f.chunk}">#${f.chunk + 1}</a> — ${esc(f.words.join(', '))}`).join('; ');
+        return `<div class="cfg-hint ph-gap" id="ph-foreign">${esc(t('ph.foreign'))} ${shown}${list.length > 30 ? ' …' : ''}</div>`;
+    }
+
     function translateCard() {
         const s = summary;
         const total = s?.total || 0;
@@ -522,14 +545,6 @@ export async function renderMonitor(prefix) {
         }
         const gap = translatorProblem();
         const all = total > 0 && done >= total;
-    /** Words of the original left in the translation: said, not judged — some are meant. */
-    function foreignHtml() {
-        const list = summary?.foreignWords || [];
-        if (!list.length) return '';
-        const shown = list.slice(0, 30).map(f => `<a href="#/chunk/${P}/${f.chunk}">#${f.chunk + 1}</a> — ${esc(f.words.join(', '))}`).join('; ');
-        return `<div class="cfg-hint ph-gap" id="ph-foreign">${esc(t('ph.foreign'))} ${shown}${list.length > 30 ? ' …' : ''}</div>`;
-    }
-
         return {
             body: factsHtml([t('ph.progress', { done, total }), s?.statuses?.blocked ? t('ph.blocked', { n: s.statuses.blocked }) : '']) + translatorLine() + foreignHtml(),
             primary: gap ? { label: t('ph.translate'), disabled: true, ...gap }

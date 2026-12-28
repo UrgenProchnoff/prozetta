@@ -113,6 +113,13 @@ One request for the whole book: the large model reads the finished translation
 and finds what cannot be seen from inside a chunk. Its verdict and findings are
 here.
 
+A book can be assessed earlier too. At a third of the way the monitor offers it: the
+model looks in the start for what will come up again, and the notes and glossary
+edits you accept help the rest of the book. After such an assessment decide the
+findings first, then the notes and the glossary edits, and carry on translating. It
+cannot find rules the start has not reached, so at the end the monitor offers to
+assess the whole book.
+
 Each finding is **a decision, not a notification**:
 
 - **Accept** — its advice is queued on its chunk, and the cell gets a violet

@@ -360,6 +360,12 @@ function appliedInHistory(chunk, key, advice, since) {
 }
 
 /**
+ * Was only a part of the book there to be reviewed? A chunk or two a model
+ * refused do not make it one.
+ */
+export const partOfBook = (translated, total) => translated < total * 0.9;
+
+/**
  * The findings still worth showing, resolved against the translation as it is.
  *
  * A finding answers for itself: its quote is looked for again, and one whose

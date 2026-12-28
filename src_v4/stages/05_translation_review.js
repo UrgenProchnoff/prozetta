@@ -22,7 +22,7 @@ import { usageTracker } from '../core/usage_tracker.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import { countTokens, chunkTokens } from '../core/tokenizer.js';
-import { verifyFindings, carryDecisions } from '../core/translation_review.js';
+import { verifyFindings, carryDecisions, partOfBook } from '../core/translation_review.js';
 import { loadPassport, isEmptyPassport, acceptedNotes } from '../core/passport.js';
 import { placeNotes, bookText, translationAt } from '../core/note_bounds.js';
 import { fingerprint, fingerprintMismatch, nextReviewRound, reviewScore } from '../core/book_call.js';
@@ -87,7 +87,10 @@ export function buildTranslationReviewPrompt(state, { withOriginal = false } = {
     if (!translated.length) throw new Error('Nothing is translated yet — there is nothing to review.');
 
     const warnings = [];
-    if (translated.length < chunks.length) {
+    // The start of a book is reviewed for what will come up again in the rest,
+    // and the model is told that a start is what it has.
+    const part = partOfBook(translated.length, chunks.length) ? { done: translated.length, total: chunks.length } : null;
+    if (!part && translated.length < chunks.length) {
         warnings.push(`Only ${translated.length} of ${chunks.length} chunks are translated. The review will read ` +
             `a book with holes in it, and may report a break in style that is really a gap.`);
     }
@@ -143,7 +146,7 @@ export function buildTranslationReviewPrompt(state, { withOriginal = false } = {
 
     const targetLang = state.data.metadata?.targetLanguage || config.translation.targetLanguage;
     const prompts = getPrompts(config.translation.promptLang);
-    const system = prompts.translationReview.system(targetLang, withOriginal);
+    const system = prompts.translationReview.system(targetLang, withOriginal, part);
     const user = prompts.translationReview.user(body, pairs, intent, withOriginal);
 
     const tokens = {

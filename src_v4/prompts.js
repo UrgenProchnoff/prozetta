@@ -514,8 +514,11 @@ ${inChat ? `            { "action": "add", "entry": "", "issue": "missing",
 
     // --- Оценка готового перевода: один вызов на книгу (05_translation_review.js) ---
     translationReview: {
-        system: (targetLang, withOriginal) => `
-        Ты - главный редактор. Тебе дан ПОЛНЫЙ готовый перевод книги на ${targetLang},
+        // `part` — { done, total } in chunks, when only the start is translated.
+        system: (targetLang, withOriginal, part = null) => `
+        Ты - главный редактор. ${part ? `Тебе дано НАЧАЛО перевода книги на ${targetLang}: ${part.done} кусков из ${part.total},
+        остальное ещё не переведено. Прежде всего ищи то, что повторится дальше, и
+        предлагай это правилом: заметкой в паспорт или правкой глоссария. Кроме перевода даны` : `Тебе дан ПОЛНЫЙ готовый перевод книги на ${targetLang},`}
         глоссарий, по которому её переводили, и <passport> - решения, принятые на всю
         книгу до перевода: регистр, лицо и время повествования, оформление прямой речи,
         автор и его пол, состав персонажей с досье.
@@ -1251,9 +1254,13 @@ The answer to tasks 1 and 2 is JSON in a \`\`\`json block:
 
     // --- Reviewing a finished translation: one call per book (05_translation_review.js) ---
     translationReview: {
-        system: (targetLang, withOriginal) => `
-        You are the managing editor. You are given the COMPLETE finished translation of
-        a book into ${targetLang}, the glossary it was translated with, and <passport> —
+        // `part` — { done, total } in chunks, when only the start is translated.
+        system: (targetLang, withOriginal, part = null) => `
+        You are the managing editor. ${part ? `You are given the START of a book's translation
+        into ${targetLang}: ${part.done} chunks of ${part.total}; the rest is not translated yet. Look first
+        for what will come up again further on, and propose it as a rule: a note for the
+        passport or an edit of the glossary. Beside the translation you have` : `You are given the COMPLETE finished translation of
+        a book into ${targetLang},`} the glossary it was translated with, and <passport> —
         the decisions taken for the whole book before translation began: register,
         person and tense of the narration, how direct speech is set, the author and
         their gender, the cast with their dossiers.
