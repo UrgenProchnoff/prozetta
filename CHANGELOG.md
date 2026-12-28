@@ -22,6 +22,10 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-28**
 
+- `17d7fff` — The translation assessment can get the original through a CLI agent and by API
+  too: the "With the original" box, with the request's size either way beside it. It is
+  ticked for the start of a book and clear for the whole. On the command line:
+  `--with-original`.
 - `876733a` — An error message on a monitor card stays until you close it or try again. It
   used to vanish in about a second.
 - `87131a6` — The monitor offers to assess the start of a book once a third is
