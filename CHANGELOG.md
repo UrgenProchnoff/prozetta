@@ -22,6 +22,11 @@ gets its structure from the large model, correctable on the outline.
 
 **2026-12-29**
 
+- `12b13d5` — A glossary edit can reach the finished translation. After a new rendering or
+  gender is saved, a strip appears above the table if translated chunks have the word;
+  "Show" opens the list of changes, and the chunks you tick are queued for Fixes. Chunks
+  with a form of the word the glossary does not list are found too, when they show the
+  old rendering.
 - `0ea79d7` — The translation assessment knows your decisions — which glossary entries are
   "checked" and which findings about the glossary and the passport you dismissed — and no
   longer argues with them. A finding dismissed on a chunk is about that place only. Earlier
