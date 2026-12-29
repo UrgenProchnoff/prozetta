@@ -20,6 +20,15 @@ point-of-view boundaries; the translation review's findings can be carried into
 the glossary and the passport and fixed by hand across many chunks; and the FB2
 gets its structure from the large model, correctable on the outline.
 
+**2026-12-29**
+
+- `0ea79d7` — The translation assessment knows your decisions — which glossary entries are
+  "checked" and which findings about the glossary and the passport you dismissed — and no
+  longer argues with them. A finding dismissed on a chunk is about that place only. Earlier
+  assessments, of the translation and of the glossary, are kept with their decisions in
+  `reviews/` in the project's folder. The monitor shows how much of each translation
+  assessment was dismissed, and says when more was dismissed than acted on.
+
 **2026-12-28**
 
 - `17d7fff` — The translation assessment can get the original through a CLI agent and by API
