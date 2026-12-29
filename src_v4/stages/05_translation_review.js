@@ -22,10 +22,10 @@ import { usageTracker } from '../core/usage_tracker.js';
 import { extractJson } from '../utils/parsers.js';
 import { writeFileAtomic } from '../utils/atomic_write.js';
 import { countTokens, chunkTokens } from '../core/tokenizer.js';
-import { verifyFindings, carryDecisions, partOfBook } from '../core/translation_review.js';
+import { verifyFindings, carryDecisions, dismissedFindings, roundOutcome, partOfBook } from '../core/translation_review.js';
 import { loadPassport, isEmptyPassport, acceptedNotes } from '../core/passport.js';
 import { placeNotes, bookText, translationAt } from '../core/note_bounds.js';
-import { fingerprint, fingerprintMismatch, nextReviewRound, reviewScore } from '../core/book_call.js';
+import { fingerprint, fingerprintMismatch, nextReviewRound, archiveReview, reviewScore } from '../core/book_call.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
 
@@ -49,6 +49,12 @@ function readGlossary(state) {
         const glossary = JSON.parse(fs.readFileSync(path, 'utf-8'));
         return Array.isArray(glossary) ? glossary : [];
     } catch { return []; }
+}
+
+/** The review on disk, or null: an unreadable one must not block a new one. */
+function readReview(path) {
+    if (!fs.existsSync(path)) return null;
+    try { return JSON.parse(fs.readFileSync(path, 'utf-8')); } catch { return null; }
 }
 
 /**
@@ -109,7 +115,7 @@ export function buildTranslationReviewPrompt(state, { withOriginal = false } = {
             const glossary = JSON.parse(fs.readFileSync(glossaryPath, 'utf-8'));
             pairs = (Array.isArray(glossary) ? glossary : [])
                 .filter(t => t?.original && t?.translation)
-                .map(t => [String(t.original), String(t.translation)]);
+                .map(t => [String(t.original), String(t.translation), ...(t.checked ? ['checked'] : [])]);
         } catch (e) {
             warnings.push(`Could not read the glossary (${e.message}) — reviewing without it.`);
         }
@@ -138,6 +144,10 @@ export function buildTranslationReviewPrompt(state, { withOriginal = false } = {
         notes: acceptedNotes(passport).length ? reviewerNotes(acceptedNotes(passport), chunks, withOriginal) : undefined,
     };
 
+    // What a person has settled: the entries marked above, and these.
+    const dismissed = dismissedFindings(readReview(state.getTranslationReviewPath()), chunks);
+    const settled = dismissed.length > 0 || pairs.some(p => p.length > 2);
+
     // Bilingually the two texts are interleaved rather than stacked: aligning
     // 169 chunks of one against 169 of the other is work the model would have to
     // do before it could compare anything, and getting it wrong would turn every
@@ -150,8 +160,8 @@ export function buildTranslationReviewPrompt(state, { withOriginal = false } = {
 
     const targetLang = state.data.metadata?.targetLanguage || config.translation.targetLanguage;
     const prompts = getPrompts(config.translation.promptLang);
-    const system = prompts.translationReview.system(targetLang, withOriginal, part);
-    const user = prompts.translationReview.user(body, pairs, intent, withOriginal);
+    const system = prompts.translationReview.system(targetLang, withOriginal, part, settled);
+    const user = prompts.translationReview.user(body, pairs, intent, withOriginal, dismissed);
 
     const tokens = {
         // From the counts the chunks carry, when they can be: tokenising this
@@ -163,9 +173,10 @@ export function buildTranslationReviewPrompt(state, { withOriginal = false } = {
             + (withOriginal ? chunkTokens(translated) + translated.length * PAIR_TAGS() : 0),
         glossary: pairs.length ? countTokens(JSON.stringify(pairs)) : 0,
         passport: intent ? countTokens(JSON.stringify(intent)) : 0,
+        dismissed: dismissed.length ? countTokens(JSON.stringify(dismissed)) : 0,
         instructions: countTokens(system),
     };
-    tokens.total = tokens.text + tokens.glossary + tokens.passport + tokens.instructions;
+    tokens.total = tokens.text + tokens.glossary + tokens.passport + tokens.dismissed + tokens.instructions;
 
     return {
         system,
@@ -207,11 +218,7 @@ export function applyTranslationReview(state, raw, meta) {
     const reviewPath = state.getTranslationReviewPath();
     // Counted before the file is replaced: the number lives inside it.
     const round = nextReviewRound(reviewPath);
-    let previous = null;
-    if (fs.existsSync(reviewPath)) {
-        try { previous = JSON.parse(fs.readFileSync(reviewPath, 'utf-8')); }
-        catch { /* an unreadable previous review must not block a new one */ }
-    }
+    const previous = readReview(reviewPath);
 
     const list = Array.isArray(raw?.findings) ? raw.findings : (Array.isArray(raw) ? raw : []);
     const { findings, rejected, rejectedFindings } = verifyFindings(list, chunks, readGlossary(state),
@@ -242,6 +249,8 @@ export function applyTranslationReview(state, raw, meta) {
         // Which review of this translation this is — the file is overwritten
         // each time, so the count has to travel inside it.
         round,
+        // What the reviews before it came to; the reviews themselves are in reviews/.
+        rounds: previous?.generatedAt ? [...(previous.rounds || []), roundOutcome(previous, chunks)] : [],
         chunks: chunks.length,
         translated: chunks.filter(c => c.translation).length,
         returned: list.length,
@@ -269,6 +278,7 @@ export function applyTranslationReview(state, raw, meta) {
         // and a runaway one should not become the largest file in the project.
         rawAnswer: meta.answerText ? String(meta.answerText).slice(0, 400000) : undefined,
     };
+    archiveReview(reviewPath, state.getReviewRoundsDir());
     writeFileAtomic(reviewPath, JSON.stringify(review, null, 2));
     return { review, findings, rejected, notes };
 }
@@ -313,7 +323,7 @@ export async function runTranslationReviewStage(state, { withOriginal = false } 
     const t = built.tokens;
     const fmt = n => n.toLocaleString('en-US');
     console.log(`[Review] Prompt: ~${fmt(t.text)} tokens of translation${withOriginal ? ' with the original' : ''} + ~${fmt(t.glossary)} of glossary` +
-        `${t.passport ? ` + ~${fmt(t.passport)} of passport` : ''} + ~${fmt(t.instructions)} of instructions = ~${fmt(t.total)}.`);
+        `${t.passport ? ` + ~${fmt(t.passport)} of passport` : ''}${t.dismissed ? ` + ~${fmt(t.dismissed)} of dismissed findings` : ''} + ~${fmt(t.instructions)} of instructions = ~${fmt(t.total)}.`);
 
     if (t.total > tokenBudget()) {
         console.error(`\n[Review] TOO LARGE: ~${fmt(t.total)} tokens against a budget of ${fmt(tokenBudget())}.`);

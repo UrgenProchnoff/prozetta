@@ -994,7 +994,15 @@ export async function renderMonitor(prefix) {
                 <div>${decidedRows}</div>
             </details>`
             : '';
+        // The rounds before this one, by how much of each was turned down: the
+        // share grows as the reviewer runs out of real things to find.
+        const past = [...(r.rounds || []), { round: r.round, done: r.done, dismissed: r.hidden }]
+            .filter(x => x.done + x.dismissed)
+            .map(x => t('rev.roundShare', { n: x.round ?? '?', dismissed: x.dismissed, decided: x.done + x.dismissed }));
+        const history = r.rounds?.length && past.length ? `<div class="cfg-hint">${esc(t('rev.rounds', { list: past.join(', ') }))}</div>` : '';
         return `<div class="rev-verdict cfg-hint">${esc(verdict)}</div>
+            ${history}
+            ${r.spent ? `<div class="cfg-hint">${esc(t('rev.spent'))}</div>` : ''}
             ${r.summary ? `<div class="rev-summary">${esc(r.summary)}</div>` : ''}
             ${rows || `<div class="cfg-hint">${esc(t('rev.allHandled'))}</div>`}
             ${decidedBox}`;

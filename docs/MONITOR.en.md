@@ -138,6 +138,14 @@ The list is in book order; a number like `3/56` is the finding's place in the
 model's list, worst first. A finding leaves by itself once the text it
 complained about is gone. Dismissed and done survive a new assessment.
 
+The next assessment knows which glossary entries are "checked" and which findings
+about the glossary and the passport you dismissed, and should not argue with them
+again. A finding dismissed on a chunk is about that place only: a repeat there closes
+by itself, the same thing elsewhere can still be found. Under the verdict you see how much of each assessment was dismissed. Once more is dismissed
+than acted on, the monitor says another assessment is unlikely to bring much.
+Earlier assessments, with the decisions made on them, are kept in the project's
+folder, in `reviews/`.
+
 ### Fixes
 
 The queue of edits — everything the next run will correct, each with

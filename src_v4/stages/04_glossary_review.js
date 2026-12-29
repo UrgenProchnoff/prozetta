@@ -22,7 +22,7 @@ import { glossaryEvidence, verifyFindings } from '../core/glossary_review.js';
 import { loadPassport } from '../core/passport.js';
 import { passportEvidence, passportPrint } from '../core/glossary_passport.js';
 import { locateQuote, flatten } from '../core/quoted_spans.js';
-import { fingerprint, fingerprintMismatch, nextReviewRound, reviewScore } from '../core/book_call.js';
+import { fingerprint, fingerprintMismatch, nextReviewRound, archiveReview, reviewScore } from '../core/book_call.js';
 import { projectMode } from '../core/paths.js';
 import config from '../config.js';
 import { getPrompts } from '../prompts.js';
@@ -193,6 +193,7 @@ export function applyGlossaryReview(state, raw, meta) {
         rejectedFindings,
         rawAnswer: meta.answerText ? String(meta.answerText).slice(0, 400000) : undefined,
     };
+    archiveReview(reviewPath, state.getReviewRoundsDir());
     writeFileAtomic(reviewPath, JSON.stringify(review, null, 2));
     return { review, findings, rejected, notes };
 }

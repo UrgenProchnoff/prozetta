@@ -16,7 +16,7 @@ import { inflectionGroups } from '../src_v4/core/glossary_forms.js';
 import { entryRegex } from '../src_v4/core/text_stats.js';
 import { normalize as normalizeUsage } from '../src_v4/core/usage_tracker.js';
 import { writeFileAtomic } from '../src_v4/utils/atomic_write.js';
-import { outstandingFindings as reviewOutstanding, adviceQueue, spanIn, partOfBook } from '../src_v4/core/translation_review.js';
+import { outstandingFindings as reviewOutstanding, adviceQueue, spanIn, partOfBook, mostlyDismissed } from '../src_v4/core/translation_review.js';
 import { scriptAnomalies } from '../src_v4/core/batch_turns.js';
 import { findingKey as glossaryFindingKey, outstandingFindings as glossaryOutstanding } from '../src_v4/core/glossary_review.js';
 import config from '../src_v4/config.js';
@@ -380,6 +380,9 @@ export function projectSummary(prefix) {
                 returned: r.returned ?? null,
                 rejected: r.rejected || null,
                 open, done, hidden, total,
+                // What the earlier reviews came to, and whether another is worth making.
+                rounds: (r.rounds || []).map(x => ({ round: x.round, total: x.total, done: x.done, dismissed: x.dismissed })),
+                spent: mostlyDismissed({ total, done, dismissed: hidden }),
                 // The ones a person closed, so they can be read and taken back. Trimmed
                 // to what identifies a finding and what it objected to: the rest
                 // comes with it when it returns to the open list, and this list

@@ -52,9 +52,10 @@ ${bookText}
     // is work the model would have to do before it could compare anything, and
     // getting it wrong turns every comparison into noise; the alignment is a fact
     // we hold, so it is given rather than asked.
-    translationReview: (body, pairs, intent, withOriginal) =>
+    // `dismissed` — earlier findings a person turned down, so they are not raised again.
+    translationReview: (body, pairs, intent, withOriginal, dismissed = []) =>
 `<glossary>${JSON.stringify(pairs, null, 0)}</glossary>
-${intent ? `\n<passport>${JSON.stringify(intent, null, 0)}</passport>\n` : ''}
+${intent ? `\n<passport>${JSON.stringify(intent, null, 0)}</passport>\n` : ''}${dismissed.length ? `\n<dismissed>${JSON.stringify(dismissed, null, 0)}</dismissed>\n` : ''}
 <${withOriginal ? 'pairs' : 'translation'}>
 ${body}
 </${withOriginal ? 'pairs' : 'translation'}>`,
@@ -515,7 +516,7 @@ ${inChat ? `            { "action": "add", "entry": "", "issue": "missing",
     // --- Оценка готового перевода: один вызов на книгу (05_translation_review.js) ---
     translationReview: {
         // `part` — { done, total } in chunks, when only the start is translated.
-        system: (targetLang, withOriginal, part = null) => `
+        system: (targetLang, withOriginal, part = null, settled = false) => `
         Ты - главный редактор. ${part ? `Тебе дано НАЧАЛО перевода книги на ${targetLang}: ${part.done} кусков из ${part.total},
         остальное ещё не переведено. Прежде всего ищи то, что повторится дальше, и
         предлагай это правилом: заметкой в паспорт или правкой глоссария. Кроме перевода даны` : `Тебе дан ПОЛНЫЙ готовый перевод книги на ${targetLang},`}
@@ -535,7 +536,10 @@ ${withOriginal ? `
         Но и сам замысел может быть плох - тогда находка про него, а не про текст.
         У заметки в паспорте могут быть "from" и "until" - место, с которого она
         действует, и место, до которого. Вне этого отрезка она не действует.
-
+${settled ? `
+        Записи глоссария с пометкой "checked" и отказы от прежних находок в <dismissed> -
+        решения человека. Не оспаривай их и не поднимай то же самое снова.
+` : ''}
         Переводили по кускам примерно по 4000 знаков. Каждый кусок отдельно проверяли,
         и почти каждый признан хорошим - и это честная оценка того, что видно внутри
         куска. Ты первый, кто видит книгу целиком. Ищи то, что видно ТОЛЬКО так,
@@ -1255,7 +1259,7 @@ The answer to tasks 1 and 2 is JSON in a \`\`\`json block:
     // --- Reviewing a finished translation: one call per book (05_translation_review.js) ---
     translationReview: {
         // `part` — { done, total } in chunks, when only the start is translated.
-        system: (targetLang, withOriginal, part = null) => `
+        system: (targetLang, withOriginal, part = null, settled = false) => `
         You are the managing editor. ${part ? `You are given the START of a book's translation
         into ${targetLang}: ${part.done} chunks of ${part.total}; the rest is not translated yet. Look first
         for what will come up again further on, and propose it as a rule: a note for the
@@ -1279,7 +1283,10 @@ ${withOriginal ? `
         intent, not about the text. A passport note may carry "from" and "until": the
         place it holds from and the place it holds up to. Outside that stretch it does
         not hold.
-
+${settled ? `
+        Glossary entries marked "checked", and the earlier findings turned down in
+        <dismissed>, are a person's decisions. Do not dispute them or raise the same again.
+` : ''}
         It was translated in pieces of about 4000 characters. Each piece was reviewed on
         its own and nearly all were judged good — an honest verdict on what is visible
         inside a piece. You are the first to see the book whole. Look for what can be

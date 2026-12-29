@@ -61,6 +61,7 @@ export class ProjectState {
         // state for the same reason as the glossary review: it is a report about
         // the translation, not a version of it.
         this.translationReviewFile = paths.translationReview;
+        this.reviewRoundsDir = paths.reviewRounds;
         // Headings marked for the FB2 (core/book_structure.js).
         this.structureFile = paths.structure;
 
@@ -126,6 +127,10 @@ export class ProjectState {
 
     getTranslationReviewPath() {
         return this.translationReviewFile;
+    }
+
+    getReviewRoundsDir() {
+        return this.reviewRoundsDir;
     }
 
     getStructurePath() {

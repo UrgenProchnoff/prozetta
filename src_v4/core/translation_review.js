@@ -293,7 +293,7 @@ export function carryDecisions(previous, findings, chunks) {
     for (const f of previous?.findings || []) {
         const key = findingKey(f);
         const list = listOf(key);
-        if (list) records.set(key, { key, list, scope: f.scope, issue: f.issue, quote: f.quote, ...(f.seen ? { seen: f.seen } : {}) });
+        if (list) records.set(key, { key, list, scope: f.scope, issue: f.issue, quote: f.quote, problem: f.problem, ...(f.seen ? { seen: f.seen } : {}) });
     }
     const texts = (chunks || []).map(c => c?.translation || '').filter(Boolean);
     const decided = [...records.values()]
@@ -322,6 +322,42 @@ export function carryDecisions(previous, findings, chunks) {
     return { dismissed: [...lists.dismissed], handled: [...lists.handled], decided, carriedFrom, carried };
 }
 
+/**
+ * The findings about the glossary and the passport a person turned down, as the
+ * next reviewer is told of them: those whose passage still stands. The reviewer
+ * would otherwise raise the same objections to the same entry every round.
+ *
+ * Not those about one chunk: such a refusal is about one place, and told of it
+ * the reviewer may take it for a rule. On one book, reviews told of them shared
+ * 9 to 11 findings with a review told of nothing, and one not told of them, 17:
+ * single runs, so a hint and not a proof. A repeat at that place is closed by
+ * carryDecisions, which needs nobody told.
+ */
+export function dismissedFindings(review, chunks) {
+    if (!review?.dismissed?.length) return [];
+    return carryDecisions(review, [], chunks).decided
+        .filter(r => r.list === 'dismissed' && r.scope !== 'chunk')
+        .map(r => ({ issue: r.issue, quote: r.quote, problem: r.problem || undefined }));
+}
+
+/**
+ * What a review came to: how many of its findings were acted on, turned down or
+ * left. Taken as the next one replaces it, and carried in the file from then on.
+ */
+export function roundOutcome(review, chunks) {
+    const { open, done, hidden, total } = outstandingFindings(review, chunks);
+    return {
+        round: review.round ?? null, generatedAt: review.generatedAt || null, model: review.model || null,
+        score: review.score ?? null, total, done, dismissed: hidden, open: open.length,
+    };
+}
+
+/**
+ * Has reviewing stopped paying? More of the findings turned down than acted on,
+ * once enough of them are decided to say so.
+ */
+export const mostlyDismissed = ({ total, done, dismissed }) =>
+    done + dismissed >= Math.max(8, total / 2) && dismissed > done;
 
 /**
  * Was this finding among those a fix was made for?

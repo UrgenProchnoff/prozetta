@@ -31,6 +31,7 @@
 
 import crypto from 'crypto';
 import fs from 'fs';
+import path from 'path';
 
 /**
  * The number the review about to be saved at `reviewPath` gets: one past the
@@ -53,6 +54,22 @@ export function nextReviewRound(reviewPath) {
     } catch {
         return 2;
     }
+}
+
+/**
+ * Keep the review about to be replaced at `reviewPath`, as `dir`/<file>_<when>.json,
+ * with every decision made on it. Named by when it was made rather than by its
+ * round: a round starts from one again once the review file is gone.
+ */
+export function archiveReview(reviewPath, dir) {
+    if (!fs.existsSync(reviewPath)) return null;
+    let made;
+    try { made = JSON.parse(fs.readFileSync(reviewPath, 'utf-8')).generatedAt; } catch { return null; }
+    if (!made) return null;   // only proposals sent from elsewhere: no review was made
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `${path.basename(reviewPath, '.json')}_${String(made).replace(/[^0-9TZ-]/g, '-')}.json`;
+    fs.copyFileSync(reviewPath, path.join(dir, name));
+    return name;
 }
 
 /**

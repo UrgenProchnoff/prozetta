@@ -31,7 +31,7 @@ export function projectDir(workDir, prefix) {
  * Every path the pipeline writes for a project.
  *
  * @returns {{dir: string, state: string, glossary: string, passport: string,
- *            review: string, translationReview: string, log: string,
+ *            review: string, translationReview: string, reviewRounds: string, log: string,
  *            cover: (ext: string) => string}}
  */
 export function projectPaths(workDir, prefix) {
@@ -43,6 +43,8 @@ export function projectPaths(workDir, prefix) {
         passport: path.join(dir, 'passport.json'),
         review: path.join(dir, 'glossary_review.json'),
         translationReview: path.join(dir, 'translation_review.json'),
+        // Reviews replaced by a later one, with the decisions made on them.
+        reviewRounds: path.join(dir, 'reviews'),
         structure: path.join(dir, 'structure.json'),
         // Translation in batches (core/batch_turns.js): the session, and the
         // turns and answers a person carries to and from a chat.
