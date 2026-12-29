@@ -5,7 +5,7 @@ import { setCleanup, guardLeaving } from '../ui/router.js';
 import { createBookCallPanel } from '../ui/bookcall.js';
 import { createChatRoute } from '../ui/chat-route.js';
 import { t } from '../i18n.js';
-import { ask } from '../ui/dialog.js';
+import { ask, askChoices } from '../ui/dialog.js';
 import { showError, clearError } from '../ui/notice.js';
 
 export async function renderGlossary(prefix, params = new URLSearchParams()) {
@@ -35,6 +35,12 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
     }
 
     let dirty = false;
+    // The glossary the finished chunks are compared against: as this page found
+    // it, and as it was last saved once the changes were queued or waved away.
+    const snapshot = () => terms.map(({ original, type, translation, gender }) => ({ original, type, translation, gender }));
+    let reachFrom = snapshot();
+    let savedTerms = reachFrom;
+    let reach = [];
     let filter = '';
     const cleanupTimers = [];
     // Findings come from the server, which compares the saved glossary against
@@ -100,6 +106,7 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
                 <span class="spacer"></span><button id="g-chat-close">${esc(t('common.close'))}</button></div>
             <div id="g-chat-card"></div>
         </div>
+        <div id="g-reach" class="card rev-head" hidden></div>
         <div id="g-review"></div>
         <div id="g-decide-error" hidden></div>
         <div id="g-bookcall"></div>
@@ -152,6 +159,61 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
         if (note) { note.textContent = why; note.hidden = !why; }
     }
 
+    // --- a saved change and the chunks already translated ---
+
+    const askReach = (body) => api(`/api/projects/${encodeURIComponent(prefix)}/glossary-reach`, { method: 'POST', body });
+
+    /** After a save: the strip saying how many finished chunks the changes concern. */
+    async function updateReach() {
+        const strip = document.getElementById('g-reach');
+        try { reach = (await askReach({ before: reachFrom })).changes; }
+        catch { return; }   // the save itself went through; the strip stays as it was
+        if (!strip?.isConnected) return;
+        // Nothing to offer where every chunk shows the new rendering already.
+        const open = reach.some(c => c.missing !== 0);
+        strip.hidden = !open;
+        if (!open) return;
+        strip.innerHTML = `<span>${esc(t('gloss.reach', { n: reach.filter(c => c.missing !== 0).length }))}</span>
+            <span class="spacer"></span>
+            <button id="g-reach-show" class="primary">${esc(t('gloss.reachShow'))}</button>
+            <button id="g-reach-drop">${esc(t('gloss.reachDrop'))}</button>`;
+        document.getElementById('g-reach-show').addEventListener('click', showReach);
+        document.getElementById('g-reach-drop').addEventListener('click', dropReach);
+    }
+
+    function dropReach() {
+        // From the disk's state: with unsaved edits on the page, those are still to come.
+        reachFrom = savedTerms;
+        reach = [];
+        document.getElementById('g-reach').hidden = true;
+    }
+
+    async function showReach() {
+        const genders = { m: t('gloss.genderM'), f: t('gloss.genderF'), n: t('gloss.genderN'), '': t('gloss.genderNone') };
+        const shown = v => genders[v] ?? v;
+        const picked = await askChoices({
+            title: t('gloss.reachTitle'), text: t('gloss.reachText'), confirm: t('gloss.reachQueue'),
+            choices: reach.map(c => ({
+                label: c.field === 'gender'
+                    ? t('gloss.reachGender', { names: c.names.join(', '), from: shown(c.from), to: shown(c.to) })
+                    : t('gloss.reachRendering', { names: c.names.join(', '), from: c.from, to: c.to }),
+                // A gender may be right in every one of them: that one is a person's to tick.
+                checked: !!c.missing,
+                options: [
+                    ...(c.missing ? [{ value: 'missing', label: t('gloss.reachMissing', { n: c.missing }) }] : []),
+                    ...(c.missing !== c.chunks ? [{ value: 'all', label: t('gloss.reachAll', { n: c.chunks }) }] : []),
+                ],
+            })),
+        });
+        const picks = (picked || []).map((v, i) => v && { id: reach[i].id, all: v === 'all' }).filter(Boolean);
+        if (!picks.length) return;
+        try {
+            const r = await askReach({ before: reachFrom, picks });
+            toast(t('gloss.reachQueued', { n: r.queued }), 'ok');
+            dropReach();
+        } catch (e) { toast(e.message, 'error'); }
+    }
+
     /**
      * Carry out a decision and write it: `change` alters the glossary on the
      * page, `close` ({ key, action }) closes a finding without altering it. If
@@ -166,7 +228,11 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
         let failed = null;
         try {
             change?.();
-            if (change) await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`, { method: 'PUT', body: terms });
+            if (change) {
+                await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`, { method: 'PUT', body: terms });
+                savedTerms = snapshot();
+                updateReach();
+            }
             if (close) await api(`/api/projects/${encodeURIComponent(prefix)}/glossary-review/decide`, { method: 'POST', body: close });
         } catch (err) { failed = err; }
         deciding = false;
@@ -1294,6 +1360,8 @@ export async function renderGlossary(prefix, params = new URLSearchParams()) {
             const r = await api(`/api/projects/${encodeURIComponent(prefix)}/glossary`, { method: 'PUT', body: cleaned });
             dirty = false;
             dirtyEl.hidden = true;
+            savedTerms = snapshot();
+            updateReach();
             toast(t('gloss.saved', { count: r.count }), 'ok');
             // Findings resolve against the saved glossary, so those answered by
             // hand drop out here, and the rest can be decided again.

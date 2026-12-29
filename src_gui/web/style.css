@@ -1610,6 +1610,11 @@ a.cm-ref:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .dlg-text { white-space: pre-line; line-height: 1.5; }
 .dlg-field { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; color: var(--muted); font-size: var(--fs-md); }
 .dlg-field input { width: 100%; }
+.dlg-wide { max-width: 760px; }
+.dlg-choices { max-height: 50vh; overflow: auto; margin-top: 12px; }
+.dlg-choice { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--rule); }
+.dlg-choice label { overflow-wrap: anywhere; }
+.dlg-choice > .cfg-hint { white-space: nowrap; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .dlg-actions .danger { border-color: var(--red); }
 

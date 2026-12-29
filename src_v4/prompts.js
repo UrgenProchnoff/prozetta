@@ -111,6 +111,12 @@ Do not split a paragraph into several and do not merge adjacent ones. Reproduce 
 };
 
 const ru = {
+    // Правка глоссария дошла до готового куска (core/glossary_reach.js): указание к исправлению.
+    glossaryChange: {
+        translation: (names, from, to) => `В глоссарии изменён перевод: ${names.join(', ')} — теперь «${to}», было «${from}». Исправь это слово везде, где оно есть в куске, с согласованием вокруг него.`,
+        gender: (names, from, to) => `В глоссарии исправлен род: ${names.join(', ')} — ${{ m: 'мужской', f: 'женский', n: 'средний' }[to] || to}. Исправь согласование с этим персонажем там, где оно неверно.`,
+    },
+
     // --- Извлечение: термины (01_extraction.js) ---
     extraction: {
         system: (targetLang) => `
@@ -840,6 +846,12 @@ ${wholeGlossary ? `<glossary> в начале чата — все имена и 
 
 // --- English instruction set ---
 const en = {
+    // A glossary edit reaching a finished chunk (core/glossary_reach.js): the instruction for the fix.
+    glossaryChange: {
+        translation: (names, from, to) => `The glossary's rendering has changed: ${names.join(', ')} is now "${to}", it was "${from}". Correct this word wherever the chunk has it, with the agreement around it.`,
+        gender: (names, from, to) => `The glossary's gender has been corrected: ${names.join(', ')} — ${{ m: 'masculine', f: 'feminine', n: 'neuter' }[to] || to}. Correct the agreement with this character where it is wrong.`,
+    },
+
     // --- Extraction: terms (01_extraction.js) ---
     extraction: {
         system: (targetLang) => `

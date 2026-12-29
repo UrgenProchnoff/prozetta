@@ -9,6 +9,7 @@ import { personGroups, MAX_NOTE_CHARS } from '../../src_v4/core/glossary_links.j
 import { getPrompts } from '../../src_v4/prompts.js';
 import { findingKey, outstandingFindings as glossaryOutstanding } from '../../src_v4/core/glossary_review.js';
 import { applyPassportFinding, passportPrint } from '../../src_v4/core/glossary_passport.js';
+import { changeReach, queueChanges } from '../../src_v4/core/glossary_reach.js';
 import { loadPassport } from '../../src_v4/core/passport.js';
 import { wordDiff } from '../../src_v4/core/text_diff.js';
 import { glossaryWords } from '../../src_v4/core/glossary_prune.js';
@@ -284,6 +285,42 @@ app.put('/api/projects/:prefix/glossary', (req, res) => {
     if (!Array.isArray(terms)) return res.status(400).json({ error: 'Expected an array of terms' });
     writeJsonAtomic(glossaryPath(prefix), terms);
     res.json({ ok: true, count: terms.length });
+});
+
+// What the glossary's changes since `before` leave behind in chunks already
+// translated (core/glossary_reach.js). `before` is what the editor's page held
+// when it was opened, so changes add up over several saves, and one taken back
+// is no change. With `picks` the chosen ones are queued for Fixes.
+app.post('/api/projects/:prefix/glossary-reach', (req, res) => {
+    const prefix = validPrefix(req, res);
+    if (!prefix) return;
+    const { before, picks } = req.body || {};
+    if (!Array.isArray(before) || (picks !== undefined && !Array.isArray(picks))) {
+        return res.status(400).json({ error: 'Expected { before: [entries], picks?: [{ id, all }] }' });
+    }
+    if (picks && jobManager.isRunning(prefix)) {
+        return res.status(409).json({ error: 'Этап выполняется — очередь заблокирована' });
+    }
+    if (!fs.existsSync(statePath(prefix)) || !fs.existsSync(glossaryPath(prefix))) return res.json({ changes: [] });
+    let state, glossary;
+    try {
+        state = readJson(statePath(prefix));
+        glossary = readJson(glossaryPath(prefix));
+    } catch (e) { return res.status(500).json({ error: e.message }); }
+
+    const reach = changeReach(before, glossary, state.chunks || []);
+    if (!picks) {
+        return res.json({ changes: reach.map(({ id, field, entries, from, to, chunks, missing }) => ({
+            id, field, from, to, names: entries.map(e => String(e.original).trim()),
+            chunks: chunks.length, missing: missing ? missing.length : null,
+        })) });
+    }
+    const queued = queueChanges(state.chunks, reach, picks, getPrompts(config.translation.promptLang).glossaryChange);
+    if (queued.length) {
+        state.metadata = { ...state.metadata, updatedAt: new Date().toISOString() };
+        writeJsonAtomic(statePath(prefix), state);
+    }
+    res.json({ ok: true, queued: queued.length });
 });
 
 // One note for the forms of one name, written by the regular model from the

@@ -60,6 +60,19 @@ Edits in the table are not saved on their own — press "Save". Until then they 
 be undone by simply leaving the page. Decisions on findings, by contrast, are
 saved at once — see "Glossary assessment".
 
+### When the book is already translated
+
+A glossary edit does not change the finished translation by itself. Once you save a new
+rendering or gender of a word that translated chunks have, a strip appears above the
+table. **"Show"** opens the list: what became what, and how many chunks do not show the
+new rendering. Tick what you want, and the chunks are queued for Fixes on the monitor.
+
+The new rendering is looked for approximately, by the beginnings of words, so you can
+also take every chunk with the word. A wrong gender cannot be found in the text: it
+starts unticked, for you to decide. Changes add up while you stay on the page; leaving
+it or pressing **"Not needed"** drops them. Entries added or removed, and notes, are
+not counted.
+
 ## The toolbar
 
 - **Search** — across original, translation and notes at once.
